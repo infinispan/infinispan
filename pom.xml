@@ -51,6 +51,7 @@
       <module>commons</module>
       <module>build/infinispan-defaults-maven-plugin</module>
       <module>core</module>
+      <module>core-testing</module>
       <module>transcoders</module>
       <module>transcoders/jboss-marshalling</module>
       <module>transcoders/json-pojo-transcoder</module>
