@@ -40,7 +40,27 @@ public interface HotRodOperation<T> {
 
    CompletableFuture<T> asCompletableFuture();
 
+   /**
+    * The timeout in milliseconds to apply to this operation, or a value less than or equal to zero to let the
+    * connection decide which configured timeout applies, see {@link #isLongRunning()}.
+    *
+    * @return the timeout in milliseconds
+    */
    long timeout();
+
+   /**
+    * Whether this operation is expected to take considerably longer than a regular single key operation, for example
+    * administration operations, bulk operations, queries, iteration or server task execution.
+    * <p>
+    * When no explicit {@link #timeout()} is provided, a long running operation is given
+    * {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#longRunningOperationTimeout(org.infinispan.client.hotrod.configuration.Configuration)},
+    * a multiple of {@link org.infinispan.client.hotrod.configuration.Configuration#socketTimeout()}, rather than the
+    * socket timeout itself. This is deliberately not a separate configuration knob for now; a user facing timeout for
+    * long running operations is expected to be designed together with the per invocation timeouts of the new API.
+    *
+    * @return {@code true} if this is a long running operation
+    */
+   boolean isLongRunning();
 
    boolean isInstanceOf(Class<? extends HotRodOperation<?>> klass);
 

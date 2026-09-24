@@ -27,6 +27,9 @@ All properties are prefixed with `infinispan.client.hotrod.` (abbreviated as `IC
 
 |`socket_timeout`
 |Socket read timeout in milliseconds. Controls how long the client waits for a response from the server.
+Operations which are expected to take considerably longer than a regular single key operation, such as
+administration operations, bulk operations, queries, iteration or server task execution, are given five times this
+value instead.
 |int
 |`2000` (2 seconds)
 
