@@ -18,13 +18,13 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringTokenizer;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
+import org.infinispan.client.rest.logging.Log;
 
 public class DigestAuthenticator extends HttpAuthenticator {
    private static final Pattern HEADER_REGEX = Pattern.compile("\\s([a-z]+)=\"?([\\p{Alnum}\\s\\t!#$%&'()*+\\-./:;<=>?@\\[\\\\\\]^_`{|}~]+)\"?");
@@ -33,8 +33,6 @@ public class DigestAuthenticator extends HttpAuthenticator {
    private static final int QOP_MISSING = 0;
    private static final int QOP_AUTH_INT = 1;
    private static final int QOP_AUTH = 2;
-   // An initial attempt plus a single retry after a stale nonce
-   private static final int MAX_ATTEMPTS = 2;
    private static final char[] HEXADECIMAL = {
          '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
    };
@@ -71,10 +69,10 @@ public class DigestAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
-         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
+   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
       if (configuration.username() == null || configuration.password() == null) {
-         return CompletableFuture.completedFuture(Optional.empty());
+         Log.REST.warn("No username and password provided for authentication");
+         return null;
       }
       String header = findHeader(response, WWW_AUTH, "Digest");
       Matcher matcher = HEADER_REGEX.matcher(header);
@@ -88,21 +86,17 @@ public class DigestAuthenticator extends HttpAuthenticator {
       }
       String realm = parameters.get("realm");
       if (realm == null) {
-         return CompletableFuture.completedFuture(Optional.empty());
+         throw new AuthenticationException("Missing nonce in challenge header: " + header);
       }
       boolean isStale = Boolean.parseBoolean(parameters.get("stale"));
       HttpRequest request = response.request();
-      Map<String, String> cached = cachedParameters;
-      if (cached == null && havePreviousDigestAuthorizationAndShouldAbort(request, isStale)) {
-         return CompletableFuture.completedFuture(Optional.empty());
-      }
-      if (!context.tryAttempt(this, MAX_ATTEMPTS)) {
-         return CompletableFuture.completedFuture(Optional.empty());
-      }
-      if (cached != null) {
+      if (cachedParameters != null) {
          // A preauthenticated request was rejected (e.g. nonce expired or different server node).
          // Clear the cache and retry with the fresh challenge.
          cachedParameters = null;
+      } else if (havePreviousDigestAuthorizationAndShouldAbort(request, isStale)) {
+         Log.REST.error("Previous digest authorization failed");
+         return null;
       }
       parameters.put("methodname", request.method());
       parameters.put("uri", digestUri(request.uri()));
@@ -116,7 +110,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
                   // Cache challenge parameters for preauthentication on subsequent requests
                   cachedParameters = parameters;
                }
-               return Optional.of(r);
+               return r;
             });
    }
 
