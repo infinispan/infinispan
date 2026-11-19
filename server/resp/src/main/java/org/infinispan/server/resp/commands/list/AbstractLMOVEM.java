@@ -2,13 +2,14 @@ package org.infinispan.server.resp.commands.list;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
 
 import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.multimap.impl.EmbeddedMultimapListCache;
@@ -61,12 +62,23 @@ public abstract class AbstractLMOVEM extends RespCommand {
 
       long timeout = 0;
       if (withTimeout) {
-         long timeoutSeconds = ArgumentUtils.toLong(arguments.get(4));
+         double timeoutSeconds = ArgumentUtils.toDouble(arguments.get(4));
          if (timeoutSeconds < 0) {
             handler.writer().mustBePositive();
             return null;
          }
-         timeout = Duration.of(timeoutSeconds, ChronoUnit.SECONDS).toMillis();
+         if (Double.isNaN(timeoutSeconds)) {
+            handler.writer().customError("timeout is not a float or out of range");
+            return null;
+         }
+         // Round up like Redis, so a positive sub-millisecond timeout does not become 0 (block forever).
+         double timeoutMillis = Math.ceil(timeoutSeconds * Duration.ofSeconds(1).toMillis());
+         // Reject timeouts whose deadline would overflow the nanosecond clock (including +inf).
+         if (timeoutMillis > TimeUnit.NANOSECONDS.toMillis(Long.MAX_VALUE)) {
+            handler.writer().customError("timeout is out of range");
+            return null;
+         }
+         timeout = (long) timeoutMillis;
       }
 
       int count = 1;
@@ -120,10 +132,35 @@ public abstract class AbstractLMOVEM extends RespCommand {
    /**
     * Execute the LMOVEM operation: poll from source, push to destination.
     *
+    * <p>A source that is not a list fails the returned stage with WRONGTYPE.</p>
+    *
+    * @param command the command name, used in the consistency log message
+    * @param emlc    the list multimap holding source and destination
+    * @param config  the parsed move arguments
+    * @return a stage that completes with the moved elements, or null if nothing was moved
+    */
+   public static CompletionStage<Collection<byte[]>> executeLmovem(String command, EmbeddedMultimapListCache<byte[], byte[]> emlc, LmovemConfig config) {
+       return executeLmovem(command, emlc, config, true);
+   }
+
+   /**
+    * Execute the LMOVEM operation, poll from source, push to destination. A destination that is not a list always
+    * fails the returned stage with WRONGTYPE. When source and destination are the same key, that key follows the
+    * source rule.
+    *
+    * @param command        the command name, used in the consistency log message
+    * @param listMultimap   the list multimap holding source and destination
+    * @param config         the parsed move arguments
+    * @param failSourceType whether a source that is not a list fails the stage with WRONGTYPE; when false, it is
+    *                       treated as empty and the stage completes with null
     * @return a stage that completes with the moved elements, or null if nothing was moved
     */
    public static CompletionStage<Collection<byte[]>> executeLmovem(
-         String command, EmbeddedMultimapListCache<byte[], byte[]> listMultimap, LmovemConfig config) {
+         String command,
+         EmbeddedMultimapListCache<byte[], byte[]> listMultimap,
+         LmovemConfig config,
+         boolean failSourceType
+   ) {
 
       boolean sameList = Arrays.equals(config.source(), config.destination());
       if (!sameList) {
@@ -140,7 +177,9 @@ public abstract class AbstractLMOVEM extends RespCommand {
          } else {
             singleResult = listMultimap.rotate(config.source(), config.sourceLeft());
          }
-         return singleResult.thenApply(element -> element == null ? null : List.of(element));
+         CompletionStage<Collection<byte[]>> result =
+               singleResult.thenApply(element -> element == null ? null : List.of(element));
+         return failSourceType ? result : nullOnWrongType(result);
       }
 
       // For different lists, validate the destination type before polling from the source so that
@@ -149,15 +188,33 @@ public abstract class AbstractLMOVEM extends RespCommand {
             ? CompletableFutures.completedNull()
             : listMultimap.get(config.destination());
 
-      return precheck.thenCompose(ignore -> pollThenOffer(listMultimap, config));
+      return precheck.thenCompose(ignore -> pollThenOffer(listMultimap, config, failSourceType));
+   }
+
+   /**
+    * Turns a WRONGTYPE failure of the given stage into a null result. Every other outcome passes through unchanged.
+    *
+    * @param stage the stage reading the source list
+    * @param <T>   the stage's result type
+    * @return a stage that completes with null when {@code stage} fails with WRONGTYPE, and like {@code stage} otherwise
+    */
+   private static <T> CompletionStage<T> nullOnWrongType(CompletionStage<T> stage) {
+      return stage.exceptionallyCompose(t -> RespUtil.isWrongTypeError(t)
+            ? CompletableFutures.completedNull()
+            : CompletableFuture.failedFuture(t));
    }
 
    private static CompletionStage<Collection<byte[]>> pollThenOffer(
-         EmbeddedMultimapListCache<byte[], byte[]> listMultimap, LmovemConfig config) {
+         EmbeddedMultimapListCache<byte[], byte[]> listMultimap,
+         LmovemConfig config,
+         boolean failSourceType
+   ) {
 
-      CompletionStage<Collection<byte[]>> pollStage;
       long minSize = config.exactly() ? config.count() : 0;
-      pollStage = listMultimap.poll(config.source(), config.count(), config.sourceLeft(), minSize);
+      CompletionStage<Collection<byte[]>> pollStage =
+            listMultimap.poll(config.source(), config.count(), config.sourceLeft(), minSize);
+      if (!failSourceType)
+         pollStage = nullOnWrongType(pollStage);
 
       return pollStage.thenCompose(polled -> {
          if (polled == null || polled.isEmpty()) return CompletableFutures.completedNull();

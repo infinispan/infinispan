@@ -11,6 +11,7 @@ import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 import org.infinispan.AdvancedCache;
+import org.infinispan.commons.util.Util;
 import org.infinispan.encoding.DataConversion;
 import org.infinispan.multimap.impl.EmbeddedMultimapListCache;
 import org.infinispan.multimap.impl.ListBucket;
@@ -21,7 +22,6 @@ import org.infinispan.notifications.cachelistener.event.CacheEntryEvent;
 import org.infinispan.server.resp.AclCategory;
 import org.infinispan.server.resp.Resp3Handler;
 import org.infinispan.server.resp.RespRequestHandler;
-import org.infinispan.server.resp.RespUtil;
 import org.infinispan.server.resp.commands.Resp3Command;
 import org.infinispan.server.resp.commands.list.AbstractLMOVEM;
 import org.infinispan.server.resp.filter.EventListenerConverter;
@@ -40,8 +40,12 @@ import io.netty.channel.ChannelHandlerContext;
  */
 public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
    public BLMOVEM() {
-      super(-6,
+      this(-6,
             AclCategory.WRITE.mask() | AclCategory.LIST.mask() | AclCategory.SLOW.mask() | AclCategory.BLOCKING.mask());
+   }
+
+   protected BLMOVEM(int arity, long aclMask) {
+      super(arity, aclMask);
    }
 
    @Override
@@ -50,25 +54,34 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       LmovemConfig config = parseArguments(handler, arguments, true);
       if (config == null) return handler.myStage();
 
+      return handler.stageToReturn(moveOrBlock(handler, ctx, config), ctx, ResponseWriter.ARRAY_BULK_STRING_OR_NIL);
+   }
+
+   /**
+    * Moves immediately if the source has elements, otherwise blocks until it does or the timeout expires.
+    * Inside MULTI it never blocks.
+    */
+   protected CompletionStage<Collection<byte[]>> moveOrBlock(Resp3Handler handler, ChannelHandlerContext ctx,
+                                                             LmovemConfig config) {
       EmbeddedMultimapListCache<byte[], byte[]> listMultimap = handler.getListMultimap();
-      CompletionStage<Collection<byte[]>> moveStage = executeLmovem("BLMOVEM", listMultimap, config);
+      CompletionStage<Collection<byte[]>> moveStage = executeLmovem(getName(), listMultimap, config);
 
       if (TransactionContext.isInTransactionContext(ctx)) {
-         return handler.stageToReturn(moveStage, ctx, ResponseWriter.ARRAY_BULK_STRING_OR_NIL);
+         return moveStage;
       }
 
-      return handler.stageToReturn(moveStage.thenCompose(v -> {
+      return moveStage.thenCompose(v -> {
          if (v != null && !v.isEmpty()) {
             return CompletableFuture.completedFuture(v);
          }
-         return addSubscriber(config, handler);
-      }), ctx, ResponseWriter.ARRAY_BULK_STRING_OR_NIL);
+         return addSubscriber(config, handler, getName());
+      });
    }
 
-   private CompletableFuture<Collection<byte[]>> addSubscriber(LmovemConfig config, Resp3Handler handler) {
+   private CompletableFuture<Collection<byte[]>> addSubscriber(LmovemConfig config, Resp3Handler handler, String command) {
       AdvancedCache<byte[], Object> cache = handler.typedCache(null);
       DataConversion vc = cache.getValueDataConversion();
-      MoveListener listener = new MoveListener(handler, cache, config);
+      MoveListener listener = new MoveListener(handler, cache, config, command);
       EventListenerKeysFilter filter = new EventListenerKeysFilter(Stream.of(config.source()));
       long timeout = config.timeout();
       long deadline = AbstractBlockingPop.deadline(handler, timeout);
@@ -109,10 +122,10 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       private final Resp3Handler handler;
       private final MoveSynchronizer synchronizer;
 
-      private MoveListener(Resp3Handler handler, AdvancedCache<byte[], Object> cache, LmovemConfig config) {
+      private MoveListener(Resp3Handler handler, AdvancedCache<byte[], Object> cache, LmovemConfig config, String command) {
          this.cache = cache;
          this.handler = handler;
-         this.synchronizer = new MoveSynchronizer(handler.getListMultimap(), config);
+         this.synchronizer = new MoveSynchronizer(handler.getListMultimap(), config, command);
 
          synchronizer.resultFuture.whenComplete((ignore_v, ignore_t) -> {
             deleteTimer();
@@ -156,19 +169,19 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       final CompletableFuture<Collection<byte[]>> resultFuture;
       private final EmbeddedMultimapListCache<byte[], byte[]> multimapList;
       private final LmovemConfig config;
+      private final String command;
       private final BiConsumer<? super Collection<byte[]>, ? super Throwable> whenCompleteConsumer;
-      private volatile boolean listenerAdded;
 
-      MoveSynchronizer(EmbeddedMultimapListCache<byte[], byte[]> multimapList, LmovemConfig config) {
+      MoveSynchronizer(EmbeddedMultimapListCache<byte[], byte[]> multimapList, LmovemConfig config, String command) {
          this.eventQueue = new ArrayDeque<>();
          this.resultFuture = new CompletableFuture<>();
          this.multimapList = multimapList;
          this.config = config;
+         this.command = command;
          this.whenCompleteConsumer = (v, t) -> {
             if (t != null) {
-               if (!RespUtil.isWrongTypeError(t)) {
-                  resultFuture.completeExceptionally(t);
-               }
+               // A *source* that is not a list completes with null, other failures complete exceptionally.
+               resultFuture.completeExceptionally(Util.getRootCause(t));
             } else if (v != null && !v.isEmpty()) {
                resultFuture.complete(v);
             } else {
@@ -185,14 +198,16 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       }
 
       private void tryMove() {
-         AbstractLMOVEM.executeLmovem("BLMOVEM", multimapList, config).whenComplete(whenCompleteConsumer);
+         // While blocked and listening to the events, a source that is not a list keeps the client waiting.
+         // The event handling will skip if the value is not a list.
+         // However, there could happen a concurrent request replacing the entry type, so we need to handle that case.
+         AbstractLMOVEM.executeLmovem(command, multimapList, config, false).whenComplete(whenCompleteConsumer);
       }
 
       void onListenerAdded() {
          boolean emptyQueue;
          synchronized (this) {
             emptyQueue = eventQueue.isEmpty();
-            listenerAdded = true;
             eventQueue.offer(this);
          }
          if (emptyQueue) {
