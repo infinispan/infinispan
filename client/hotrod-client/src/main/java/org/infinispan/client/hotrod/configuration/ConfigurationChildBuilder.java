@@ -156,6 +156,15 @@ public interface ConfigurationChildBuilder {
    ConfigurationBuilder socketTimeout(int socketTimeout);
 
    /**
+    * The timeout in milliseconds applied to operations which are not bound to a single entry, such as
+    * {@link org.infinispan.client.hotrod.RemoteCache#size()}, bulk operations, queries, server tasks and
+    * administrative operations. Their duration grows with the size of the data set, so the socket timeout is rarely
+    * appropriate for them. Defaults to
+    * {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT}.
+    */
+   ConfigurationBuilder longRunningOperationTimeout(long timeout, TimeUnit timeUnit);
+
+   /**
     * Security Configuration
     */
    SecurityConfigurationBuilder security();

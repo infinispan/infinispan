@@ -4,6 +4,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 
 import javax.management.ObjectName;
 
@@ -56,6 +57,19 @@ public interface InternalRemoteCache<K, V> extends RemoteCache<K, V> {
 
    @Override
    InternalRemoteCache<K, V> withFlags(Flag... flags);
+
+   @Override
+   default InternalRemoteCache<K, V> withTimeout(long timeout, TimeUnit timeUnit) {
+      throw new UnsupportedOperationException();
+   }
+
+   /**
+    * The per-cache timeout override installed by {@link #withTimeout(long, java.util.concurrent.TimeUnit)}, or
+    * {@code 0} when the configured timeout should be used.
+    */
+   default long timeoutOverride() {
+      return 0;
+   }
 
    @Override
    InternalRemoteCache<K, V> noFlags();
