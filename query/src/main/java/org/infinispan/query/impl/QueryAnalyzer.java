@@ -3,6 +3,7 @@ package org.infinispan.query.impl;
 import java.util.Arrays;
 
 import org.infinispan.query.objectfilter.SortField;
+import org.infinispan.query.objectfilter.impl.ql.AggregationFunction;
 import org.infinispan.query.objectfilter.impl.ql.PropertyPath;
 import org.infinispan.query.objectfilter.impl.syntax.BooleanExpr;
 import org.infinispan.query.objectfilter.impl.syntax.IndexedFieldProvider;
@@ -51,6 +52,13 @@ public final class QueryAnalyzer<TypeMetadata> {
                return false;
             }
             aggregation = (AggregationPropertyPath) projectedPath;
+
+            // Hibernate Search returns AVG as a Double. Distributed indexed aggregation responses
+            // currently use the historical Long result type, so use the compatible non-indexed
+            // aggregation path until the distributed response format is updated separately.
+            if (aggregation.getAggregationFunction() == AggregationFunction.AVG) {
+               return false;
+            }
 
             boolean aggregationTargetsAProperty = propertyHelper.hasProperty(parsingResult.getTargetEntityMetadata(), aggregation.asArrayPath());
             if (aggregationTargetsAProperty && !(aggregation instanceof CacheValueAggregationPropertyPath)) {
