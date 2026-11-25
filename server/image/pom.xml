@@ -23,7 +23,17 @@
       <image.platforms>linux/amd64,linux/arm64</image.platforms>
       <image.sbom>false</image.sbom>
       <server.output.dir>../runtime/target/${infinispan.brand.prefix}-server-${infinispan.brand.version}</server.output.dir>
-      <jdk.dist>https://api.adoptium.net/v3/binary/latest/25/ga/linux/${arch}/jdk/hotspot/normal/eclipse</jdk.dist>
+      <!-- The OpenJDK package installed from the UBI repositories. Container
+           scanners match this name against the distribution's vulnerability
+           data, so it must not be renamed. A non-empty jdk.dist takes
+           precedence over this. -->
+      <openjdk.package>java-25-openjdk-headless</openjdk.package>
+      <!-- An empty file by default: install-jdk.sh installs openjdk.package,
+           or downloads the Temurin OpenJDK identified by jdk.major and
+           jdk.channel when openjdk.package is empty. -->
+      <jdk.dist>src/main/docker/adoptium</jdk.dist>
+      <jdk.major>25</jdk.major>
+      <jdk.channel>ga</jdk.channel>
       <server.dist>target/${infinispan.brand.prefix}-server-${infinispan.brand.version}.zip</server.dist>
    </properties>
 
@@ -83,6 +93,9 @@
                                  <BRAND_NAME>${infinispan.brand.name}</BRAND_NAME>
                                  <BRAND_VERSION>${infinispan.brand.version}</BRAND_VERSION>
                                  <JDK_DIST>${jdk.dist}</JDK_DIST>
+                                 <OPENJDK_PACKAGE>${openjdk.package}</OPENJDK_PACKAGE>
+                                 <JDK_MAJOR>${jdk.major}</JDK_MAJOR>
+                                 <JDK_CHANNEL>${jdk.channel}</JDK_CHANNEL>
                                  <SERVER_DIST>${server.dist}</SERVER_DIST>
                               </args>
                               <buildx>
