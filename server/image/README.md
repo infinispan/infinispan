@@ -2,8 +2,9 @@
 
 This repository contains various artifacts to create Infinispan Server images.
 
-The container descriptor uses a multi-stage approach to create a minimal, hardened, and secure container images, with a
+The container descriptor uses a multi-stage approach to create a minimal, hardened, and secure container image, with a
 significantly reduced attack surface.
+The image installs the OpenJDK package from the distribution repositories by default, so that container scanners can attribute it and track its vulnerabilities.
 
 ## Building the images
 
@@ -30,7 +31,6 @@ docker buildx imagetools inspect <registry>/infinispan/server:<version>
 ```
 docker buildx build \
     --build-arg BRAND_VERSION=16.0.0.Dev06 \
-    --build-arg JDK_DIST=src/main/docker/empty \
     --build-arg SERVER_DIST=https://github.com/infinispan/infinispan/releases/download/16.0.0.Dev06/infinispan-server-16.0.0.Dev06.zip \
     -f server/image/src/main/docker/Dockerfile \
     --tag infinispan/server:16.0.0.Dev06 \
@@ -46,10 +46,20 @@ The following build arguments are supported:
 | `BASE_IMAGE`      | N/A                        | the base image used by the container image (defaults to `scratch`)                                                                                                                    |
 | `BRAND_NAME`      | `infinispan.brand.name`    | the brand name used by the container image labels (defaults to `Infinispan`)                                                                                                          |
 | `BRAND_VERSION`   | `infinispan.brand.version` | the brand version used by the container image labels (required)                                                                                                                       |
-| `JDK_DIST`        | `jdk.dist`                 | a local or remote `zip`, `tar.gz`, or `rpm` distribution of OpenJDK. If not specified, the Temuring OpenJDK will be donwloaded from Adoptium. Ignored if `JAVA_PACKAGE` is specified. |
-| `OPENJDK_PACKAGE` | N/A                        | the name of an OpenJDK package provided by the builder repository (currently RHEL 9.x) (optional)                                                                                    |
+| `JDK_DIST`        | `jdk.dist`                 | a local or remote `tar.gz` or `rpm` distribution of OpenJDK. A non-empty value takes precedence over `OPENJDK_PACKAGE`. |
+| `JDK_MAJOR`       | `jdk.major`                | the major version of the Temurin OpenJDK to download when `JDK_DIST` is an empty file and `OPENJDK_PACKAGE` is empty (defaults to `25`) |
+| `JDK_CHANNEL`     | `jdk.channel`              | the release channel (`ga` or `ea`) of the Temurin OpenJDK to download when `JDK_DIST` is an empty file and `OPENJDK_PACKAGE` is empty (defaults to `ga`) |
+| `OPENJDK_PACKAGE` | `openjdk.package`          | the name of the OpenJDK package installed from the builder repository when no JDK distribution is supplied (defaults to `java-25-openjdk-headless`). The name is what container scanners match, so it must not be renamed. |
 | `SERVER_DIST`     | `server.dist`              | a local or remote `zip` distribution of Infinispan Server (required)                                                                                                                  |
 | `UBI_MAJOR`       | N/A                        | the major version of the UBI base image used by the builder stage and of the target userland (defaults to `9`)                                                                        |
+
+By default, the image installs `java-25-openjdk-headless` from the UBI repositories.
+The package comes from the same distribution as the rest of the userland, so container scanners can match it against the distribution's vulnerability data.
+To bundle a different JDK instead, set `jdk.dist` to a local or remote archive: a non-empty `JDK_DIST` takes precedence over `OPENJDK_PACKAGE`, so the image does not install the distribution package at all.
+If you add the distribution package through `MAIN_PACKAGES` anyway, the image removes it when it installs the supplied JDK.
+If `JDK_DIST` points to an empty file and `OPENJDK_PACKAGE` is empty, the latest available Temurin OpenJDK of the requested major version and channel is downloaded from Adoptium every time the `RUN` layer that installs the JDK is rebuilt.
+Consequently, builders that reuse cached layers (for example local `docker` or `podman` builds) keep the previously downloaded JDK until that layer cache is invalidated.
+Build with `--no-cache` to always bundle an up-to-date JDK, or pin an exact distribution by setting `jdk.dist` to a specific Adoptium release URL, for example `-Djdk.dist=https://api.adoptium.net/v3/binary/version/jdk-25.0.1%2B12/linux/x64/jdk/hotspot/normal/eclipse`.
 
 ### Release images
 

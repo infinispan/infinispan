@@ -1,11 +1,13 @@
 ## Arguments
-# The name of the OpenJDK package (e.g. java-25-openjdk-headless) in case it should be installed from the distribution repository.
-# If set, JDK_DIST below will be ignored.
-ARG OPENJDK_PACKAGE=""
+# The OpenJDK package to install from the distribution repository. Its name is
+# what container scanners match against the distribution's vulnerability data,
+# so it must not be renamed. It is used when JDK_DIST is an empty file.
+ARG OPENJDK_PACKAGE="java-25-openjdk-headless"
 # Packages needed by the builder
-ARG BUILDER_PACKAGES="file unzip wget"
-# Packages to be installed in the target image
-ARG MAIN_PACKAGES="coreutils-single curl grep gzip iproute libstdc++ lsof procps-ng sed tar vim-minimal ${OPENJDK_PACKAGE}"
+ARG BUILDER_PACKAGES="file unzip wget rpm-build"
+# Packages to be installed in the target image. The OpenJDK package is installed
+# separately below, because a supplied JDK distribution replaces it.
+ARG MAIN_PACKAGES="coreutils-single curl grep gzip iproute libstdc++ lsof procps-ng sed tar vim-minimal"
 # Packages to be removed
 ARG REMOVE_PACKAGES="alsa-lib avahi-libs cups-filesystem cups-libs gawk p11-kit"
 # The path to the root filesystem in the builder
@@ -23,10 +25,17 @@ ARG DNF_FLAGS="-y --installroot=${NEWROOT} \
       --setopt=system_cachedir=${DNF_CACHE} \
       --setopt=logdir=${DNF_CACHE} \
       --setopt=varsdir=${DNF_CACHE}"
-# The JDK distribution. Can be a local file or a remote URL. Supports zip, tar.gz and rpm.
-# If it points to an empty file, the JDK will be downloaded from Adoptium.
-# If OPENJDK_PACKAGE is non-empty, then that will be used instead.
+# The JDK distribution. Can be a local file or a remote URL. Supports tar.gz and rpm.
+# A non-empty distribution takes precedence over OPENJDK_PACKAGE. When it points
+# to an empty file (the default), OPENJDK_PACKAGE is installed. If that is empty
+# too, the Temurin OpenJDK identified by JDK_MAJOR and JDK_CHANNEL is downloaded
+# from Adoptium.
 ARG JDK_DIST=src/main/docker/adoptium
+# The major version of the Temurin OpenJDK to download when JDK_DIST is an empty
+# file and OPENJDK_PACKAGE is empty
+ARG JDK_MAJOR=25
+# The release channel of the Temurin OpenJDK to download from Adoptium (ga or ea)
+ARG JDK_CHANNEL=ga
 # The Infinispan server distribution. Can be a local file or a remote URL. Must be a zip.
 ARG SERVER_DIST
 # The target architecture. This is automatically configured by the container builder.
@@ -47,6 +56,8 @@ ARG NEWROOT
 ARG DNF_CACHE
 ARG DNF_FLAGS
 ARG JDK_DIST
+ARG JDK_MAJOR
+ARG JDK_CHANNEL
 ARG SERVER_DIST
 ARG BUILDER_PACKAGES
 ARG OPENJDK_PACKAGE
@@ -64,20 +75,35 @@ ADD $SERVER_DIST /tmp/infinispan
 # Add builder packages
 RUN dnf install -y --nodocs ${BUILDER_PACKAGES}
 
-# Add target packages
+# Add target packages. The OpenJDK package is only installed when no JDK
+# distribution is supplied, so that a custom JDK replaces it instead of adding a
+# second JDK that scanners would flag. Container scanners match the package name
+# against the distribution's vulnerability data, so it must not be renamed.
 RUN mkdir -p ${NEWROOT} ${DNF_CACHE}
-RUN dnf ${DNF_FLAGS} install ${MAIN_PACKAGES}
+RUN if [ -s /tmp/jdk ] || [ -z "${OPENJDK_PACKAGE}" ]; then \
+      dnf ${DNF_FLAGS} install ${MAIN_PACKAGES}; \
+    else \
+      dnf ${DNF_FLAGS} install ${MAIN_PACKAGES} ${OPENJDK_PACKAGE}; \
+    fi
 
 # Install the JDK distribution
 ADD src/main/docker/install-jdk.sh /tmp/
-RUN /tmp/install-jdk.sh ${NEWROOT} /tmp/jdk ${OPENJDK_PACKAGE}
+RUN /tmp/install-jdk.sh ${NEWROOT} /tmp/jdk "${OPENJDK_PACKAGE}" ${JDK_MAJOR} ${JDK_CHANNEL}
 
 # Remove unwanted packages. Ignore errors
 RUN rpm -r ${NEWROOT} --erase --nodeps --allmatches ${REMOVE_PACKAGES} || true
 
-# Delete unnecessary files
+# Link the RPM database from its traditional location when the base image uses
+# the /usr/lib/sysimage/rpm layout (e.g. UBI 10), as installroots do not inherit
+# the symlink from the base image. UBI 9 keeps the database in /var/lib/rpm.
+RUN if [ -d "${NEWROOT}/usr/lib/sysimage/rpm" ] && [ ! -e "${NEWROOT}/var/lib/rpm" ] && [ ! -L "${NEWROOT}/var/lib/rpm" ]; then \
+      ln -s ../../usr/lib/sysimage/rpm "${NEWROOT}/var/lib/rpm"; \
+    fi
+
+# Delete unnecessary files. The RPM database (/var/lib/rpm, or
+# /usr/lib/sysimage/rpm linked from it) is kept, so that the installed
+# packages, including OpenJDK, remain visible to container scanners
 RUN rm -rf \
-      ${NEWROOT}/usr/lib/sysimage \
       ${NEWROOT}/usr/share/licenses \
       ${NEWROOT}/usr/share/locale \
       ${NEWROOT}/var/lib/dnf \
