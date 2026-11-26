@@ -120,7 +120,7 @@ public class GracefulShutdownRestartIT {
       // We enable rebalance again after restart.
       assertStatus(204, rest.container().enableRebalancing());
 
-      // Assert all nodes back.
+      // Re-enabling rebalancing can start a rebalance of the CONFIG cache after restart.
       assertHealthyCluster(rest);
 
       // All data still available.
@@ -194,13 +194,12 @@ public class GracefulShutdownRestartIT {
    }
 
    private void assertHealthyCluster(RestClient rest) {
-      try (RestResponse response = sync(rest.container().health())) {
-         Json body = Json.read(response.body());
-         assertThat(body.at("cluster_health")).isNotNull();
-
-         Json health = body.at("cluster_health");
-         assertThat(health.at("health_status").asString()).isEqualTo("HEALTHY");
-         assertThat(health.at("number_of_nodes").asInteger()).isEqualTo(2);
-      }
+      Eventually.eventually("Expected a healthy two-node cluster", () -> {
+         try (RestResponse response = sync(rest.container().health())) {
+            Json health = Json.read(response.body()).at("cluster_health");
+            return "HEALTHY".equals(health.at("health_status").asString())
+                  && health.at("number_of_nodes").asInteger() == 2;
+         }
+      });
    }
 }
