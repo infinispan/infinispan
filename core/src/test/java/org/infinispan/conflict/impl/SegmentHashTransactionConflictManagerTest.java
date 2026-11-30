@@ -104,7 +104,7 @@ public class SegmentHashTransactionConflictManagerTest extends BasePartitionHand
       AdvancedCache<Object, Object> cache = getCache(0);
       TransactionManager tm = cache.getTransactionManager();
 
-      MagicKey key = new MagicKey(cache(0, CACHE_NAME), cache(1, CACHE_NAME));
+      MagicKey key = new MagicKey(cache);
 
       tm.begin();
       cache.put(key, "original");
@@ -126,7 +126,7 @@ public class SegmentHashTransactionConflictManagerTest extends BasePartitionHand
       AdvancedCache<Object, Object> cache = getCache(0);
       TransactionManager tm = cache.getTransactionManager();
 
-      MagicKey key = new MagicKey(cache(0, CACHE_NAME), cache(1, CACHE_NAME));
+      MagicKey key = new MagicKey(cache);
 
       tm.begin();
       cache.put(key, "value");
