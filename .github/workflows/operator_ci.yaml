@@ -75,7 +75,7 @@ jobs:
 
   tests:
     needs: image
-    uses: infinispan/infinispan-operator/.github/workflows/ci.yml@ad7722776de21dd4d01ce7d1648079f28a1b98d2 # main
+    uses: infinispan/infinispan-operator/.github/workflows/ci.yml@5bdb546df839fdaf46a00e87e67c99751e63c8b9 # main
     with:
       operand: ${{ needs.image.outputs.image }}
       operandArtifact: operand-image
