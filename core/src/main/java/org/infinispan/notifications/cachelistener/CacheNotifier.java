@@ -124,8 +124,8 @@ public interface CacheNotifier<K, V> extends DataConversionAwareListenable<K, V>
 
    /**
     * Notifies all registered listeners of a
-    * {@link org.infinispan.notifications.cachelistener.event.SegmentsLostEvent} event, i.e. that the given segments
-    * no longer have any owner holding their data.
+    * {@link org.infinispan.notifications.cachelistener.event.SegmentsLostEvent} event, that is, that the given
+    * segments no longer have any owner holding their data.
     *
     * @param segments      the segments that lost all their owners, must not be empty
     * @param newTopologyId the id of the topology in which the loss was detected
