@@ -1,5 +1,7 @@
 package org.infinispan.statetransfer;
 
+import static org.infinispan.util.logging.Log.CLUSTER;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -222,47 +224,84 @@ public class StateTransferManagerImpl implements StateTransferManager {
     * Raises a {@link org.infinispan.notifications.cachelistener.event.SegmentsLostEvent} if installing
     * {@code newCacheTopology} leaves some segments without a single owner still holding their data.
     * <p>
-    * A segment is lost when none of the nodes that could read it in the old topology is still a member of the new
-    * one. Membership is taken from the new consistent hash rather than from
-    * {@link CacheTopology#getActualMembers()} on purpose: when the cache enters degraded mode the consistent hash is
-    * left untouched, because the data is only unreachable and comes back once the partitions merge.
+    * A failing listener is logged and swallowed here: the rest of the topology update has to run whatever the
+    * listener does.
+    */
+   private CompletionStage<Void> notifySegmentsLostIfNeeded(CacheTopology oldCacheTopology, CacheTopology newCacheTopology) {
+      int newTopologyId = newCacheTopology.getTopologyId();
+      try {
+         IntSet lostSegments = findLostSegments(oldCacheTopology, newCacheTopology);
+         if (lostSegments == null)
+            return CompletableFutures.completedNull();
+
+         if (log.isTraceEnabled()) {
+            log.tracef("Segments %s of cache %s lost all their owners in topology %d", lostSegments, cacheName,
+                       newTopologyId);
+         }
+         return cacheNotifier.notifySegmentsLost(lostSegments, newTopologyId)
+               .exceptionally(t -> {
+                  CLUSTER.failedNotifyingSegmentsLost(cacheName, newTopologyId, t);
+                  return null;
+               });
+      } catch (Throwable t) {
+         CLUSTER.failedNotifyingSegmentsLost(cacheName, newTopologyId, t);
+         return CompletableFutures.completedNull();
+      }
+   }
+
+   /**
+    * @return the segments that installing {@code newCacheTopology} leaves without a single owner still holding their
+    * data, or {@code null} if there is none or if nothing would be notified anyway.
     * <p>
-    * Nothing is lost when the cache has a shared store: the new owners read the entries back from it. A shared store
+    * A segment is lost when none of the nodes that could read it in the old topology is still a member of the new
+    * one. The read owners, rather than the write owners, are what matters: a rebalance only adds the new owners to
+    * the read consistent hash in {@link CacheTopology.Phase#READ_ALL_WRITE_ALL}, once they have actually received
+    * the segment. While the transfer is still running, in {@link CacheTopology.Phase#READ_OLD_WRITE_ALL}, the new
+    * owners are write owners holding at best a part of the segment, so losing every read owner does lose data.
+    * <p>
+    * Membership is taken from the new consistent hash rather than from {@link CacheTopology#getActualMembers()} on
+    * purpose: when the cache enters degraded mode the consistent hash is left untouched, because the data is only
+    * unreachable and comes back once the partitions merge.
+    * <p>
+    * Nothing is lost when the cache has a shared store the new owners can read the entries back from. A shared store
     * can be neither passivating nor purged on startup, so its contents always outlive the nodes that wrote them.
     * Private stores do not help, as they go away with the node that owned them.
     */
-   private CompletionStage<Void> notifySegmentsLostIfNeeded(CacheTopology oldCacheTopology, CacheTopology newCacheTopology) {
+   private IntSet findLostSegments(CacheTopology oldCacheTopology, CacheTopology newCacheTopology) {
       if (oldCacheTopology == null || !cacheNotifier.hasListener(SegmentsLost.class))
-         return CompletableFutures.completedNull();
+         return null;
 
-      if (persistenceManager.hasStore(StoreConfiguration::shared))
-         return CompletableFutures.completedNull();
+      if (persistenceManager.hasStore(StateTransferManagerImpl::survivesOwnerLoss))
+         return null;
 
       List<Address> newMembers = newCacheTopology.getMembers();
       // The local node is either leaving the cache or has not joined it yet, it is not in a position to report
       // a cluster-wide data loss.
       if (!newMembers.contains(rpcManager.getAddress()))
-         return CompletableFutures.completedNull();
+         return null;
 
       ConsistentHash oldReadCH = oldCacheTopology.getReadConsistentHash();
+      int numSegments = oldReadCH.getNumSegments();
       IntSet lostSegments = null;
-      for (int segment = 0; segment < oldReadCH.getNumSegments(); segment++) {
+      for (int segment = 0; segment < numSegments; segment++) {
          if (Collections.disjoint(oldReadCH.locateOwnersForSegment(segment), newMembers)) {
             if (lostSegments == null) {
-               lostSegments = IntSets.mutableEmptySet(oldReadCH.getNumSegments());
+               lostSegments = IntSets.mutableEmptySet(numSegments);
             }
             lostSegments.set(segment);
          }
       }
+      return lostSegments;
+   }
 
-      if (lostSegments == null)
-         return CompletableFutures.completedNull();
-
-      if (log.isTraceEnabled()) {
-         log.tracef("Segments %s of cache %s lost all their owners in topology %d", lostSegments, cacheName,
-                    newCacheTopology.getTopologyId());
-      }
-      return cacheNotifier.notifySegmentsLost(lostSegments, newCacheTopology.getTopologyId());
+   /**
+    * @return {@code true} if the entries this store holds are still there once every owner of their segment has
+    * left, which is only the case for a shared store the cache writes to and can read back.
+    */
+   private static boolean survivesOwnerLoss(StoreConfiguration store) {
+      // A write-only store cannot hand the entries back to the new owners. A read-only store cannot be shared,
+      // the configuration rejects that combination, so there is nothing else to rule out here.
+      return store.shared() && !store.writeOnly();
    }
 
    private CompletionStage<?> updateProviderAndConsumer(boolean isRebalance, int newTopologyId, CacheTopology newCacheTopology,

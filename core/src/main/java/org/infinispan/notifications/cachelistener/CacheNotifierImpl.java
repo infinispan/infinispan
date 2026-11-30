@@ -1020,14 +1020,18 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
          if (!enlistedAlready.contains(listener.getTarget())) {
             // If clustered means it is local - so use our address
             if (listener.isClustered()) {
-               Set<Class<? extends Annotation>> filterAnnotations = listener.getFilterAnnotations();
+               Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(listener.getFilterAnnotations());
+               if (filterAnnotations.isEmpty())
+                  continue;
                callables.add(new ClusterListenerReplicateCallable(cache.wired().getName(), listener.getIdentifier(),
                      rpcManager.getAddress(), listener.getFilter(), listener.getConverter(), listener.isSync(),
                      filterAnnotations, listener.getKeyDataConversion(), listener.getValueDataConversion(), listener.useStorageFormat()));
                enlistedAlready.add(listener.getTarget());
             } else if (listener.getTarget() instanceof RemoteClusterListener) {
                RemoteClusterListener lcl = (RemoteClusterListener) listener.getTarget();
-               Set<Class<? extends Annotation>> filterAnnotations = listener.getFilterAnnotations();
+               Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(listener.getFilterAnnotations());
+               if (filterAnnotations.isEmpty())
+                  continue;
                callables.add(new ClusterListenerReplicateCallable(cache.wired().getName(), lcl.getId(), lcl.getOwnerAddress(),
                      listener.getFilter(), listener.getConverter(), listener.isSync(),
                      filterAnnotations, listener.getKeyDataConversion(), listener.getValueDataConversion(), listener.useStorageFormat()));
@@ -1172,17 +1176,43 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
       return currentStage;
    }
 
+   /**
+    * Narrows the callbacks of a clustered listener down to the ones a {@link RemoteClusterListener} can raise on
+    * another node, which are the entry events.
+    * <p>
+    * {@link SegmentsLost} is never one of them: every node works out the lost segments on its own and the event is
+    * raised locally, on the node the listener was registered on. Replicating the annotation would achieve nothing
+    * and would break the installation of the listener on a member running a version that cannot resolve the class
+    * yet, as the whole {@link ClusterListenerReplicateCallable} would fail to unmarshall there.
+    */
+   private static Set<Class<? extends Annotation>> annotationsToReplicate(Set<Class<? extends Annotation>> filterAnnotations) {
+      if (!filterAnnotations.contains(SegmentsLost.class))
+         return filterAnnotations;
+
+      Set<Class<? extends Annotation>> replicated = new HashSet<>(filterAnnotations);
+      replicated.remove(SegmentsLost.class);
+      return replicated;
+   }
+
    private <C> CompletionStage<Void> registerClusterListeners(List<Address> members, UUID generatedId, Address ourAddress,
          CacheEventFilter<? super K, ? super V> filter, CacheEventConverter<? super K, ? super V, C> converter,
          Listener l, Object listener, DataConversion keyDataConversion, DataConversion valueDataConversion,
          boolean useStorageFormat) {
+      Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(findListenerCallbacks(listener));
+      if (filterAnnotations.isEmpty()) {
+         // Nothing the other nodes could send us, the listener only declares events raised locally
+         if (log.isTraceEnabled()) {
+            log.tracef("Not replicating cluster listener with id %s, it declares no remote event", generatedId);
+         }
+         return CompletableFutures.completedNull();
+      }
       if (log.isTraceEnabled()) {
          log.tracef("Replicating cluster listener to other nodes %s for cluster listener with id %s",
                members, generatedId);
       }
       ClusterListenerReplicateCallable<K, V> callable = new ClusterListenerReplicateCallable(cache.wired().getName(),
             generatedId, ourAddress, filter, converter, l.sync(),
-            findListenerCallbacks(listener), keyDataConversion, valueDataConversion, useStorageFormat);
+            filterAnnotations, keyDataConversion, valueDataConversion, useStorageFormat);
       TriConsumer<Address, Void, Throwable> handleSuspect = (a, ignore, t) -> {
          if (t != null && !(t instanceof SuspectException)) {
             log.debugf(t, "Address: %s encountered an exception while adding cluster listener", a);

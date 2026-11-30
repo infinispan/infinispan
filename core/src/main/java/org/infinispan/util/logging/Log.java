@@ -2508,4 +2508,8 @@ public interface Log extends BasicLogger {
    @LogMessage(level = INFO)
    @Message(value = "Ignoring topology %d for cache %s from view %d received after status request from view %d", id = 732)
    void ignoringTopologyFromOldView(int topologyId, String cacheName, int viewId, int statusRequestViewId);
+
+   @LogMessage(level = ERROR)
+   @Message(value = "Error notifying the listeners of cache %s that segments were lost in topology %d", id = 733)
+   void failedNotifyingSegmentsLost(String cacheName, int topologyId, @Cause Throwable cause);
 }

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.infinispan.Cache;
 import org.infinispan.commons.util.IntSet;
@@ -29,7 +30,9 @@ import org.infinispan.notifications.cachelistener.annotation.SegmentsLost;
 import org.infinispan.notifications.cachelistener.event.CacheEntryCreatedEvent;
 import org.infinispan.notifications.cachelistener.event.Event;
 import org.infinispan.notifications.cachelistener.event.SegmentsLostEvent;
+import org.infinispan.partitionhandling.AvailabilityMode;
 import org.infinispan.partitionhandling.PartitionHandling;
+import org.infinispan.partitionhandling.impl.PartitionHandlingManager;
 import org.infinispan.persistence.dummy.DummyInMemoryStoreConfigurationBuilder;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.test.MultipleCacheManagersTest;
@@ -52,6 +55,7 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
    private static final String VALUE = "value";
    private static final String SINGLE_OWNER_CACHE = "single-owner";
    private static final String SHARED_STORE_CACHE = "shared-store";
+   private static final String WRITE_ONLY_STORE_CACHE = "write-only-shared-store";
    private static final String PRIVATE_STORE_CACHE = "private-store";
 
    @Override
@@ -192,6 +196,33 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
    }
 
    /**
+    * A shared store the cache cannot read back has nothing to give to the new owners, so it must not suppress the
+    * notification. A read-only shared store needs no test of its own, the configuration rejects that combination.
+    */
+   public void testNotifiedWithWriteOnlySharedStore() {
+      String cacheName = WRITE_ONLY_STORE_CACHE;
+      ConfigurationBuilder builder = configuration(PartitionHandling.ALLOW_READ_WRITES);
+      builder.persistence().addStore(DummyInMemoryStoreConfigurationBuilder.class)
+            .shared(true).writeOnly(true).storeName(cacheName);
+      defineConfigurationOnAllManagers(cacheName, builder);
+      waitForClusterToForm(cacheName);
+
+      Cache<Object, Object> survivor = cache(0, cacheName);
+      IntSet expectedLostSegments = segmentsOwnedOnlyBy(survivor, address(1), address(2));
+      Object key = keyInSegments(survivor, expectedLostSegments);
+      survivor.put(key, VALUE);
+
+      ClusteredSegmentsLostListener listener = new ClusteredSegmentsLostListener();
+      survivor.addListener(listener);
+
+      crashCacheManagers(manager(1), manager(2));
+      installNewView(manager(0));
+      TestingUtil.waitForNoRebalance(survivor);
+
+      assertLostSegments(listener, expectedLostSegments);
+   }
+
+   /**
     * A private store goes away with the node that owned it, so it must not suppress the notification.
     */
    public void testNotifiedWithPrivateStore() {
@@ -276,7 +307,7 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
    }
 
    /**
-    * The event is delivered to a listener that only declares a {@link SegmentsLost} method, i.e. one that has
+    * The event is delivered to a listener that only declares a {@link SegmentsLost} method, that is, one that has
     * nothing to install on the other nodes.
     */
    public void testClusteredListenerWithoutEntryEvents() {
@@ -311,6 +342,31 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
       assertNoLostSegments(listener);
    }
 
+   /**
+    * A listener that throws must not interrupt the topology update: the rest of it, which completes the initial
+    * transfer and updates partition handling, has to run anyway.
+    */
+   public void testFailingListenerDoesNotBreakTheTopologyUpdate() {
+      Cache<Object, Object> survivor = cache(0);
+      FailingSegmentsLostListener failingListener = new FailingSegmentsLostListener();
+      survivor.addListener(failingListener);
+
+      IntSet expectedLostSegments = segmentsOwnedOnlyBy(survivor, address(1), address(2));
+
+      crashCacheManagers(manager(1), manager(2));
+      installNewView(manager(0));
+      TestingUtil.waitForNoRebalance(survivor);
+
+      eventually("The failing listener was never called", () -> failingListener.invocations.get() > 0);
+
+      // The topology was installed in full: the cache is available and takes writes for the segments it took over
+      assertEquals(AvailabilityMode.AVAILABLE,
+            TestingUtil.extractComponent(survivor, PartitionHandlingManager.class).getAvailabilityMode());
+      Object key = keyInSegments(survivor, expectedLostSegments);
+      survivor.put(key, VALUE);
+      assertEquals(VALUE, survivor.get(key));
+   }
+
    public void testInvalidListenerMethodIsRejected() {
       assertThrows(IncorrectListenerException.class, () -> cache(0).addListener(new InvalidSegmentsLostListener()));
    }
@@ -327,13 +383,18 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
       assertEquals(expectedSegments.size(), reportedWithDuplicates,
             "A segment was reported more than once: " + listener.lostSegments);
 
-      SegmentsLostEvent<Object, Object> event = listener.events.get(0);
-      assertEquals(Event.Type.SEGMENTS_LOST, event.getType());
-      assertFalse(event.isPre(), "Segment loss is only ever reported after the fact");
-      assertNotNull(event.getCache());
-      assertTrue(event.getNewTopologyId() > 0, "Unexpected topology id " + event.getNewTopologyId());
-      assertFalse(event.getSegments().isEmpty(), "An empty event must never be raised");
-      assertThrows(UnsupportedOperationException.class, () -> event.getSegments().set(NUM_SEGMENTS - 1));
+      // Every event must carry at least one segment: a spurious empty one would leave the assertions above unchanged
+      List<SegmentsLostEvent<Object, Object>> events = List.copyOf(listener.events);
+      assertTrue(events.size() <= expectedSegments.size(),
+            "More events than lost segments were raised: " + listener.lostSegments);
+      for (SegmentsLostEvent<Object, Object> event : events) {
+         assertEquals(Event.Type.SEGMENTS_LOST, event.getType());
+         assertFalse(event.isPre(), "Segment loss is only ever reported after the fact");
+         assertNotNull(event.getCache());
+         assertTrue(event.getNewTopologyId() > 0, "Unexpected topology id " + event.getNewTopologyId());
+         assertFalse(event.getSegments().isEmpty(), "An empty event must never be raised");
+         assertThrows(UnsupportedOperationException.class, () -> event.getSegments().set(NUM_SEGMENTS - 1));
+      }
    }
 
    private static IntSet reportedSegments(SegmentsLostListener listener) {
@@ -424,6 +485,17 @@ public class SegmentsLostListenerTest extends MultipleCacheManagersTest {
       @SegmentsLost
       public void onSegmentsLost(SegmentsLostEvent<Object, Object> event) {
          lostSegments.add(event.getSegments());
+      }
+   }
+
+   @Listener(clustered = true)
+   public static class FailingSegmentsLostListener {
+      final AtomicInteger invocations = new AtomicInteger();
+
+      @SegmentsLost
+      public void onSegmentsLost(SegmentsLostEvent<Object, Object> event) {
+         invocations.incrementAndGet();
+         throw new IllegalStateException("Induced failure for " + event.getSegments());
       }
    }
 
