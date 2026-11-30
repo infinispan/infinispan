@@ -223,7 +223,10 @@ public final class SearchQueryMaker<TypeMetadata> implements Visitor<PredicateFi
          case AVG -> {
             return new InfinispanAggregation<>(aggregationFactory.terms()
                .field(groupByFieldName, projectedType)
-               .value(aggregationFactory.avg().field(aggFieldName, Double.class, RAW))
+               .value(aggregationFactory.composite()
+                     .from(aggregationFactory.sum().field(aggFieldName, Double.class, RAW),
+                           aggregationFactory.count().field(aggFieldName))
+                     .asArray())
                .maxTermCount(maxResults)
                .toAggregation(), aggregationPropertyPath, displayGroupFirst);
          }

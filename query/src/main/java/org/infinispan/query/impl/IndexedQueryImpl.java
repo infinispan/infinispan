@@ -217,12 +217,14 @@ public class IndexedQueryImpl<E> implements IndexedQuery<E> {
       }
 
       ArrayList<Object[]> result = new ArrayList<>(aggregation.size());
-      boolean displayGroupFirst = searchQueryBuilder.aggregation().displayGroupFirst();
+      InfinispanAggregation<?, ?> infinispanAggregation = searchQueryBuilder.aggregation();
+      boolean displayGroupFirst = infinispanAggregation.displayGroupFirst();
       for (Map.Entry<?, ?> groupAggregation : aggregation.entrySet()) {
+         Object value = infinispanAggregation.value(groupAggregation.getValue());
          if (displayGroupFirst) {
-            result.add(new Object[]{groupAggregation.getKey(), groupAggregation.getValue()});
+            result.add(new Object[]{groupAggregation.getKey(), value});
          } else {
-            result.add(new Object[]{groupAggregation.getValue(), groupAggregation.getKey()});
+            result.add(new Object[]{value, groupAggregation.getKey()});
          }
       }
       return new QueryResultImpl<>(
