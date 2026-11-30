@@ -1,6 +1,7 @@
 package org.infinispan.conflict.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -49,12 +50,19 @@ public class SegmentHashTransactionConflictManagerTest extends BasePartitionHand
    protected void createCacheManagers() throws Throwable {
       super.createCacheManagers();
       ConfigurationBuilder builder = getDefaultClusteredCacheConfig(CacheMode.DIST_SYNC);
-      builder.clustering().partitionHandling().whenSplit(partitionHandling).mergePolicy(null)
+      // A non-null merge policy enables the segment-hash tracker.
+      builder.clustering().partitionHandling().whenSplit(partitionHandling)
+            .mergePolicy((preferredEntry, otherEntries) -> preferredEntry)
             .stateTransfer().fetchInMemoryState(true);
       builder.transaction()
             .transactionMode(TransactionMode.TRANSACTIONAL)
             .lockingMode(lockingMode);
       defineConfigurationOnAllManagers(CACHE_NAME, builder);
+      waitForClusterToForm(CACHE_NAME);
+      for (var cache : caches(CACHE_NAME)) {
+         assertTrue(TestingUtil.extractComponent(cache, SegmentHashTracker.class).isEnabled(),
+               "Segment-hash tracking must be enabled for transactional tests");
+      }
    }
 
    public void testTransactionalPutNoConflicts() throws Exception {
