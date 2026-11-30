@@ -385,6 +385,22 @@ public interface AdvancedCache<K, V> extends Cache<K, V>, TransactionalCache {
    void putForExternalRead(K key, V value, Metadata metadata);
 
    /**
+    * An overloaded form of {@link Cache#putForExternalReadAsync(Object, Object)}, which takes in an instance of
+    * {@link Metadata} which can be used to provide metadata information for the entry being stored, such as lifespan,
+    * version of value...etc. The {@link Metadata} is only stored if the call is successful.
+    *
+    * @param key      key with which the specified value is to be associated
+    * @param value    value to be associated with the specified key
+    * @param metadata information to store alongside the new value
+    * @return a future that completes when the operation completes
+    * @since 16.4
+    */
+   default CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      putForExternalRead(key, value, metadata);
+      return CompletableFuture.completedFuture(null);
+   }
+
+   /**
     * An overloaded form of {@link Cache#compute(Object, BiFunction)}, which takes in an instance of {@link Metadata} which can be
     * used to provide metadata information for the entry being stored, such as lifespan, version of value...etc.
     *
