@@ -6,9 +6,7 @@ import java.util.function.Supplier;
 
 import org.infinispan.Cache;
 import org.infinispan.commons.CacheException;
-import org.infinispan.factories.ComponentRegistry;
 import org.infinispan.spring.common.provider.SpringCache;
-import org.infinispan.util.concurrent.BlockingManager;
 
 import jakarta.transaction.SystemException;
 import jakarta.transaction.TransactionManager;
@@ -18,7 +16,8 @@ import jakarta.transaction.TransactionManager;
  * <p>
  * When {@code putForExternalReadOnLoad} is enabled, values computed by a value loader on a cache miss
  * ({@link #get(Object, Callable)}, used by {@code @Cacheable(sync = true)}, and
- * {@link #retrieve(Object, Supplier)}) are stored with {@link Cache#putForExternalRead(Object, Object)}.
+ * {@link #retrieve(Object, Supplier)}) are stored with {@link Cache#putForExternalRead(Object, Object)}, or with
+ * {@link Cache#putForExternalReadAsync(Object, Object)} in reactive mode.
  * Such values come from the source of truth, so in invalidation mode they are stored locally without
  * invalidating the key on the other nodes. Explicit writes ({@link #put(Object, Object)}, used by
  * {@code @CachePut} and by {@code @Cacheable} without {@code sync}) and evictions still invalidate.
@@ -69,12 +68,7 @@ public class SpringEmbeddedCache extends SpringCache {
       if (!usePutForExternalRead()) {
          return super.storeLoadedValueAsync(key, encodedValue);
       }
-      // There is no asynchronous putForExternalRead, so run it on a blocking thread
-      // to avoid blocking the caller's non-blocking thread.
-      BlockingManager blockingManager = ComponentRegistry.componentOf(embeddedCache, BlockingManager.class);
-      return blockingManager.runBlocking(() -> embeddedCache.putForExternalRead(key, encodedValue), key)
-            .toCompletableFuture()
-            .thenApply(ignore -> null);
+      return embeddedCache.putForExternalReadAsync(key, encodedValue).thenApply(ignore -> null);
    }
 
    private boolean usePutForExternalRead() {
