@@ -1,0 +1,227 @@
+name: Spotless formatting on changes
+
+# Dedicated static-analysis check, kept separate from the application build and
+# tests (see #18537). On pull requests it is intended to be a required check that
+# blocks merging when changed Java files have formatting violations. On pushes to
+# main / release branches it fails loudly and opens a tracking issue so a
+# violation cannot sit unnoticed behind a green application build.
+#
+# "New findings only" is enforced by Spotless' ratchet: only Java files changed
+# since the merge-base with the target branch are checked, so pre-existing
+# formatting debt — and anything the target branch changed after this branch was
+# created — is ignored. Using the merge-base (not the branch tip) makes this work
+# for both main PRs and backport PRs against release branches.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - '*.x'
+  push:
+    branches:
+      - main
+      - '*.x'
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  # Per-PR for pull requests (so re-pushes supersede), per-commit for pushes (so
+  # one push never cancels the pending check of another, which could let a
+  # violation slip onto a branch unchecked).
+  group: spotless-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  spotless:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0            # full history so the ratchet can reach the merge-base
+          persist-credentials: false # PR-controlled code runs below; don't leave a git credential around
+
+      - name: Setup Java
+        uses: ./.github/actions/setup-java
+
+      - name: Determine ratchet base and changed Java files
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # Resolve the reference the current change forked from.
+          if [[ "$EVENT" == "pull_request" ]]; then
+            BASE_REF="origin/${PR_BASE}"
+          elif [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
+            # First push of a new branch: compare against the previous commit if any.
+            BASE_REF=$(git rev-parse --verify --quiet HEAD~1 || true)
+          else
+            BASE_REF="$PUSH_BEFORE"
+          fi
+
+          if [[ -z "$BASE_REF" ]]; then
+            # Nothing to diff against (e.g. a brand-new branch with a single commit).
+            echo "outcome=skip" >> "$GITHUB_OUTPUT"
+            echo "No base reference to compare against; Spotless not applicable."
+            exit 0
+          fi
+
+          # The ratchet base is the merge-base (fork point) with the target.
+          if ! BASE=$(git merge-base "$BASE_REF" HEAD); then
+            # The base ref could not be resolved: the analysis cannot run correctly,
+            # so report an error rather than silently passing (see #18537).
+            echo "outcome=error" >> "$GITHUB_OUTPUT"
+            echo "::error::Could not resolve merge-base against '$BASE_REF'."
+            exit 0
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Ratchet base (merge-base with $BASE_REF): $BASE"
+
+          if ! CHANGED=$(git diff --name-only "$BASE" HEAD); then
+            echo "outcome=error" >> "$GITHUB_OUTPUT"
+            echo "::error::git diff against '$BASE' failed."
+            exit 0
+          fi
+          CHANGED_JAVA=$(printf '%s\n' "$CHANGED" | grep -E '\.java$' || true)
+          if [[ -z "$CHANGED_JAVA" ]]; then
+            echo "outcome=skip" >> "$GITHUB_OUTPUT"
+            echo "No Java files changed; Spotless not applicable to this change."
+          else
+            echo "any=true" >> "$GITHUB_OUTPUT"
+            echo "Changed Java files:"; printf '%s\n' "$CHANGED_JAVA"
+          fi
+
+      - name: Run Spotless check
+        if: steps.scope.outputs.any == 'true'
+        id: check
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
+        run: |
+          # Capture the Maven exit status explicitly: the default shell runs with
+          # errexit, so a non-zero pipeline would otherwise abort before we record it.
+          set +e
+          ./mvnw -B -ntp -DskipTests -Dspotless.ratchetFrom="$BASE" \
+            com.diffplug.spotless:spotless-maven-plugin:check 2>&1 | tee spotless-check.log
+          status=${PIPESTATUS[0]}
+          set -e
+          echo "mvn_exit=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Classify result
+        id: classify
+        env:
+          SCOPE_OUTCOME: ${{ steps.scope.outputs.outcome }}
+          ANY: ${{ steps.scope.outputs.any }}
+          MVN_EXIT: ${{ steps.check.outputs.mvn_exit }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SCOPE_OUTCOME" ]]; then
+            OUTCOME="$SCOPE_OUTCOME"          # skip or error decided while scoping
+          elif [[ "$ANY" != "true" ]]; then
+            OUTCOME=skip
+          elif [[ "$MVN_EXIT" == "0" ]]; then
+            OUTCOME=pass
+          elif grep -q "format violations" spotless-check.log; then
+            OUTCOME=violations
+          else
+            OUTCOME=error                     # non-zero without the marker => tool failed to run
+          fi
+          echo "outcome=$OUTCOME" >> "$GITHUB_OUTPUT"
+          echo "Outcome: $OUTCOME"
+
+      - name: Compute fix diff
+        if: steps.classify.outputs.outcome == 'violations'
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
+        run: |
+          set -euo pipefail
+          ./mvnw -B -ntp -q -DskipTests -Dspotless.ratchetFrom="$BASE" \
+            com.diffplug.spotless:spotless-maven-plugin:apply || true
+          git --no-pager diff > fix.patch || true
+          {
+            echo "<!-- spotless-comment -->"
+            echo "### ❌ Spotless formatting violations"
+            echo
+            echo "Changed Java files are not correctly formatted. Run \`build/spotless-apply.sh\` locally and commit the result."
+            echo
+            echo "<details><summary>Suggested fix</summary>"
+            echo
+            # Indented code block (4 spaces) rather than a fenced block: content
+            # cannot break out of it, so a diff line containing backticks can't
+            # inject Markdown into the comment.
+            head -c 55000 fix.patch | sed 's/^/    /'
+            echo
+            echo "</details>"
+          } > spotless-comment.md
+          git checkout -- . || true
+
+      - name: Reconcile PR comment
+        if: github.event_name == 'pull_request' && steps.classify.outputs.outcome != 'error'
+        continue-on-error: true   # read-only GITHUB_TOKEN on fork PRs; the log artifact is the fallback
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: |
+          set -euo pipefail
+          EXISTING_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- spotless-comment -->")) | .id' | head -1 || true)
+          if [[ "$OUTCOME" == "violations" && -s spotless-comment.md ]]; then
+            if [[ -n "$EXISTING_ID" ]]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING_ID" -F body=@spotless-comment.md > /dev/null
+            else
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file spotless-comment.md
+            fi
+          elif [[ -n "$EXISTING_ID" ]]; then
+            # pass or skip: formatting is clean / inapplicable, drop a stale comment.
+            # (error is excluded above: we never established the code is clean.)
+            gh api -X DELETE "repos/$REPO/issues/comments/$EXISTING_ID" > /dev/null || true
+          fi
+
+      - name: Upload Spotless log
+        if: always() && steps.scope.outputs.any == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: spotless-log
+          path: spotless-check.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Open tracking issue on main/release failure
+        if: >
+          github.event_name == 'push' &&
+          (steps.classify.outputs.outcome == 'violations' || steps.classify.outputs.outcome == 'error')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: |
+          set -euo pipefail
+          TITLE="Spotless ${OUTCOME} on ${REF} (${SHA:0:8})"
+          if gh issue list --repo "$REPO" --state open --search "in:title ${SHA:0:8}" --json title --jq '.[].title' | grep -q "${SHA:0:8}"; then
+            echo "Tracking issue already exists for ${SHA:0:8}."
+            exit 0
+          fi
+          {
+            echo "A Spotless check on \`${REF}\` reported **${OUTCOME}** at commit ${SHA}."
+            echo
+            echo "Run: ${RUN_URL}"
+            echo
+            echo "Fix with \`build/spotless-apply.sh\` and push, then close this issue."
+          } > issue-body.md
+          gh issue create --repo "$REPO" --title "$TITLE" --body-file issue-body.md
+
+      - name: Fail job on violations or missing results
+        if: steps.classify.outputs.outcome == 'violations' || steps.classify.outputs.outcome == 'error'
+        run: |
+          echo "Spotless outcome: ${{ steps.classify.outputs.outcome }}"
+          exit 1
