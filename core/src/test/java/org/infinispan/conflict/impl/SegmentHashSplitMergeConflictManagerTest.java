@@ -146,7 +146,7 @@ public class SegmentHashSplitMergeConflictManagerTest extends BasePartitionHandl
       TestingUtil.waitForNoRebalance(caches(CACHE_NAME));
 
       AdvancedCache<Object, Object> cache = getCache(0);
-      MagicKey key = new MagicKey(cache(0, CACHE_NAME), cache(1, CACHE_NAME));
+      MagicKey key = new MagicKey(cache);
 
       cache.put(key, "v1");
       // Simulate a divergence without a real split
