@@ -1,0 +1,203 @@
+name: Spotless formatting on changes
+
+# Dedicated static-analysis check, kept separate from the application build and
+# tests (see #18537). On pull requests it is intended to be a required check that
+# blocks merging when changed Java files have formatting violations. On pushes to
+# main / release branches it fails loudly and opens a tracking issue so a
+# violation cannot sit unnoticed behind a green application build.
+#
+# "New findings only" is enforced by Spotless' ratchet: only Java files changed
+# since the base ref are checked, so pre-existing formatting debt is ignored.
+
+on:
+  pull_request:
+    branches:
+      - main
+      - '*.x'
+  push:
+    branches:
+      - main
+      - '*.x'
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: spotless-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  spotless:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0    # full history so the ratchet can diff against the base ref
+
+      - name: Setup Java
+        uses: ./.github/actions/setup-java
+
+      - name: Determine ratchet base and changed Java files
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == "pull_request" ]]; then
+            BASE="origin/${PR_BASE}"
+          else
+            # push: compare against the previous commit; fall back to HEAD~1
+            # for the first push / force-push (all-zero before-sha).
+            if [[ "$PUSH_BEFORE" =~ ^0+$ ]]; then
+              BASE="HEAD~1"
+            else
+              BASE="$PUSH_BEFORE"
+            fi
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Ratchet base: $BASE"
+          CHANGED=$(git diff --name-only "$BASE"...HEAD 2>/dev/null | grep -E '\.java$' || true)
+          if [[ -z "$CHANGED" ]]; then
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            echo "No Java files changed; Spotless is not applicable to this change."
+          else
+            echo "any=true" >> "$GITHUB_OUTPUT"
+            echo "Changed Java files:"; echo "$CHANGED"
+          fi
+
+      # No Java changed: analysis is deliberately inapplicable. The job still
+      # succeeds so the required check reports a result (distinguished from a
+      # missing/failed run, which leaves the job red).
+      - name: Skip (no Java changes)
+        if: steps.scope.outputs.any != 'true'
+        run: echo "No Java changes — Spotless check skipped (passing)."
+
+      - name: Run Spotless check
+        if: steps.scope.outputs.any == 'true'
+        id: check
+        continue-on-error: true
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
+        run: |
+          set -o pipefail
+          ./mvnw -B -ntp -DskipTests -Dspotless.ratchetFrom="$BASE" \
+            com.diffplug.spotless:spotless-maven-plugin:check 2>&1 | tee spotless-check.log
+          echo "mvn_exit=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Classify result
+        if: steps.scope.outputs.any == 'true'
+        id: classify
+        env:
+          MVN_EXIT: ${{ steps.check.outputs.mvn_exit }}
+        run: |
+          set -euo pipefail
+          if [[ "$MVN_EXIT" == "0" ]]; then
+            OUTCOME=pass
+          elif grep -q "format violations" spotless-check.log; then
+            OUTCOME=violations
+          else
+            # Non-zero without the violations marker => the tool failed to run.
+            OUTCOME=error
+          fi
+          echo "outcome=$OUTCOME" >> "$GITHUB_OUTPUT"
+          echo "Outcome: $OUTCOME"
+
+      # Produce the exact patch that would fix the violations, for the comment.
+      - name: Compute fix diff
+        if: steps.scope.outputs.any == 'true' && steps.classify.outputs.outcome == 'violations'
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
+        run: |
+          set -euo pipefail
+          ./mvnw -B -ntp -q -DskipTests -Dspotless.ratchetFrom="$BASE" \
+            com.diffplug.spotless:spotless-maven-plugin:apply || true
+          {
+            echo "<!-- spotless-comment -->"
+            echo "### ❌ Spotless formatting violations"
+            echo
+            echo "Changed Java files are not correctly formatted. Run \`mvn spotless:apply\` locally and commit the result."
+            echo
+            echo "<details><summary>Suggested fix (\`mvn spotless:apply\`)</summary>"
+            echo
+            echo '```diff'
+            git --no-pager diff > fix.patch || true
+            head -c 55000 fix.patch
+            echo
+            echo '```'
+            echo "</details>"
+          } > spotless-comment.md
+          git checkout -- . || true
+
+      - name: Upsert PR comment
+        if: steps.scope.outputs.any == 'true' && github.event_name == 'pull_request'
+        continue-on-error: true   # read-only GITHUB_TOKEN on fork PRs; artifact is the fallback
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: |
+          set -euo pipefail
+          EXISTING_ID=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.body | startswith("<!-- spotless-comment -->")) | .id' | head -1 || true)
+          if [[ "$OUTCOME" == "violations" && -s spotless-comment.md ]]; then
+            if [[ -n "$EXISTING_ID" ]]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$EXISTING_ID" -F body=@spotless-comment.md > /dev/null
+            else
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file spotless-comment.md
+            fi
+          elif [[ -n "$EXISTING_ID" ]]; then
+            # previously-flagged violation now resolved: drop the stale comment
+            gh api -X DELETE "repos/$REPO/issues/comments/$EXISTING_ID" > /dev/null || true
+          fi
+
+      - name: Upload Spotless log
+        if: always() && steps.scope.outputs.any == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: spotless-log
+          path: spotless-check.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Push to main / release that fails: open a tracking issue (option b),
+      # because there is no merge to block after the fact.
+      - name: Open tracking issue on main/release failure
+        if: >
+          steps.scope.outputs.any == 'true' &&
+          github.event_name == 'push' &&
+          steps.classify.outputs.outcome != 'pass'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.classify.outputs.outcome }}
+        run: |
+          set -euo pipefail
+          TITLE="Spotless ${OUTCOME} on ${REF} (${SHA:0:8})"
+          # avoid duplicate issues for the same commit
+          if gh issue list --repo "$REPO" --state open --search "in:title ${SHA:0:8}" --json title --jq '.[].title' | grep -q "${SHA:0:8}"; then
+            echo "Tracking issue already exists for ${SHA:0:8}."
+            exit 0
+          fi
+          {
+            echo "A Spotless check on \`${REF}\` reported **${OUTCOME}** at commit ${SHA}."
+            echo
+            echo "Run: ${RUN_URL}"
+            echo
+            echo "Fix with \`mvn spotless:apply\` and push, then close this issue."
+          } > issue-body.md
+          gh issue create --repo "$REPO" --title "$TITLE" --body-file issue-body.md
+
+      - name: Fail job on violations or missing results
+        if: steps.scope.outputs.any == 'true' && steps.classify.outputs.outcome != 'pass'
+        run: |
+          echo "Spotless outcome: ${{ steps.classify.outputs.outcome }}"
+          exit 1
