@@ -13,6 +13,7 @@ Reads and writes are tracked separately.
 * Conditional writes, such as `putIfAbsent` and `replace`, count as writes even when the condition is not met.
 * Operations on multiple keys count one access for each key.
 * Operations that use the `SKIP_STATISTICS` flag are not counted.
+* REST requests that store an entry count as a read and a write, because the REST endpoint reads the existing entry before it stores the new value.
 
 == Where accesses are counted
 
@@ -41,6 +42,9 @@ The summary can underestimate a key, so inclusion is not guaranteed.
 * Keys below that share are often reported when they are among the most frequent keys, but they can be missing even when they rank among the top `top-k`, for example when their accesses are spread across many threads that each see other keys more often.
 The order of keys with similar counts can vary.
 * The reported counts are estimates and can differ from the actual number of accesses.
+
+Alongside the summary, each node keeps an exact count of the reads and writes that it counts.
+These totals do not depend on the summary, so they include the accesses that the key counts leave out, and {brandname} exports them as metrics.
 
 == Impact on cache operations
 
