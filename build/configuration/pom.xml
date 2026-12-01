@@ -154,7 +154,7 @@
 
       <version.quarkus>3.36.3</version.quarkus>
       <version.graalvm>25.4.4.1.1</version.graalvm>
-      <version.jandex>3.5.3</version.jandex>
+      <version.jandex>3.6.1</version.jandex>
 
       <version.opentelemetry>1.62.0</version.opentelemetry>
 
