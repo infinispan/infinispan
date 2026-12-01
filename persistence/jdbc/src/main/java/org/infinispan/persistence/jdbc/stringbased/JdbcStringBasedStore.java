@@ -346,7 +346,7 @@ public class JdbcStringBasedStore<K, V> extends BaseJdbcStore<K, V, JdbcStringBa
       }
    }
 
-   private List<PossibleExpirationNotification> getEntriesToBeDeleted() throws SQLException {
+   List<PossibleExpirationNotification> getEntriesToBeDeleted() throws SQLException {
       int batchSize = this.configuration.maxBatchSize();
       String sql = this.getTableManager().getSelectOnlyExpiredRowsSql();
       try (var conn = this.connectionFactory.getConnection()) {
@@ -368,7 +368,7 @@ public class JdbcStringBasedStore<K, V> extends BaseJdbcStore<K, V, JdbcStringBa
       }
    }
 
-   private int[] deleteEntries(List<PossibleExpirationNotification> result) throws SQLException {
+   int[] deleteEntries(List<PossibleExpirationNotification> result) throws SQLException {
       int[] deleteResults;
       try (var conn = this.connectionFactory.getConnection()) {
          boolean wasAutoCommit = conn.getAutoCommit();
@@ -403,7 +403,7 @@ public class JdbcStringBasedStore<K, V> extends BaseJdbcStore<K, V, JdbcStringBa
       return deleteResults;
    }
 
-   private long doNotify(List<PossibleExpirationNotification> possible, int[] deleteResults, FlowableProcessor<MarshallableEntry<K, V>> flowable) {
+   long doNotify(List<PossibleExpirationNotification> possible, int[] deleteResults, FlowableProcessor<MarshallableEntry<K, V>> flowable) {
       long purgeAmount = 0L;
       assert possible.size() == deleteResults.length;
       for (int i = 0; i < deleteResults.length; ++i) {

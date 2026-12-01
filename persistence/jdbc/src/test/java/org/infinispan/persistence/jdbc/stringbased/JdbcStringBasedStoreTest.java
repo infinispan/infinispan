@@ -4,9 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Method;
 import java.sql.Statement;
-import java.util.List;
 
 import org.infinispan.configuration.cache.Configuration;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
@@ -18,7 +16,6 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Factory;
 import org.testng.annotations.Test;
 
-import io.reactivex.rxjava3.processors.FlowableProcessor;
 import io.reactivex.rxjava3.processors.UnicastProcessor;
 
 /**
@@ -58,18 +55,17 @@ public class JdbcStringBasedStoreTest extends BaseNonBlockingStoreTest {
       store.write(marshalledEntry(internalEntryFactory.create("key", "value", null, 1000, -1)));
       timeService.advance(1001);
 
-      JdbcStringBasedStore<?, ?> jdbcStore = (JdbcStringBasedStore<?, ?>) store.delegate();
-      List<?> candidates = invokePurgePhase(jdbcStore, "getEntriesToBeDeleted", new Class<?>[0]);
+      JdbcStringBasedStore<Object, Object> jdbcStore = (JdbcStringBasedStore<Object, Object>) store.delegate();
+      var candidates = jdbcStore.getEntriesToBeDeleted();
       assertEquals(1, candidates.size());
 
       // Refresh the same value after selection, before the conditional JDBC delete.
       store.write(marshalledEntry(internalEntryFactory.create("key", "value", null, 60000, -1)));
-      int[] deleted = invokePurgePhase(jdbcStore, "deleteEntries", new Class<?>[]{List.class}, candidates);
+      int[] deleted = jdbcStore.deleteEntries(candidates);
       assertArrayEquals(new int[]{0}, deleted);
 
       var notifications = UnicastProcessor.<MarshallableEntry<Object, Object>>create();
-      long purged = invokePurgePhase(jdbcStore, "doNotify",
-            new Class<?>[]{List.class, int[].class, FlowableProcessor.class}, candidates, deleted, notifications);
+      long purged = jdbcStore.doNotify(candidates, deleted, notifications);
       notifications.onComplete();
 
       assertEquals("value", store.loadEntry("key").getValue());
@@ -92,26 +88,15 @@ public class JdbcStringBasedStoreTest extends BaseNonBlockingStoreTest {
    public void testPurgeNotificationForDeleteResult(int deleteResult, long expectedNotifications) throws Exception {
       store.write(marshalledEntry(internalEntryFactory.create("key", "value", null, 1000, -1)));
       timeService.advance(1001);
-      JdbcStringBasedStore<?, ?> jdbcStore = (JdbcStringBasedStore<?, ?>) store.delegate();
-      List<?> candidates = invokePurgePhase(jdbcStore, "getEntriesToBeDeleted", new Class<?>[0]);
+      JdbcStringBasedStore<Object, Object> jdbcStore = (JdbcStringBasedStore<Object, Object>) store.delegate();
+      var candidates = jdbcStore.getEntriesToBeDeleted();
       assertEquals(1, candidates.size());
 
       var notifications = UnicastProcessor.<MarshallableEntry<Object, Object>>create();
-      long purged = invokePurgePhase(jdbcStore, "doNotify",
-            new Class<?>[]{List.class, int[].class, FlowableProcessor.class},
-            candidates, new int[]{deleteResult}, notifications);
+      long purged = jdbcStore.doNotify(candidates, new int[]{deleteResult}, notifications);
       notifications.onComplete();
       assertEquals(expectedNotifications, notifications.toList().blockingGet().size());
       assertEquals(expectedNotifications, purged);
-   }
-
-   // Invoke the real purge phases separately to reproduce the interleaving without sleeps or mocks.
-   @SuppressWarnings("unchecked")
-   private static <T> T invokePurgePhase(JdbcStringBasedStore<?, ?> store, String name,
-                                       Class<?>[] parameterTypes, Object... arguments) throws Exception {
-      Method method = JdbcStringBasedStore.class.getDeclaredMethod(name, parameterTypes);
-      method.setAccessible(true);
-      return (T) method.invoke(store, arguments);
    }
 
    @Override
