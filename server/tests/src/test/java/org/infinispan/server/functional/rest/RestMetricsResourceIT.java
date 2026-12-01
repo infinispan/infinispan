@@ -34,6 +34,8 @@ import org.infinispan.client.rest.RestClient;
 import org.infinispan.client.rest.RestMetricsClient;
 import org.infinispan.client.rest.RestResponse;
 import org.infinispan.commons.dataconversion.MediaType;
+import org.infinispan.configuration.cache.CacheMode;
+import org.infinispan.configuration.cache.ConfigurationBuilder;
 import org.infinispan.server.test.core.ServerRunMode;
 import org.infinispan.server.test.jupiter.InfinispanServerExtension;
 import org.infinispan.server.test.jupiter.InfinispanServerExtensionBuilder;
@@ -272,6 +274,37 @@ public class RestMetricsResourceIT {
       // We'll always have a hit and no misses.
       assertArrayEquals(writes, rm_hits);
       assertEquals(0, Arrays.stream(rm_misses).sum());
+   }
+
+   @Test
+   public void testHotKeyTotals() {
+      ConfigurationBuilder builder = new ConfigurationBuilder();
+      builder.clustering().cacheMode(CacheMode.DIST_SYNC);
+      builder.statistics().enable().hotKeys().enabled(true).topK(10);
+      SERVERS.rest().withServerConfiguration(builder).create();
+
+      // Hot key tracking is per node and counts only the operations a node receives.
+      // Every request and the scrape go to the same server.
+      RestClient node = SERVERS.rest().get(0);
+      String cacheName = SERVERS.getMethodName();
+      RestCacheClient cache = node.cache(cacheName);
+
+      for (int i = 0; i < 3; i++) {
+         assertStatus(NO_CONTENT, cache.put("k" + i, "v" + i));
+      }
+      for (int i = 0; i < 7; i++) {
+         assertStatus(OK, cache.get("k0"));
+      }
+
+      List<Metric> metrics = getMetrics(node.metrics());
+
+      // A REST PUT reads the existing entry before writing it, so each PUT counts as one read as well.
+      findMetric(metrics, "infinispan_statistics_hot_key_total_reads", "cache", cacheName).value()
+            .as("the read total counts the 7 GETs and the read of each of the 3 PUTs")
+            .isEqualTo(10.0);
+      findMetric(metrics, "infinispan_statistics_hot_key_total_writes", "cache", cacheName).value()
+            .as("the write total counts the 3 PUTs")
+            .isEqualTo(3.0);
    }
 
    private static void assertDetailedMetrics(List<Metric> allMetrics, String name, Consumer<AbstractDoubleAssert<?>> consumer) {

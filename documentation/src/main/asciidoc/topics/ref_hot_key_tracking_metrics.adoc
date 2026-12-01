@@ -1,0 +1,32 @@
+[id='hot-key-tracking-metrics_{context}']
+= Hot key tracking metrics
+
+When hot key tracking is enabled for a cache, {brandname} exports the number of reads and writes that hot key tracking counts on each node.
+{brandname} exports these values as gauges, together with the other cache statistics, and as attributes of the `Statistics` JMX component of the cache.
+
+.Hot key tracking metrics
+|===
+|Metric |JMX attribute |Description
+
+|`infinispan_statistics_hot_key_total_reads`
+|`hotKeyTotalReads`
+|Number of reads that hot key tracking counted on the node since the cache statistics were last reset.
+
+|`infinispan_statistics_hot_key_total_writes`
+|`hotKeyTotalWrites`
+|Number of writes that hot key tracking counted on the node since the cache statistics were last reset.
+|===
+
+Each metric has a `cache` tag with the name of the cache.
+Each node reports only the requests that it receives, so add the values from every node to get the totals for the cluster.
+
+The values include every access that hot key tracking counts, so they are exact.
+The values increase while the node receives requests and return to zero when you reset the cache statistics.
+
+Both values are zero when hot key tracking is disabled for the cache.
+{brandname} exports the metrics only for caches that have statistics enabled when they start.
+
+[role="_additional-resources"]
+.Additional resources
+* link:#configuring-metrics_{context}[Configuring {brandname} metrics]
+* link:{javadocroot}/jmxComponents.html[{brandname} JMX Components]

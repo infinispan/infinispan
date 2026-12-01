@@ -62,3 +62,7 @@ ConfigurationBuilder::
 include::code_examples/StatisticsHotKeys.java[]
 ----
 ====
+
+[role="_additional-resources"]
+.Additional resources
+* link:#hot-key-tracking-metrics_{context}[Hot key tracking metrics]

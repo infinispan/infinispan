@@ -795,6 +795,40 @@ public final class CacheMgmtInterceptor extends JmxStatsCommandInterceptor imple
    }
 
    /**
+    * Returns the number of reads the hot key tracker recorded.
+    * <p>
+    * The total counts reads only while hot key tracking and statistics are both enabled, and goes back to zero when
+    * the statistics are reset. It is zero when hot key tracking is disabled.
+    * </p>
+    *
+    * @return the total read count since the tracker was created or last reset
+    */
+   @ManagedAttribute(
+         description = "Number of reads recorded by hot key tracking since the statistics were last reset",
+         displayName = "Hot key total reads",
+         measurementType = MeasurementType.TRENDSUP)
+   public long getHotKeyTotalReads() {
+      return hotKeyTracker.totalReads();
+   }
+
+   /**
+    * Returns the number of writes the hot key tracker recorded.
+    * <p>
+    * The total counts writes only while hot key tracking and statistics are both enabled, and goes back to zero when
+    * the statistics are reset. It is zero when hot key tracking is disabled.
+    * </p>
+    *
+    * @return the total write count since the tracker was created or last reset
+    */
+   @ManagedAttribute(
+         description = "Number of writes recorded by hot key tracking since the statistics were last reset",
+         displayName = "Hot key total writes",
+         measurementType = MeasurementType.TRENDSUP)
+   public long getHotKeyTotalWrites() {
+      return hotKeyTracker.totalWrites();
+   }
+
+   /**
     * All the segments of the data container: a cache that does not need segments only has the one
     * segment, as in {@code DataContainerFactory}.
     */

@@ -62,7 +62,7 @@ public class CacheMgmtInterceptorMBeanTest extends SingleCacheManagerTest {
             .passivation(true)
             .addStore(DummyInMemoryStoreConfigurationBuilder.class);
 
-      configuration.statistics().enable();
+      configuration.statistics().enable().hotKeys().enabled(true);
 
       cacheManager = TestCacheManagerFactory.createCacheManager(globalConfiguration, configuration);
 
@@ -123,6 +123,23 @@ public class CacheMgmtInterceptorMBeanTest extends SingleCacheManagerTest {
       assertMisses(3);
       assertHits(1);
       assertAttributeValue("HitRatio", 0.25f);
+   }
+
+   public void testHotKeyTotals() throws Exception {
+      assertAttributeValue("HotKeyTotalReads", 0);
+      assertAttributeValue("HotKeyTotalWrites", 0);
+
+      cache.put("hot-key", "value");
+      assertEquals("value", cache.get("hot-key"));
+
+      assertAttributeValue("HotKeyTotalReads", 1);
+      assertAttributeValue("HotKeyTotalWrites", 1);
+
+      // Resetting the statistics through JMX also clears hot key tracking.
+      mBeanServerLookup.getMBeanServer().invoke(mgmtInterceptor, "resetStatistics", new Object[0], new String[0]);
+
+      assertAttributeValue("HotKeyTotalReads", 0);
+      assertAttributeValue("HotKeyTotalWrites", 0);
    }
 
    public void testStores() throws Exception {
