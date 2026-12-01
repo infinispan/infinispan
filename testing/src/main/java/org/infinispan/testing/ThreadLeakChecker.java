@@ -117,8 +117,21 @@ public class ThreadLeakChecker {
                       // Tomcat NIO connector threads
                       "|http-nio-" +
                       "|localuser-challenge-cleanup" +
+                      // Oracle JDBC driver. These daemon threads are created by the driver on first use and are
+                      // global to the JVM, not owned by the test that happened to open the first connection. The
+                      // driver only stops them from the DriverAction it registers with the DriverManager, and the
+                      // testsuite cannot invoke it: deregistering a driver is irreversible (the worker pool is
+                      // never recreated), while surefire reuses the JVM to rerun failing tests. See ISPN-18579.
+                      // Their interrupt timer is handled in isOracleInterruptTimer(), its name alone is too generic.
+                      // oracle.jdbc.driver.BlockSource$ThreadedCachingBlockSource releases cached buffers
+                      "|oracle\\.jdbc\\.driver\\.BlockSource\\.ThreadedCachingBlockSource\\.BlockReleaser" +
+                      // oracle.jdbc.driver.OracleDriver#threadPool, a cached pool shared by all connections
+                      "|OJDBC-WORKER-THREAD-[0-9]" +
                       ").*");
    private static final Pattern ARQUILLIAN_CONSOLE_CONSUMER_REGEX = Pattern.compile("org\\.jboss(\\.as)?\\.arquillian\\.container[^$]+\\$ConsoleConsumer");
+   private static final String ORACLE_INTERRUPT_TIMER = "InterruptTimer";
+   private static final String ORACLE_TIMEOUT_INTERRUPT_HANDLER = "oracle.net.nt.TimeoutInterruptHandler";
+   private static final String CLASS_INITIALIZER = "<clinit>";
    private static final boolean ENABLED =
       "true".equalsIgnoreCase(System.getProperty("infinispan.test.checkThreadLeaks", "true"));
 
@@ -291,14 +304,19 @@ public class ThreadLeakChecker {
    private static List<LeakInfo> computeLeaks() {
       List<LeakInfo> leaks = new ArrayList<>();
       for (LeakInfo leakInfo : runningThreads.values()) {
-         if (leakInfo.shouldReport() && leakInfo.thread.isAlive() && !ignore(leakInfo.thread)) {
+         if (leakInfo.shouldReport() && leakInfo.thread.isAlive()
+               && !isIgnored(leakInfo.thread) && !isOracleInterruptTimer(leakInfo)) {
             leaks.add(leakInfo);
          }
       }
       return leaks;
    }
 
-   private static boolean ignore(Thread thread) {
+   /**
+    * Whether a thread that is still running is known not to be a leak, because it belongs to the JVM or to a
+    * library that keeps it alive for the lifetime of the process.
+    */
+   public static boolean isIgnored(Thread thread) {
       // System threads (running before the first test) have no potential owners
       String threadName = thread.getName();
       if (IGNORED_THREADS_REGEX.matcher(threadName).matches())
@@ -318,6 +336,28 @@ public class ThreadLeakChecker {
          }
    }
          return false;
+   }
+
+   /**
+    * Whether the thread is the {@link java.util.Timer} that {@code oracle.net.nt.TimeoutInterruptHandler} starts on
+    * first use and then keeps for the lifetime of the JVM.
+    * <p>
+    * {@code InterruptTimer} is far too generic a name to excuse a leak on its own, so the timer is recognised from
+    * the stack that created it, which {@link LeakInfo} already recorded when the thread started. Only the handler's
+    * own class initializer counts, which is where ISPN-18579 observed the timer being started; a thread that merely
+    * has the driver somewhere in its creation stack is still reported.
+    * </p>
+    */
+   private static boolean isOracleInterruptTimer(LeakInfo leakInfo) {
+      if (!ORACLE_INTERRUPT_TIMER.equals(leakInfo.thread.getName()))
+         return false;
+
+      for (StackTraceElement frame : leakInfo.stacktrace.getStackTrace()) {
+         if (ORACLE_TIMEOUT_INTERRUPT_HANDLER.equals(frame.getClassName())
+               && CLASS_INITIALIZER.equals(frame.getMethodName()))
+            return true;
+      }
+      return false;
    }
 
    private static String prettyPrintStacktrace(StackTraceElement[] stackTraceElements) {
