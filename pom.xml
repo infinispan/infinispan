@@ -2551,6 +2551,25 @@
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-antrun-plugin</artifactId>
          </plugin>
+         <plugin>
+            <!-- Detect the Spotless ratchet base (the fork point of the current branch vs
+                 origin/main or origin/*.x) so formatting is checked only on the branch's own
+                 changes, for both main and backport branches. If a base was supplied explicitly
+                 (e.g. -Dspotless.ratchetFrom or in CI) it is left untouched; if none can be
+                 determined (no git / shallow checkout / source archive) the Spotless check is
+                 skipped rather than failing the build. Configuration is in build/configuration. -->
+            <groupId>org.codehaus.gmavenplus</groupId>
+            <artifactId>gmavenplus-plugin</artifactId>
+            <executions>
+               <execution>
+                  <id>spotless-ratchet-base</id>
+                  <phase>validate</phase>
+                  <goals>
+                     <goal>execute</goal>
+                  </goals>
+               </execution>
+            </executions>
+         </plugin>
       </plugins>
    </build>
    <reporting>

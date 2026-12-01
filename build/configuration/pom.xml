@@ -219,8 +219,8 @@
       <version.spotbugs.plugin>4.10.4.0</version.spotbugs.plugin>
       <version.spotbugs.plugin>4.10.5.0</version.spotbugs.plugin>
       <version.maven.spotless>3.12.0</version.maven.spotless>
-      <!-- Spotless only checks files changed since this ref (ratchet); override with -Dspotless.ratchetFrom= -->
-      <spotless.ratchetFrom>origin/main</spotless.ratchetFrom>
+      <version.gmavenplus.plugin>3.0.2</version.gmavenplus.plugin>
+      <version.groovy>4.0.33</version.groovy>
       <version.jazzer>0.30.0</version.jazzer>
       <version.openapi.generator>7.26.0</version.openapi.generator>
       <version.weld-servlet>5.1.7.Final</version.weld-servlet>
@@ -294,6 +294,47 @@
                      <endWithNewline/>
                      <toggleOffOn/>
                   </java>
+               </configuration>
+            </plugin>
+            <plugin>
+               <!-- Sets spotless.ratchetFrom to the detected fork point (build/spotless-ratchet-base.sh),
+                    or spotless.check.skip=true when no base is available. An explicit -Dspotless.ratchetFrom
+                    (CLI / CI) is respected and left untouched. Runs at validate, before spotless:check. -->
+               <groupId>org.codehaus.gmavenplus</groupId>
+               <artifactId>gmavenplus-plugin</artifactId>
+               <version>${version.gmavenplus.plugin}</version>
+               <dependencies>
+                  <dependency>
+                     <groupId>org.apache.groovy</groupId>
+                     <artifactId>groovy</artifactId>
+                     <version>${version.groovy}</version>
+                  </dependency>
+               </dependencies>
+               <configuration>
+                  <scripts>
+                     <script><![CDATA[
+                        if (session.userProperties.containsKey('spotless.ratchetFrom')) {
+                           return
+                        }
+                        def root = System.getProperty('maven.multiModuleProjectDirectory') ?: session.executionRootDirectory
+                        def script = new File(root, 'build/spotless-ratchet-base.sh')
+                        def base = ''
+                        if (script.exists()) {
+                           try {
+                              def proc = ['bash', script.absolutePath].execute()
+                              proc.waitForOrKill(30000)
+                              base = proc.in.text.trim()
+                           } catch (Throwable t) {
+                              log.warn('Spotless ratchet base detection failed: ' + t.message)
+                           }
+                        }
+                        if (base) {
+                           project.properties.setProperty('spotless.ratchetFrom', base)
+                        } else {
+                           project.properties.setProperty('spotless.check.skip', 'true')
+                        }
+                     ]]></script>
+                  </scripts>
                </configuration>
             </plugin>
             <plugin>
