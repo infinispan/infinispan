@@ -24,13 +24,13 @@
 * **server/tests:** Server integration testsuite. Used for verifying that the modules work together as well as ensuring codepaths work when authorization is applied.
 
 ## Common Build Commands
-* **Full build (skip tests):** `mvn install -DskipTests -Dcheckstyle.skip`
-* **Build a single module:** `mvn install -pl core -DskipTests -Dcheckstyle.skip`
-* **Build a module and its dependencies:** `mvn install -pl server/runtime -am -DskipTests -Dcheckstyle.skip`
+* **Full build (skip tests):** `mvn install -DskipTests -Dcheckstyle.skip -Dspotless.check.skip`
+* **Build a single module:** `mvn install -pl core -DskipTests -Dcheckstyle.skip -Dspotless.check.skip`
+* **Build a module and its dependencies:** `mvn install -pl server/runtime -am -DskipTests -Dcheckstyle.skip -Dspotless.check.skip`
 * **Run a single test class:** `mvn verify -pl core -Dtest=SomeTest`
 * **Run a single integration test:** `mvn verify -pl server/tests -Dit.test=SomeTestIT`
 * **Run a single test method:** `mvn verify -pl core -Dtest=SomeTest#testMethod`
-* **Format code before committing:** `mvn spotless:apply`
+* **Format code before committing:** `build/spotless-apply.sh` (formats only your branch's changed files)
 
 ## CI Change Detection
 
@@ -72,7 +72,7 @@ Infinispan is a distributed cache. Code that works on a single node may fail in 
 * **Style:** Functional programming patterns where possible; use Records for DTOs.
 * **Javadocs:** Required for public API classes and methods. Optional for internal code (but encouraged where they help developers). Unnecessary for test classes and methods.
 * **Testing:** Aim for 75% coverage as a guideline, not a hard target. Focus test effort on meaningful logic and edge cases — do not work too hard to cover boilerplate exception handlers and trivial branches. Enable coverage collection with Jacoco using the `-Pcoverage` maven profile.
-* **Coding style:** Avoid checkstyle checks using `-Dcheckstyle.skip` and focus on implementation. Use `mvn spotless:apply` to format the code before committing.
+* **Coding style:** Avoid checkstyle checks using `-Dcheckstyle.skip` and focus on implementation. The build also runs `spotless:check` on the Java files your branch changed (the ratchet base — the fork point vs `origin/main` or `origin/*.x` — is detected automatically); it fails on formatting violations. Skip it while iterating with `-Dspotless.check.skip`, and run `build/spotless-apply.sh` to format your changed files before committing.
 * **Commit logs:** commit logs must always start with a line at the top formatted as `[#00000] Summary`.
 * **PRs:** Use the pull request template in `.github/pull_request_template.md` for PR descriptions.
 * **Git branches:** branches should always be named `issueid/issue_summary` and use `origin/main` as the upstream
