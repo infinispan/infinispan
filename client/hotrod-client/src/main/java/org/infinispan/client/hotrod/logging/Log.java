@@ -465,6 +465,10 @@ public interface Log extends BasicLogger {
    @Message(value = "Server error received after operation %s already timed out on %s: this is the actual cause of the timeout", id = 4127)
    void delayedServerError(Object operation, SocketAddress address, @Cause Throwable cause);
 
+   @LogMessage(level = INFO)
+   @Message(value = "AUTO client intelligence: degrading to BASIC mode for caches %s due to topology connection failures", id = 4128)
+   void degradingToBasicIntelligence(Collection<String> cacheNames);
+
    @LogMessage(level = DEBUG)
    @Message(value = "Downgrading near cache for '%s' to cluster-wide listener: a server running an older protocol version joined the cluster", id = 4130)
    void nearCacheDowngradedToClusterListener(String cacheName);

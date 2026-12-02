@@ -50,6 +50,11 @@ public class ClusterInfo {
       return topologyAge;
    }
 
+   /**
+    * The intelligence configured for this cluster, which may be {@link ClientIntelligence#AUTO}. The intelligence a
+    * cache is actually using is held per cache, see
+    * {@link org.infinispan.client.hotrod.impl.topology.CacheInfo#getClientIntelligence()}.
+    */
    public ClientIntelligence getIntelligence() {
       return intelligence;
    }
