@@ -298,6 +298,76 @@ public class RespSingleNodeTest extends SingleNodeRespBaseTest {
       assertThat(names).contains("get", "set", "command");
    }
 
+   public void testCommandListFilterByPattern() {
+      List<String> expected = Commands.all().stream()
+            .map(c -> c.getName().toLowerCase(Locale.ROOT))
+            .filter(n -> n.startsWith("get"))
+            .toList();
+      assertThat(expected).contains("get", "getrange");
+      assertThat(commandList("FILTERBY", "PATTERN", "get*")).containsExactlyInAnyOrderElementsOf(expected);
+      // Pattern matching and filter keywords are case-insensitive
+      assertThat(commandList("filterby", "pattern", "GET*")).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(commandList("FILTERBY", "PATTERN", "ge?")).contains("get").allMatch(n -> n.length() == 3 && n.startsWith("ge"));
+      assertThat(commandList("FILTERBY", "PATTERN", "nosuchcommand*")).isEmpty();
+      // Non-ASCII bytes must not be treated as wildcards
+      assertThat(commandList("FILTERBY", "PATTERN", "é*")).isEmpty();
+      // Non-ASCII characters inside a character class must not prevent valid matches
+      assertThat(commandList("FILTERBY", "PATTERN", "get[a-z😄]*"))
+            .containsExactlyInAnyOrderElementsOf(expected.stream().filter(n -> n.length() > 3).toList())
+            .contains("getdel", "getex", "getrange", "getset", "getbit");
+   }
+
+   public void testCommandListFilterByAclCategory() {
+      List<String> expected = Commands.all().stream()
+            .filter(c -> AclCategory.READ.matches(c.aclMask()))
+            .map(c -> c.getName().toLowerCase(Locale.ROOT))
+            .toList();
+      assertThat(expected).contains("get").doesNotContain("set");
+      assertThat(commandList("FILTERBY", "ACLCAT", "read")).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(commandList("FILTERBY", "ACLCAT", "READ")).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(commandList("FILTERBY", "ACLCAT", "@read")).isEmpty();
+      assertThat(commandList("FILTERBY", "ACLCAT", "nosuchcategory")).isEmpty();
+   }
+
+   public void testCommandListFilterByModule() {
+      List<String> expected = Commands.all().stream()
+            .filter(c -> AclCategory.JSON.matches(c.aclMask()))
+            .map(c -> c.getName().toLowerCase(Locale.ROOT))
+            .toList();
+      assertThat(expected).contains("json.get", "json.set").allMatch(n -> n.startsWith("json."));
+      assertThat(commandList("FILTERBY", "MODULE", "ReJSON")).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(commandList("FILTERBY", "MODULE", "rejson")).containsExactlyInAnyOrderElementsOf(expected);
+      assertThat(commandList("FILTERBY", "MODULE", "nonexistent")).isEmpty();
+   }
+
+   public void testCommandListInvalidSyntax() {
+      assertThatThrownBy(() -> commandList("FILTERBY", "UNKNOWN", "x"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      assertThatThrownBy(() -> commandList("FILTERBY", "MODULE"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      assertThatThrownBy(() -> commandList("FILTERBY", "PATTERN"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      assertThatThrownBy(() -> commandList("FILTERBY", "PATTERN", "get*", "extra"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      assertThatThrownBy(() -> commandList("NOTFILTERBY", "PATTERN", "get*"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      // Same length as the keyword, differing only in the last byte with a non-letter character
+      assertThatThrownBy(() -> commandList("FILTERB!", "PATTERN", "get*"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+      assertThatThrownBy(() -> commandList("FILTERBY", "PATTER!", "get*"))
+            .isInstanceOf(RedisCommandExecutionException.class).hasMessageContaining("syntax error");
+   }
+
+   private List<String> commandList(String... filter) {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      CommandArgs<String, String> args = new CommandArgs<>(StringCodec.UTF8).add("LIST");
+      for (String arg : filter) {
+         args.add(arg);
+      }
+      List<Object> names = redis.dispatch(new SimpleCommand("COMMAND"), new ArrayOutput<>(StringCodec.UTF8), args);
+      return names.stream().map(String.class::cast).toList();
+   }
+
    public void testAuth() {
       RedisCommands<String, String> redis = redisConnection.sync();
       Exceptions.expectException(RedisCommandExecutionException.class,
