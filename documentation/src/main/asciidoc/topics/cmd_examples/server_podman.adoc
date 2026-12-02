@@ -1,0 +1,1 @@
+podman run -p 11222:11222 --net=host --name infinispan infinispan/server

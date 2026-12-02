@@ -1,0 +1,24 @@
+//Directory attributes
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: cli
+
+//Title
+= Using the {brandname} Command Line Interface
+
+Connect to {brandname} Server with the Command Line Interface (CLI) to access data and perform administrative operations such as creating users, installing dependencies, and more.
+
+//User stories
+include::stories.adoc[]

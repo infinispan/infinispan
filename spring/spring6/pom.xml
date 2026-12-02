@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.infinispan</groupId>
+        <artifactId>infinispan-spring-parent</artifactId>
+        <version>16.4.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <properties>
+        <infinispan.test.parallel.threads>1</infinispan.test.parallel.threads>
+        <java.version>17</java.version>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+    </properties>
+
+    <artifactId>infinispan-spring6-parent</artifactId>
+    <name>Infinispan Spring 6 support</name>
+    <packaging>pom</packaging>
+    <modules>
+        <module>spring6-common</module>
+        <module>spring6-embedded</module>
+        <module>spring6-remote</module>
+    </modules>
+</project>

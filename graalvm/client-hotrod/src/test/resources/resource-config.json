@@ -1,0 +1,24 @@
+{
+  "resources": {
+    "includes": [
+      {
+        "pattern": "configuration"
+      },
+      {
+        "pattern": "configuration/.*"
+      },
+      {
+        "pattern": "proto/json\\.proto"
+      },
+      {
+        "pattern": "org/infinispan/commons/query/client/query\\.proto"
+      },
+      {
+        "pattern": "org/infinispan/test/test\\.protostream\\.sampledomain\\.proto"
+      },
+      {
+        "pattern": "image\\.proto"
+      }
+    ]
+  }
+}

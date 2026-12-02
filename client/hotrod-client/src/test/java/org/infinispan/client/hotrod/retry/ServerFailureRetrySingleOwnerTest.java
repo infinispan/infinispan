@@ -1,0 +1,160 @@
+package org.infinispan.client.hotrod.retry;
+
+import static org.infinispan.server.hotrod.test.HotRodTestingUtil.hotRodCacheConfiguration;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.infinispan.client.hotrod.VersionedValue;
+import org.infinispan.client.hotrod.test.HotRodClientTestingUtil;
+import org.infinispan.configuration.cache.CacheMode;
+import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.configuration.cache.IsolationLevel;
+import org.infinispan.configuration.internal.PrivateCacheConfigurationBuilder;
+import org.infinispan.notifications.Listener;
+import org.infinispan.notifications.cachelistener.annotation.CacheEntryCreated;
+import org.infinispan.notifications.cachelistener.annotation.CacheEntryModified;
+import org.infinispan.notifications.cachelistener.annotation.CacheEntryRemoved;
+import org.infinispan.notifications.cachelistener.event.CacheEntryEvent;
+import org.infinispan.remoting.transport.jgroups.SuspectException;
+import org.infinispan.transaction.TransactionMode;
+import org.infinispan.util.ControlledConsistentHashFactory;
+import org.testng.annotations.Test;
+
+/**
+ * Tests that force operations to be directed to a server that applies the
+ * change locally but fails to send it to other nodes. The failover mechanism
+ * in the Hot Rod client will determine a different server and retry.
+ */
+@Test(groups = "functional", testName = "client.hotrod.retry.ServerFailureRetrySingleOwnerTest")
+public class ServerFailureRetrySingleOwnerTest extends AbstractRetryTest {
+
+   public ServerFailureRetrySingleOwnerTest() {
+      cleanup = CleanupPhase.AFTER_TEST;
+   }
+
+   @Override
+   protected ConfigurationBuilder getCacheConfig() {
+      ConfigurationBuilder builder = hotRodCacheConfiguration(
+            getDefaultClusteredCacheConfig(CacheMode.DIST_SYNC, false));
+      builder.clustering().hash().numOwners(1).numSegments(1)
+            .transaction().transactionMode(TransactionMode.TRANSACTIONAL).useSynchronization(true)
+            .locking().isolationLevel(IsolationLevel.READ_COMMITTED);
+      builder.addModule(PrivateCacheConfigurationBuilder.class).consistentHashFactory(new ControlledConsistentHashFactory.Default(0));
+      return builder;
+   }
+
+   public void testRetryReplaceWithVersion() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      assertNull(remoteCache.putIfAbsent(key, 1));
+      final VersionedValue versioned = remoteCache.getWithMetadata(key);
+      assertEquals(1, versioned.getValue());
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertTrue(remoteCache.replaceWithVersion(key, 2, versioned.getVersion()));
+         assertTrue(listener.errorInduced);
+         assertEquals(2, remoteCache.get(key));
+      });
+   }
+
+   public void testRetryRemoveWithVersion() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      assertNull(remoteCache.putIfAbsent(key, 1));
+      final VersionedValue versioned = remoteCache.getWithMetadata(key);
+      assertEquals(1, versioned.getValue());
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertTrue(remoteCache.removeWithVersion(key, versioned.getVersion()));
+         assertTrue(listener.errorInduced);
+         assertNull(remoteCache.get(key));
+      });
+   }
+
+   public void testRetryRemove() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      assertNull(remoteCache.putIfAbsent(key, 1));
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertEquals(1, remoteCache.remove(key));
+         assertTrue(listener.errorInduced);
+         assertNull(remoteCache.get(key));
+      });
+   }
+
+   public void testRetryReplace() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      assertNull(remoteCache.putIfAbsent(key, 1));
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertEquals(1, remoteCache.replace(key, 2));
+         assertTrue(listener.errorInduced);
+         assertEquals(2, remoteCache.get(key));
+      });
+   }
+
+   public void testRetryPutIfAbsent() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertNull(remoteCache.putIfAbsent(key, 1));
+         assertTrue(listener.errorInduced);
+         assertEquals(1, remoteCache.get(key));
+      });
+   }
+
+   public void testRetryPutOnNonEmpty() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      assertNull(remoteCache.put(key, 1));
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertEquals(1, remoteCache.put(key, 2));
+         assertTrue(listener.errorInduced);
+         assertEquals(2, remoteCache.get(key));
+      });
+   }
+
+   public void testRetryPutOnEmpty() {
+      final ErrorInducingListener listener = new ErrorInducingListener();
+      final byte[] key = HotRodClientTestingUtil.getKeyForServer(hotRodServer1);
+      withListener(listener, () -> {
+         assertFalse(listener.errorInduced);
+         assertNull(remoteCache.put(key, 1));
+         assertTrue(listener.errorInduced);
+         assertEquals(1, remoteCache.get(key));
+      });
+   }
+
+   private void withListener(Object listener, Runnable r) {
+      hotRodServer1.getCacheManager().getCache().addListener(listener);
+      try {
+         r.run();
+      } finally {
+         hotRodServer1.getCacheManager().getCache().removeListener(listener);
+      }
+   }
+
+   @Listener
+   public static class ErrorInducingListener {
+      boolean errorInduced;
+
+      @CacheEntryCreated
+      @CacheEntryModified
+      @CacheEntryRemoved
+      @SuppressWarnings("unused")
+      public void handleEvent(CacheEntryEvent event) throws Exception {
+         if (!event.isPre() && event.isOriginLocal()) {
+            errorInduced = true;
+            throw new SuspectException("Simulated suspicion");
+         }
+      }
+   }
+
+
+}

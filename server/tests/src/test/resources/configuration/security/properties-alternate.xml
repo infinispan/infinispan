@@ -1,0 +1,17 @@
+<security xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+          xmlns="urn:infinispan:server:16.4">
+   <security-realms>
+      <security-realm name="default">
+         <properties-realm>
+            <user-properties plain-text="true"/>
+         </properties-realm>
+      </security-realm>
+      <security-realm name="alternate">
+         <properties-realm>
+            <user-properties path="alternate-users.properties" plain-text="true"/>
+            <group-properties path="alternate-groups.properties"/>
+         </properties-realm>
+      </security-realm>
+   </security-realms>
+</security>

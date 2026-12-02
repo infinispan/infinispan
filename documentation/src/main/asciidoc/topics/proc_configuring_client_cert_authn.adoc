@@ -1,0 +1,71 @@
+[id='configuring-client-certificate-authentication_{context}']
+= Configuring client certificate authentication
+
+Configure {brandname} Server to use mutual TLS to secure client connections.
+
+You can configure {brandname} to verify client identities from certificates in a trust store in two ways:
+
+* Require a trust store that contains only the signing certificate, which is typically a Certificate Authority (CA). Any client that presents a certificate signed by the CA can connect to {brandname}.
+* Require a trust store that contains all client certificates in addition to the signing certificate. Only clients that present a signed certificate that is present in the trust store can connect to {brandname}.
+
+[TIP]
+====
+Alternatively to providing trust stores you can use shared system certificates.
+====
+
+.Prerequisites
+
+* Create a client trust store that contains either the CA certificate or all public certificates.
+* Create a keystore for {brandname} Server and configure an SSL/TLS identity.
+
+[NOTE]
+====
+PEM files can be used as trust stores provided they contain one or more certificates.
+These trust stores should be configured with an empty password: `password=""`.
+====
+
+.Procedure
+
+. Open your {brandname} Server configuration for editing.
+. Add the `require-ssl-client-auth="true"` parameter to your `endpoints` configuration.
+. Add the client trust store to the `{server_home}/server/conf` directory.
+. Specify the `path` and `password` attributes for the `truststore` element in the {brandname} Server security realm configuration.
+. Add the `<truststore-realm/>` element to the security realm if you want {brandname} Server to authenticate each client certificate.
+. Save the changes to your configuration.
+
+.Next steps
+
+* Set up authorization with client certificates in the {brandname} Server configuration if you control access with security roles and permissions.
+* Configure clients to negotiate SSL/TLS connections with {brandname} Server.
+
+[discrete]
+== Client certificate authentication configuration
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_client_certificate_authn.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_client_certificate_authn.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_client_certificate_authn.yaml[]
+----
+
+====
+[role="_additional-resources"]
+.Additional resources
+* link:{hotrod_docs}#configuring-hotrod-encryption_hotrod-client-configuration[Configuring Hot Rod client encryption]
+* link:https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/7/html/security_guide/sec-shared-system-certificates[Using Shared System Certificates] (Red Hat Enterprise Linux 7 Security Guide)

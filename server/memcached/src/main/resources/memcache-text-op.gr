@@ -1,0 +1,116 @@
+// Memcached text protocol
+namespace mc;
+
+// Target class
+class org.infinispan.server.memcached.text.TextOpDecoderImpl extends TextOpDecoder;
+
+// static final field values are literals
+constants org.infinispan.server.memcached.text.TextConstants;
+
+// methods vInt, vLong, array, byte...
+intrinsics org.infinispan.server.memcached.text.TextIntrinsics;
+
+import io.netty.handler.codec.TooLongFrameException;
+import java.time.Instant;
+import java.time.temporal.Temporal;
+import java.util.concurrent.CompletableFuture;
+import javax.security.auth.Subject;
+import org.infinispan.server.memcached.MemcachedServer;
+
+init {
+   private boolean deadEnd = false;
+
+   public TextOpDecoderImpl(MemcachedServer server, Subject subject) {
+      super(server, subject);
+   }
+
+   public TextOpDecoderImpl(MemcachedServer server) {
+      this(server, ANONYMOUS);
+   }
+
+   private TextHeader getHeader() {
+      return accessLogging ? new TextHeader(currentRequestBytes(), requestStart, principalName, key, keys, command_name != null ? command_name.name() : null) : null;
+   }
+}
+
+exceptionally {
+   if (closing) return;
+   state = 0;
+   if (t instanceof TooLongFrameException tlfe) {
+      log.requestTooLarge(ctx.channel(), maxContentLength, currentRequestBytes());
+      if (log.isTraceEnabled()) log.trace("Request too large", tlfe);
+      closing = true;
+      ctx.close();
+      return;
+   }
+   exceptionCaught(getHeader(), t);
+}
+
+deadend {
+   if (!deadEnd) {
+      exceptionCaught(getHeader(), new IllegalStateException("Dead end processing request"));
+      deadEnd = true;
+   }
+   state = 0;
+}
+
+beforedecode {
+   // We cannot read more than one command at a time
+   if (!ctx.channel().config().isAutoRead()) {
+      log.tracef("Auto read was disabled, not reading next bytes yet");
+      return;
+   } else {
+      log.tracef("Auto read was enabled, reading next bytes");
+   }
+}
+
+root request
+   : { startRequest(buf); }
+     command_name { requestStart = Instant.now(); } parameters
+   ;
+
+key: text_key[reader, bytesAvailable(buf)];
+keys: text_key_list[reader, bytesAvailable(buf)];
+command_name: command[reader, bytesAvailable(buf)];
+exptime: int_number[reader, bytesAvailable(buf)];
+flags: int_number[reader, bytesAvailable(buf)];
+vsize: int_number[reader, bytesAvailable(buf)];
+value returns byte[]
+   : { vsize > 0 }? fixedArray[vsize, bytesAvailable(buf)]
+   | { org.infinispan.commons.util.Util.EMPTY_BYTE_ARRAY }
+   ;
+cas_unique: long_number[reader, bytesAvailable(buf)];
+eol: short;
+delta: text[reader, bytesAvailable(buf)];
+noreply: eowc;
+varargs: text_list[reader, bytesAvailable(buf)];
+
+parameters switch command_name
+// Operations
+   : { set }? key flags exptime vsize noreply value eol { assertCacheIsReady(); if (out.add(set(getHeader(), key, value, flags, exptime, noreply))) { state = 0; return false; } }
+   | { add }? key flags exptime vsize noreply value eol { assertCacheIsReady(); if (out.add(add(getHeader(), key, value, flags, exptime, noreply))) { state = 0; return false; } }
+   | { replace }? key flags exptime vsize noreply value eol { assertCacheIsReady(); if (out.add(replace(getHeader(), key, value, flags, exptime, noreply))) { state = 0; return false; } }
+   | { delete }? key noreply { assertCacheIsReady(); if (out.add(delete(getHeader(), key, noreply))) { state = 0; return false; } }
+   | { append }? key flags exptime vsize noreply value eol { assertCacheIsReady(); if (out.add(concat(getHeader(), key, value, flags, exptime, noreply, true))) { state = 0; return false; } }
+   | { prepend }? key flags exptime vsize noreply value eol { assertCacheIsReady(); if (out.add(concat(getHeader(), key, value, flags, exptime, noreply, false))) { state = 0; return false; } }
+   | { cas }? key flags exptime vsize cas_unique noreply value eol { assertCacheIsReady(); if (out.add(cas(getHeader(), key, value, flags, exptime, cas_unique, noreply))) { state = 0; return false; } }
+   | { get }? keys { assertCacheIsReady(); if (out.add(get(getHeader(), keys, false))) { state = 0; return false; } }
+   | { gets }? keys { assertCacheIsReady(); if (out.add(get(getHeader(), keys, true))) { state = 0; return false; } }
+   | { incr }? key delta noreply { assertCacheIsReady(); if (out.add(incr(getHeader(), key, delta, noreply, true))) { state = 0; return false; } }
+   | { decr }? key delta noreply { assertCacheIsReady(); if (out.add(incr(getHeader(), key, delta, noreply, false))) { state = 0; return false; } }
+   | { touch }? key exptime noreply { assertCacheIsReady(); if (out.add(touch(getHeader(), key, exptime, noreply))) { state = 0; return false; } }
+   | { gat }? exptime keys { assertCacheIsReady(); if (out.add(gat(getHeader(), exptime, keys, false))) { state = 0; return false; } }
+   | { gats }? exptime keys { assertCacheIsReady(); if (out.add(gat(getHeader(), exptime, keys, true))) { state = 0; return false; } }
+   | { flush_all }? varargs { assertCacheIsReady(); if (out.add(flush_all(getHeader(), varargs))) { state = 0; return false; } }
+   | { version }? eol { if (out.add(version(getHeader()))) { state = 0; return false; } }
+   | { quit }? eol { quit(getHeader()) }
+   | { stats }? keys { assertCacheIsReady(); if (out.add(stats(getHeader(), keys))) { state = 0; return false; } }
+   | { mg }? key varargs { assertCacheIsReady(); if (out.add(mg(getHeader(), key, varargs))) { state = 0; return false; } }
+   | { ms }? key vsize varargs value eol { assertCacheIsReady(); if (out.add(ms(getHeader(), key, value, varargs))) { state = 0; return false; } }
+   | { md }? key varargs { assertCacheIsReady(); if (out.add(md(getHeader(), key, varargs))) { state = 0; return false; } }
+   | { ma }? key varargs { assertCacheIsReady(); if (out.add(ma(getHeader(), key, varargs))) { state = 0; return false; } }
+   | { mn }? eol { assertCacheIsReady(); if (out.add(mn(getHeader()))) { state = 0; return false; } }
+   | { me }? key varargs { assertCacheIsReady(); if (out.add(me(getHeader(), key, varargs))) { state = 0; return false; } }
+// Unknown
+   | { throw new IllegalArgumentException("Unknown command " + command_name); }
+   ;

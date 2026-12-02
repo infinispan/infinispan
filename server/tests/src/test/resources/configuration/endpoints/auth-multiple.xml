@@ -1,0 +1,14 @@
+<endpoint xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+          xmlns="urn:infinispan:server:16.4" socket-binding="default" security-realm="default">
+   <hotrod-connector/>
+   <hotrod-connector socket-binding="alternate-1">
+      <authentication security-realm="alternate">
+         <sasl mechanisms="PLAIN"/>
+      </authentication>
+   </hotrod-connector>
+   <rest-connector/>
+   <rest-connector socket-binding="alternate-2">
+      <authentication security-realm="alternate" mechanisms="BASIC"/>
+   </rest-connector>
+</endpoint>

@@ -1,0 +1,323 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+   <modelVersion>4.0.0</modelVersion>
+   <parent>
+      <groupId>org.infinispan</groupId>
+      <artifactId>infinispan-parent</artifactId>
+      <version>16.4.0-SNAPSHOT</version>
+      <relativePath>../pom.xml</relativePath>
+   </parent>
+
+   <artifactId>infinispan-query</artifactId>
+   <name>Infinispan Query</name>
+   <description>Infinispan Query module</description>
+
+   <properties>
+      <infinispan.test.parallel.threads>5</infinispan.test.parallel.threads>
+      <jacoco.agent.argLine/>
+   </properties>
+
+   <dependencies>
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-api</artifactId>
+         <optional>true</optional>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-core</artifactId>
+      </dependency>
+
+      <dependency>
+         <groupId>org.hibernate.models</groupId>
+         <artifactId>hibernate-models</artifactId>
+      </dependency>
+
+      <dependency>
+         <groupId>org.hibernate.search</groupId>
+         <artifactId>hibernate-search-mapper-pojo-base</artifactId>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-testing</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>proto-sample-domain-implementation</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-commons</artifactId>
+         <type>test-jar</type>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-core</artifactId>
+         <type>test-jar</type>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-cachestore-jdbc</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.antlr</groupId>
+         <artifactId>antlr4-runtime</artifactId>
+         <version>${version.antlr4}</version>
+         <!--  This gets shaded, so we mark it optional in order not to propagate this dependency any further -->
+         <optional>true</optional>
+      </dependency>
+
+      <dependency>
+         <groupId>org.junit.support</groupId>
+         <artifactId>testng-engine</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.junit.jupiter</groupId>
+         <artifactId>junit-jupiter-api</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.junit.jupiter</groupId>
+         <artifactId>junit-jupiter-engine</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.assertj</groupId>
+         <artifactId>assertj-core</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>com.h2database</groupId>
+         <artifactId>h2</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.kohsuke.metainf-services</groupId>
+         <artifactId>metainf-services</artifactId>
+      </dependency>
+
+      <dependency>
+         <groupId>io.projectreactor.tools</groupId>
+         <artifactId>blockhound</artifactId>
+         <optional>true</optional>
+      </dependency>
+
+      <dependency>
+         <groupId>org.jboss.byteman</groupId>
+         <artifactId>byteman</artifactId>
+         <scope>test</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.jboss.byteman</groupId>
+         <artifactId>byteman-bmunit</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.mockito</groupId>
+         <artifactId>mockito-core</artifactId>
+         <scope>test</scope>
+      </dependency>
+
+      <dependency>
+         <groupId>org.latencyutils</groupId>
+         <artifactId>LatencyUtils</artifactId>
+         <scope>test</scope>
+         <exclusions>
+            <exclusion>
+               <groupId>org.hdrhistogram</groupId>
+               <artifactId>HdrHistogram</artifactId>
+            </exclusion>
+         </exclusions>
+      </dependency>
+      <dependency>
+         <artifactId>HdrHistogram</artifactId>
+         <groupId>org.hdrhistogram</groupId>
+         <scope>test</scope>
+      </dependency>
+   </dependencies>
+
+   <build>
+      <resources>
+         <resource>
+            <directory>${project.basedir}/src/main/resources</directory>
+         </resource>
+      </resources>
+
+      <testResources>
+         <!-- Make sure the filtering is disabled for binary data, otherwise the files get "corrupted" -->
+         <testResource>
+            <directory>${project.basedir}/src/test/resources</directory>
+            <filtering>false</filtering>
+            <excludes>
+               <exclude>**/*.xml</exclude>
+               <exclude>**/*.yaml</exclude>
+               <exclude>**/*.json</exclude>
+               <exclude>**/*.properties</exclude>
+               <exclude>**/*.MF</exclude>
+            </excludes>
+         </testResource>
+         <testResource>
+            <directory>${project.basedir}/src/test/resources</directory>
+            <filtering>true</filtering>
+            <includes>
+               <include>**/*.xml</include>
+               <include>**/*.yaml</include>
+               <include>**/*.json</include>
+               <include>**/*.properties</include>
+               <include>**/*.MF</include>
+            </includes>
+         </testResource>
+      </testResources>
+
+      <plugins>
+         <plugin>
+            <groupId>org.antlr</groupId>
+            <artifactId>antlr4-maven-plugin</artifactId>
+            <version>${version.antlr4}</version>
+            <executions>
+               <execution>
+                  <id>antlr4</id>
+                  <phase>generate-sources</phase>
+                  <goals>
+                     <goal>antlr4</goal>
+                  </goals>
+               </execution>
+            </executions>
+            <configuration>
+               <visitor>true</visitor>
+               <listener>false</listener>
+               <sourceDirectory>${basedir}/src/main/antlr4</sourceDirectory>
+               <outputDirectory>${project.build.directory}/generated-sources/antlr4</outputDirectory>
+            </configuration>
+         </plugin>
+
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-shade-plugin</artifactId>
+            <executions>
+               <execution>
+                  <id>none-default</id>
+                  <phase>package</phase>
+                  <goals>
+                     <goal>shade</goal>
+                  </goals>
+                  <configuration>
+                     <finalName>${project.artifactId}-${project.version}</finalName>
+                     <minimizeJar>true</minimizeJar>
+                     <artifactSet>
+                        <includes>
+                           <include>org.antlr:antlr4-runtime</include>
+                        </includes>
+                     </artifactSet>
+                     <relocations>
+                        <relocation>
+                           <pattern>org.antlr.v4.runtime</pattern>
+                           <shadedPattern>org.infinispan.query.objectfilter.impl.antlr4.runtime</shadedPattern>
+                        </relocation>
+                     </relocations>
+                  </configuration>
+               </execution>
+            </executions>
+            <dependencies>
+               <dependency>
+                  <groupId>org.ow2.asm</groupId>
+                  <artifactId>asm</artifactId>
+                  <version>${version.ow2.asm}</version>
+               </dependency>
+               <dependency>
+                  <groupId>org.ow2.asm</groupId>
+                  <artifactId>asm-commons</artifactId>
+                  <version>${version.ow2.asm}</version>
+               </dependency>
+            </dependencies>
+         </plugin>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+               <reportsDirectory>${project.build.directory}/ignored-surefire-reports</reportsDirectory>
+               <argLine>${forkJvmArgs} ${testjvm.jdkSpecificArgs} -Djdk.attach.allowAttachSelf=true @{jacoco.agent.argLine}</argLine>
+            </configuration>
+         </plugin>
+         <plugin>
+            <groupId>org.infinispan.protostream</groupId>
+            <artifactId>proto-schema-compatibility-maven-plugin</artifactId>
+            <executions>
+               <execution>
+                  <goals>
+                     <goal>proto-schema-compatibility-check</goal>
+                  </goals>
+               </execution>
+            </executions>
+         </plugin>
+      </plugins>
+   </build>
+
+   <profiles>
+      <profile>
+         <id>lucene9</id>
+         <activation>
+            <activeByDefault>true</activeByDefault>
+         </activation>
+         <dependencies>
+            <dependency>
+               <groupId>org.hibernate.search</groupId>
+               <artifactId>hibernate-search-backend-lucene</artifactId>
+            </dependency>
+         </dependencies>
+      </profile>
+      <profile>
+         <id>lucene10</id>
+         <dependencies>
+            <dependency>
+               <groupId>org.hibernate.search</groupId>
+               <artifactId>hibernate-search-backend-lucene-next</artifactId>
+            </dependency>
+         </dependencies>
+      </profile>
+      <profile>
+         <id>smoke</id>
+         <build>
+            <plugins>
+               <plugin>
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-surefire-plugin</artifactId>
+                  <configuration>
+                     <reportsDirectory>${project.build.directory}/ignored-surefire-reports</reportsDirectory>
+                     <!-- explicitly exclude some tests because of TestNG issue which ignores
+                          restricted groups in subclasses -->
+                     <includes>
+                        <include>**/LocalCacheTest.java</include>
+                        <include>**/QueryDslConditionsTest.java</include>
+                        <include>**/QueryStringTest.java</include>
+                     </includes>
+                     <dependenciesToScan>
+                        <!-- TestNGSuiteChecksTest -->
+                        <dependency>org.infinispan:infinispan-testing</dependency>
+                     </dependenciesToScan>
+                  </configuration>
+               </plugin>
+            </plugins>
+         </build>
+      </profile>
+   </profiles>
+</project>

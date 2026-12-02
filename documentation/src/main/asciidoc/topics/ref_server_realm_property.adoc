@@ -1,0 +1,86 @@
+[id='property-security-realms_{context}']
+= Property realms
+Property realms use property files to define users and groups.
+
+* `users.properties` contains {brandname} user credentials.
+Passwords can be pre-digested.
+* `groups.properties` associates users with roles and permissions.
+
+[NOTE]
+====
+Adding credentials to a properties realm with the CLI updates the local property realm files on the server instance where you run the command. 
+You must manually synchronize property realm credentials across all nodes in the cluster.
+
+The same limitation applies to user groups and role assignments. 
+Changes to users, groups, and roles are not automatically distributed across the cluster.
+
+Changes to a properties realm do not take effect until the server reloads the updated configuration. 
+After reloading the server, flush security realm caches across the cluster:
+
+[source,shell,options="nowrap",subs="attributes+"]
+----
+server aclcache flush
+----
+====
+
+.users.properties
+[source,properties,options="nowrap",subs="attributes+"]
+----
+include::properties/server_users.properties[]
+----
+
+.groups.properties
+[source,properties,options="nowrap",subs="attributes+"]
+----
+include::properties/server_groups.properties[]
+----
+
+[discrete]
+== Property realm configuration
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_properties_realm.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_properties_realm.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_properties_realm.yaml[]
+----
+
+====
+== Property realm file structure
+
+User properties files are structured as follows:
+
+.users.properties structure
+[source,properties,options="nowrap",subs="attributes+"]
+----
+include::properties/server_users_structure.properties[]
+----
+
+The first three lines are special comments that define the name of the realm (`$REALM_NAME`), whether the passwords are
+stored in `clear` or `encrypted` format (`$ALGORITHM`) and the timestamp of the last update.
+
+User credentials are stored in traditional key/value format: the key corresponds to the username and the value
+corresponds to the password. Encrypted passwords are represented as semi-colon-separated algorithm/hash pairs, with the
+hash encoded in Base64.
+
+[WARNING]
+====
+Credentials are encrypted using the realm name. Changing a realm's name requires re-encrypting all the passwords.
+Use the {brandname} CLI to enter the correct security realm name to the file.
+====

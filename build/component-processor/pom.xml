@@ -1,0 +1,71 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+   <parent>
+      <groupId>org.infinispan</groupId>
+      <artifactId>infinispan-build-configuration-parent</artifactId>
+      <version>16.4.0-SNAPSHOT</version>
+      <relativePath>../configuration/pom.xml</relativePath>
+   </parent>
+   <modelVersion>4.0.0</modelVersion>
+
+   <artifactId>infinispan-component-processor</artifactId>
+   <packaging>jar</packaging>
+   <name>Infinispan Component Annotation Processor</name>
+   <description>Annotation processor for component and MBean annotations</description>
+
+   <dependencies>
+      <dependency>
+         <groupId>org.infinispan</groupId>
+         <artifactId>infinispan-component-annotations</artifactId>
+         <scope>compile</scope>
+      </dependency>
+      <dependency>
+         <groupId>org.jgroups</groupId>
+         <artifactId>jgroups</artifactId>
+         <version>${version.jgroups}</version>
+      </dependency>
+      <dependency>
+         <groupId>org.kohsuke.metainf-services</groupId>
+         <artifactId>metainf-services</artifactId>
+         <version>${version.metainf-services}</version>
+      </dependency>
+   </dependencies>
+
+   <build>
+      <plugins>
+         <plugin>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <version>${version.maven.compiler}</version>
+            <configuration>
+               <annotationProcessorPaths>
+                  <annotationProcessorPath>
+                     <groupId>org.kohsuke.metainf-services</groupId>
+                     <artifactId>metainf-services</artifactId>
+                     <version>${version.metainf-services}</version>
+                  </annotationProcessorPath>
+               </annotationProcessorPaths>
+               <encoding>UTF-8</encoding>
+               <excludes>
+                  <exclude>**/package-info.java</exclude>
+               </excludes>
+            </configuration>
+         </plugin>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>${version.maven.source}</version>
+            <executions>
+               <execution>
+                  <id>attach-sources</id>
+                  <phase>package</phase>
+                  <goals>
+                     <goal>jar-no-fork</goal>
+                     <goal>test-jar</goal>
+                  </goals>
+               </execution>
+            </executions>
+            <inherited>true</inherited>
+         </plugin>
+      </plugins>
+   </build>
+</project>

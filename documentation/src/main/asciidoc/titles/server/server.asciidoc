@@ -1,0 +1,30 @@
+//Directory attributes
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: server
+
+//
+// Conditional statements
+//
+:remote_caches:
+
+//Title
+= Guide to {brandname} Server
+
+{brandname} Server runs as a dedicated process and provides client access to remote caches through Hot Rod, REST, RESP (Redis) and Memcached endpoints.
+{brandname} Server speeds time to deployment by separating caches from application logic and offers built-in capabilities for monitoring and administration.
+
+//User stories
+include::stories.adoc[]

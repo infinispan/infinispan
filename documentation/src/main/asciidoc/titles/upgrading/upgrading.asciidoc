@@ -1,0 +1,32 @@
+//Directory attributes
+:generated: ../../../../target/generated-asciidoc
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: upgrades
+
+//Title
+= Upgrading {brandname} deployments
+
+Learn how to upgrade and migrate your {brandname} deployments to the latest version or between later versions.
+Compare the available upgrade strategies, then follow step-by-step procedures for in-place rolling upgrades, full cluster shutdowns, and Hot Rod migrations between clusters.
+
+ifdef::community[]
+== {brandname} Version Details
+
+Learn about link:{changes_docs}[changes] in {brandname} versions before you upgrade.
+endif::community[]
+
+//User stories
+include::stories.adoc[]

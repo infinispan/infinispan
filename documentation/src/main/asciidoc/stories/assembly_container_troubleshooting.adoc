@@ -1,0 +1,6 @@
+[id='container-troubleshooting']
+:context: container
+= Troubleshooting {brandname} container images
+
+//Overview
+include::{topics}/ref_server_container_troubleshooting.adoc[leveloffset=0]

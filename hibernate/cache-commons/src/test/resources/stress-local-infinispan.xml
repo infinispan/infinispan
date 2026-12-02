@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xmlns="urn:infinispan:config:5.1"
+            xsi:schemaLocation="urn:infinispan:config:5.1 https://infinispan.org/schemas/infinispan-config-5.1.xsd">
+   <global>
+      <!-- No JGroups transport -->
+   </global>
+
+   <default>
+      <!-- Used to register JMX statistics in any available MBean server -->
+      <jmxStatistics enabled="false"/>
+   </default>
+
+   <!-- Default configuration is appropriate for entity/collection caching. -->
+   <local-cache name="entity">
+      <locking isolationLevel="READ_COMMITTED" concurrencyLevel="1000"
+               lockAcquisitionTimeout="15000" useLockStriping="false"/>
+      <memory>
+         <object size="140000"/>
+      </memory>
+      <expiration maxIdle="1200000" wakeUpInterval="60000"/>
+      <!-- No lazy deserialization or store as binary for local caches -->
+      <transaction transactionMode="TRANSACTIONAL" autoCommit="false"
+                   lockingMode="OPTIMISTIC" useSynchronization="true">
+         <recovery enabled="false"/>
+      </transaction>
+   </local-cache>
+
+   <!-- A config appropriate for query caching. Does not replicate queries. -->
+   <local-cache name="local-query">
+      <locking isolationLevel="READ_COMMITTED" concurrencyLevel="1000"
+               lockAcquisitionTimeout="15000" useLockStriping="false"/>
+      <memory>
+         <object size="140000"/>
+      </memory>
+      <expiration maxIdle="1200000" wakeUpInterval="60000"/>
+      <transaction transactionMode="NON_TRANSACTIONAL" autoCommit="false"/>
+   </local-cache>
+
+   <!-- Optimized for timestamp caching. -->
+   <local-cache name="timestamps">
+      <locking isolationLevel="READ_COMMITTED" concurrencyLevel="1000"
+               lockAcquisitionTimeout="15000" useLockStriping="false"/>
+      <memory>
+         <object size="-1"/>
+      </memory>
+      <expiration wakeUpInterval="0"/>
+      <transaction transactionMode="NON_TRANSACTIONAL"/>
+   </local-cache>
+
+</infinispan>

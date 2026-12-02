@@ -1,0 +1,15 @@
+[id='adding-hotrod-client-dependencies_{context}']
+= Install Hot Rod Java client in your project
+
+.Prerequisites
+
+* Java {jdkminversion} or greater.
+* link:{server_docs}#server_requirements[{brandname} Server Requirements]
+
+Add the Hot Rod Java client Maven artifact as a dependency to your project in the `pom.xml` file.
+
+[source,xml,subs="attributes+"]
+----
+include::dependencies_maven/hotrod_java_client.xml[]
+----
+

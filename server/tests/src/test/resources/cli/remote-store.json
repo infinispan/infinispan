@@ -1,0 +1,14 @@
+{
+  "remote-store": {
+    "segmented": false,
+    "shared": true,
+    "cache": "cache-name",
+    "remote-server": {
+      "host": "127.0.0.1",
+      "port": 11222
+    },
+    "properties": {
+      "migration": true
+    }
+  }
+}

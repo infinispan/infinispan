@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="urn:infinispan:config:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-config-${infinispan.core.schema.version}.xsd
+                          urn:infinispan:config:store:remote:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-cachestore-remote-config-${infinispan.core.schema.version}.xsd"
+      xmlns="urn:infinispan:config:${infinispan.core.schema.version}"
+      xmlns:remote="urn:infinispan:config:store:remote:${infinispan.core.schema.version}" >
+
+   <!-- Default cache named to preserve old default cache name -->
+   <cache-container default-cache="RemoteStoreConfigTest">
+      <local-cache name="RemoteStoreConfigTest">
+         <persistence passivation="false">
+            <remote-store xmlns="urn:infinispan:config:store:remote:${infinispan.core.schema.version}"
+                          cache="RemoteStoreConfigTest" preload="false" purge="false" shared="true" read-only="false"
+                          socket-timeout="60000"
+                          tcp-no-delay="true"
+                          balancing-strategy="org.infinispan.client.hotrod.impl.transport.tcp.RoundRobinBalancingStrategy"
+                          force-return-values="false"
+                          segmented="false">
+               <remote-server host="127.0.0.1" port="19711" outbound-socket-binding="hotrod-server-1"/>
+               <async-executor factory="org.infinispan.client.hotrod.impl.async.DefaultAsyncExecutorFactory">
+                  <property name="pool_size">1</property>
+                  <property name="queue_size">10000</property>
+               </async-executor>
+            </remote-store>
+         </persistence>
+      </local-cache>
+   </cache-container>
+
+</infinispan>

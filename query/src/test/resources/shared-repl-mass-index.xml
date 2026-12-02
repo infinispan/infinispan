@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="urn:infinispan:config:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-config:${infinispan.core.schema.version}"
+      xmlns="urn:infinispan:config:${infinispan.core.schema.version}">
+
+   <cache-container name="SharedReplMassIndex" default-cache="default" statistics="false">
+      <serialization>
+         <context-initializer class="org.infinispan.query.test.QueryTestSCIImpl"/>
+      </serialization>
+      <transport cluster="Infinispan-Query-Cluster"/>
+       <!-- *************************************** -->
+       <!--  Default Cache, with indexing enabled.  -->
+       <!-- *************************************** -->
+      <replicated-cache name="default" mode="SYNC" remote-timeout="20000" statistics="true">
+         <locking acquire-timeout="20000" concurrency-level="500" striping="false" />
+         <memory storage="OBJECT"/>
+         <expiration max-idle="-1" />
+         <indexing storage="local-heap">
+            <indexed-entities>
+               <indexed-entity>org.infinispan.protostream.sampledomain.Car</indexed-entity>
+            </indexed-entities>
+         </indexing>
+         <state-transfer timeout="480000" enabled="true" />
+      </replicated-cache>
+
+       <!-- ******************************************************************************* -->
+       <!-- Individually configured "named" caches.                                         -->
+       <!--                                                                                 -->
+       <!-- While default configuration happens to be fine with similar settings across the -->
+       <!-- three caches, they should generally be different in a production environment.   -->
+       <!--                                                                                 -->
+       <!-- Current settings could easily lead to OutOfMemory exception as a CacheStore     -->
+       <!-- should be enabled, and maybe distribution is more suited for LuceneIndexesData. -->
+       <!-- ******************************************************************************* -->
+
+      <!-- *************************************** -->
+      <!--  Cache to store Lucene's file metadata  -->
+      <!-- *************************************** -->
+      <replicated-cache name="LuceneIndexesMetadata" mode="SYNC" remote-timeout="25000">
+         <indexing enabled="false" />
+         <state-transfer enabled="true" />
+      </replicated-cache>
+      <!-- **************************** -->
+      <!--  Cache to store Lucene data  -->
+      <!-- **************************** -->
+      <distributed-cache name="LuceneIndexesData" mode="SYNC" remote-timeout="25000">
+         <indexing enabled="false" />
+         <state-transfer enabled="true" />
+      </distributed-cache>
+      <!-- ***************************** -->
+      <!--  Cache to store Lucene locks  -->
+      <!-- ***************************** -->
+      <replicated-cache name="LuceneIndexesLocking" mode="SYNC" remote-timeout="25000">
+         <indexing enabled="false" />
+         <state-transfer enabled="true" />
+      </replicated-cache>
+   </cache-container>
+</infinispan>

@@ -1,0 +1,25 @@
+//Directory attributes
+:generated: ../../../../../target/generated-asciidoc
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: resp
+
+//Title
+= Using the RESP protocol with {brandname}
+
+{brandname} Server includes an endpoint that implements the link:https://github.com/redis/redis-specifications/blob/master/protocol/RESP3.md[RESP3 protocol] and allows you to interact with remote caches using Redis clients.
+
+//User stories
+include::stories.adoc[]

@@ -1,0 +1,38 @@
+[id='enabling-statistics-remote_{context}']
+= Enabling statistics in remote caches
+
+{brandname} Server automatically enables statistics for the default Cache Manager.
+However, you must explicitly enable statistics for your caches.
+
+.Procedure
+
+. Open your {brandname} configuration for editing.
+. Add the `statistics` attribute or field and specify `true` as the value.
+. Save and close your {brandname} configuration.
+
+[discrete]
+== Remote cache statistics
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/statistics_remote.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/statistics_remote.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/statistics_remote.yaml[]
+----
+====

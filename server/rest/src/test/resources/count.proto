@@ -1,0 +1,33 @@
+/**
+ * @Indexed
+ */
+message IndexedEntity {
+
+   /**
+    * @Text(projectable = true)
+    */
+   required string indexedStoredField = 1;
+
+   /**
+    * @Text
+    */
+   required string indexedNotStoredField = 2;
+
+   /**
+   * @Basic
+   */
+   required string sortableNotStoredField = 3;
+
+   /**
+   * @Basic(projectable = true)
+   */
+   required int64 sortableStoredField = 4;
+
+   required string notIndexedField = 5;
+}
+
+message NotIndexedEntity {
+
+   required string field1 = 1;
+   required string field2 = 2;
+}

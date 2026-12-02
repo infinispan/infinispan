@@ -1,0 +1,32 @@
+<jgroups xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="urn:infinispan:config:16.4 https://infinispan.org/schemas/infinispan-config-fragment-16.4.xsd"
+         xmlns="urn:infinispan:config:16.4"
+         xmlns:ispn="urn:infinispan:config:16.4">
+   <stack name="test-tcp" extends="tcp">
+      <MERGE3 min_interval="1s" max_interval="5s" ispn:stack.combine="REPLACE"/>
+      <FD_SOCK2 connect_timeout="3000"/>
+      <FD_ALL3 timeout="3000"
+               interval="1000"/>
+   </stack>
+   <stack name="test-udp" extends="udp">
+      <MERGE3 min_interval="1s" max_interval="5s" ispn:stack.combine="REPLACE"/>
+      <FD_SOCK2 connect_timeout="3000"/>
+      <FD_ALL3 timeout="3000"
+               interval="1000"/>
+   </stack>
+   <stack name="test-jdbc" extends="tcp">
+      <MERGE3 min_interval="1s" max_interval="5s" ispn:stack.combine="REPLACE"/>
+      <FD_SOCK2 connect_timeout="3000"/>
+      <FD_ALL3 timeout="3000"
+               interval="1000"/>
+      <JDBC_PING2 stack.combine="REPLACE" stack.position="MPING"
+                  remove_all_data_on_view_change="true"
+                  register_shutdown_hook="true"
+                  return_entire_cache="false"
+      />
+      <pbcast.GMS print_local_addr="false"
+                  join_timeout="1s"
+                  max_join_attempts="10"
+      />
+   </stack>
+</jgroups>

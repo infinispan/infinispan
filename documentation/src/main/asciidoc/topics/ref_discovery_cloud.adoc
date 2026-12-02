@@ -1,0 +1,53 @@
+[id='jgroups-cloud-discovery-protocols_{context}']
+= Cloud discovery protocols
+
+{brandname} includes default JGroups stacks that use discovery protocol implementations that are specific to cloud providers.
+
+[%header,cols=4*]
+|===
+|Discovery protocol
+|Default stack file
+|Artifact
+|Version
+
+|`aws.S3_PING`
+|`default-jgroups-ec2.xml`
+|`org.jgroups.aws:jgroups-aws`
+|`3.0.0.Final`
+
+|`GOOGLE_PING2`
+|`default-jgroups-google.xml`
+|`org.jgroups.google:jgroups-google`
+|`2.0.0.Final`
+
+|`azure.AZURE_PING`
+|`default-jgroups-azure.xml`
+|`org.jgroups.azure:jgroups-azure`
+|`2.0.2.Final`
+|===
+
+[discrete]
+== Providing dependencies for cloud discovery protocols
+
+To use `aws.S3_PING`, `GOOGLE_PING2`, or `azure.AZURE_PING` cloud discovery protocols, you need to provide dependent libraries to {brandname}.
+
+.Procedure
+
+ifdef::embedded_caches[]
+* Add the artifact dependencies to your project `pom.xml`.
+endif::embedded_caches[]
+
+ifdef::remote_caches[]
+. Download the artifact JAR file and all dependencies.
+. Add the artifact JAR file and all dependencies to the `{server_home}/server/lib` directory of your {brandname} Server installation.
++
+For more details see the link:https://access.redhat.com/solutions/6048651[Downloading artifacts for JGroups cloud discover protocols for Data Grid Server] ({RedHat} knowledgebase article)
+endif::remote_caches[]
+
+You can then configure the cloud discovery protocol as part of a JGroups stack file or with system properties.
+
+[role="_additional-resources"]
+.Additional resources
+* link:{jgroups_extras}/jgroups-aws[JGroups aws.S3_PING]
+* link:{jgroups_extras}/jgroups-google[JGroups GOOGLE_PING2]
+* link:{jgroups_extras}/jgroups-azure[JGroups azure.AZURE_PING]

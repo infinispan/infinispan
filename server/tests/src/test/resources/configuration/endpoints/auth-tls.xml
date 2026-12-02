@@ -1,0 +1,17 @@
+<endpoint xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+           xmlns="urn:infinispan:server:16.4"
+           socket-binding="default" security-realm="default">
+   <hotrod-connector name="hotrod">
+      <authentication>
+         <sasl mechanisms="SCRAM-SHA-512 SCRAM-SHA-384 SCRAM-SHA-256 DIGEST-SHA-512 DIGEST-SHA-384 DIGEST-SHA-256 PLAIN"
+               server-name="infinispan"/>
+      </authentication>
+   </hotrod-connector>
+   <rest-connector name="rest"/>
+   <memcached-connector name="memcached">
+      <authentication>
+         <sasl mechanisms="SCRAM-SHA-512 SCRAM-SHA-384 SCRAM-SHA-256 DIGEST-SHA-512 DIGEST-SHA-384 DIGEST-SHA-256 PLAIN"/>
+      </authentication>
+   </memcached-connector>
+</endpoint>

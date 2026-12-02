@@ -1,0 +1,13 @@
+<endpoint xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+           xmlns="urn:infinispan:server:16.4"
+           socket-binding="default" security-realm="default" require-ssl-client-auth="true">
+   <hotrod-connector name="hotrod">
+      <authentication>
+         <sasl mechanisms="EXTERNAL" server-name="infinispan"/>
+      </authentication>
+   </hotrod-connector>
+   <rest-connector name="rest">
+      <authentication mechanisms="CLIENT_CERT"/>
+   </rest-connector>
+</endpoint>

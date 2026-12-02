@@ -1,0 +1,15 @@
+[id='user_remove-{context}']
+= Removing Users
+Delete users from property security realms.
+
+.Procedure
+
+. Start the {brandname} CLI.
+. Delete users with the [command]`user remove` command.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+user remove admin
+----
+
+For more information, run the [command]`help user` command.

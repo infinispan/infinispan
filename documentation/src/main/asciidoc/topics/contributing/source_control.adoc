@@ -1,0 +1,429 @@
+= Source Control
+In this chapter we discuss how to interact with {brandname}'s source control repository.
+
+NOTE: As a convention, _upstream_ is used as the name of the link:http://github.com/infinispan/infinispan[] repository.
+This repository is the canonical repository for {brandname}.
+We usually name _origin_ the fork on link:https://github.com[GitHub] of each contributor.
+So the exact meaning of _origin_ is relative to the developer: you could think of _origin_ as your own fork.
+
+== Prerequisites
+This document assumes some working knowledge of git.
+We recommend Scott Chacon's excellent link:https://git-scm.com/book/en/v2[Pro Git] as a valuable piece of background reading.
+The book is released under the Creative Commons license and can be downloaded in electronic form for free.
+At very least, we recommend that you read link:https://git-scm.com/book/en/v2/Git-Basics-Getting-a-Git-Repository[Chapter 2],
+link:https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell[Chapter 3] and link:https://git-scm.com/book/en/v2/Distributed-Git-Distributed-Workflows[Chapter 5] of _Pro Git_ before proceeding.
+
+== Repositories
+{brandname} uses link:http://github.com/infinispan/infinispan[] as its canonical repository, and this repository contains the stable code on main as well as the maintenance branches for previous minor versions (e.g., 5.0.x, 4.2.x, 4.1.x, etc)
+
+Typically, only _Project Admins_ would be able to push to this repository while all else may clone or fork the repository.
+
+== Roles
+The project assumes one of 2 _roles_ an individual may assume when interacting with the {brandname} codebase. The 2 roles here are:
+
+.Roles
+*  _Contributor_
+*  _Project Admin_ (typically, no more than a small handful of people)
+
+All it assumes is how much responsibility over the project has been granted to you.
+Typically, someone may be in more than one role at any given time, and puts on a different "hats" based on the task at hand.
+
+=== Contributor
+A contributor will only ever submit patches via GitHub's _pull request_ mechanism.
+
+Contributors should _always_ fork the upstream project on GitHub and work off a clone of this fork.
+
+NOTE: All {brandname} core developers are considered contributors and work off personal forks of the upstream repository.
+This allows for complex features to be developed in parallel without tripping up over one another.
+This process is certainly not restricted to just {brandname} core developers; any contributor should also participate in this manner.
+
+==== Creating a pull request on GitHub
+
+[plantuml, target=contributor-workflow, format=svg, align=center, subs="attributes+"]
+....
+@startuml
+skinparam defaultFontName sans-serif
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+participant "{brandname} upstream repository (GitHub)" as UP
+participant "Personal fork on GitHub" as FK
+participant "Local clone" as LC
+
+UP -> FK : 1. Contributor forks the upstream repository to their personal account
+FK -> LC : 2. Clone the personal fork locally
+LC -> LC : 3. Modify code and commit changes on a topic branch
+LC -> FK : 4. Push the changes back to the personal fork
+FK --> UP : 5. Create a pull request against upstream
+@enduml
+....
+In this workflow, the contributor forks the {brandname} upstream repository on GitHub, clones their fork, and makes changes to this private fork.
+When changes have been tested and are ready to be contributed back to the project, a _pull request_ is issued via GitHub so that one of the _Project Administrators_ can pull in the change.
+
+.Topic Branches
+NOTE:
+It is desirable to work off a _topic branch_, even when using your own, forked repository.
+A topic branch is created for every feature or bug fix you do.
+Typically, you would create one topic branch per issue,
+but if several patches are related it's acceptable to have several commits in the same branch;
+however different changes should always be identified by different commits.
+
+Before you push your work onto your fork of the repository on GitHub (your _origin_), it is often a good idea to review your commits.
+Consolidating them (squashing) or breaking them up as necessary and cleaning up commit messages should all be done while still working off your local clone.
+Also, prior to issuing a pull request, you should make sure you rebase your branch against the upstream branch you expect it to be merged into.
+Also, only submit pull requests for your topic branch - not for your main!
+
+TIP: The _Contributing to a Project_ section in link:https://git-scm.com/book/en/v2/GitHub-Contributing-to-a-Project[Chapter 6] of Pro Git has more information on this style of workflow.
+
+===== A worked example
+. Make sure your main branch is synced up with upstream. See <<link_ifyouhaveforkedupstream,this section>> for how to do this
+. Create new branch for your topic and switch to it, naming it after the GitHub issue number and title (for example `1234/anodyne_widget`):
+
+ git checkout -b 1234/anodyne_widget main
+
+. Do your work. Test. Repeat
+. Commit your work on your topic branch
+. Push your topic branch to GitHub. For example:
+
+ git push origin 1234/anodyne_widget
+
+. Issue a pull request using the link:http://help.github.com/send-pull-requests/[GitHub pull request system]
+. Once your pull request has been applied upstream, delete the topic branch both locally and on your fork. For example:
+
+ git branch -d 1234/anodyne_widget && git push origin :1234/anodyne_widget
+
+. Sync with upstream again so that your changes now appear in your main branch
+
+If your topic branch has been open for a while, and you are afraid that changes upstream may clash with your changes, it makes sense to rebase your topic branch before you issue a pull request. To do this:
+
+. Sync your main branch with upstream
+
+ git checkout main
+ git pull upstream main
+
+. Switch to your topic branch. For example:
+
+ git checkout 1234/anodyne_widget
+
+. Rebase your topic branch against main:
+
+ git rebase main
+
+. During the rebase process you might need to fix conflicts
+. When you're done test your code again.
+. Push your rebased topic branch to your repo on GitHub (you will likely need to force this with the -f option).
+
+ git push -f origin 1234/anodyne_widget
+
+. Continue your work on your topic branch.
+
+
+TIP:  If you are sharing your forked {brandname} repo with others, then do not rebase! Use a merge instead.
+
+==== Multistep coordination between developers using forked repositories
+Sometimes a feature/task is rather complex to implement and requires competence from multiple areas of the projects.
+In such occasions it is not uncommon for developers to coordinate feature implementation using personal forks of {brandname} prior to finally issuing request to integrate into {brandname} main repository on GitHub.
+
+For example, developer A using his personal {brandname} fork creates a topic branch T and completes as much work as he/she can before requesting for assistance from developer B.
+Developer A pushes topic T to his personal {brandname} fork where developer B picks it up and brings it down to his local repo.
+Developer B then in turn completes necessary work, commits his/her changes on branch T, and finally pushes back T to his own personal fork.
+After issuing request for pull to developer A, developer B waits for notification that developer A integrated his changes.
+This exchange can be repeated as much as it is necessary and can involve multiple developers.
+
+===== A worked example
+This example assumes that developer A and B have added each others {brandname} forked repositories with the `git add remote` command.
+For example, developer B would add developer A's personal {brandname} fork repository with the command
+
+ git remote add devA https://github.com/developerA/infinispan.git
+
+. Developer A starts implementing a fix for GitHub issue `102`, working on the topic branch `102/improve-rebalancing`.
+Developer A pushes `102/improve-rebalancing` to personal {brandname} fork. For example:
+
+ git push origin 102/improve-rebalancing
+
+. Developer B fetches branch `102/improve-rebalancing` to local repository. For example:
+
+ git fetch devA 102/improve-rebalancing
+
+. Developer B works on local branch `102/improve-rebalancing`
+. Developer B commits changes, pushes `102/improve-rebalancing` to own fork.
+
+ git push origin 102/improve-rebalancing
+
+. Developer B sends pull request to developer A to integrate the updated branch back into their own fork copy of it
+
+=== Project Admin
+Project Admins have a very limited role.
+Only Project Admins are allowed to push to upstream, and Project Admins _never_ write any code directly on the upstream repository.
+All Project Admins do is pull in and merge changes from contributors (even if the "contributor" happens to be themselves) into upstream, perform code reviews and either commit or reject such changes.
+
+NOTE: All Contributors who are also Project Admins are encouraged to not merge their own changes, to ensure that all changes are reviewed by someone else.
+
+This approach ensures {brandname} maintains quality on the main code source tree, and allows for important code reviews to take place again ensuring quality.
+Further, it ensures clean and easily traceable code history and makes sure that more than one person knows about the changes being performed.
+
+==== Handling pull requests
+
+[plantuml, target=pull-request-review-flow, format=svg, align=center, subs="attributes+"]
+....
+@startuml
+skinparam defaultFontName sans-serif
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+participant "Project Admin (reviewer)" as PA
+participant "{brandname} upstream repository on GitHub" as GH
+participant "Local review branch" as LB
+PA -> GH : Open the pull request in the web interface, then read diffs and leave comments
+PA -> LB : If a deeper review is required, fetch the PR commits into a local branch for IDE or other tooling
+PA -> GH : Approve and merge via GitHub interface (never push directly)
+@enduml
+....
+It is recommended that reviewers use the GitHub pull request web interface to review code; this is sufficient for most changes.
+If a deeper review is required, fetch the commits of the pull request into a local branch and inspect them with your IDE or other local tooling. Approval and merge must always be done via the GitHub interface.
+
+.Never use `--force` on `git push`
+WARNING: Using `--force` while pushing on a shared repository such as _upstream_ you could effectively erase other committed patches.
+No one should ever use this option unless unanimously approved on the public mailing list: the most dangerous aspect of it is that nobody gets any notification if this happens, and we might think issues are solved, but you silently removed the fix, and it's history from the repository.
+
+==== Cutting releases
+Releases can only be cut by Project Admins, and must be done off a recently updated (`git fetch` and `git pull origin`) clone of the upstream repo.
+{brandname}'s `bin/release.py` script takes care of the rest.
+
+=== Release branches
+{brandname} has several main release branches. These are main (ongoing work on the current unstable release),
+and maintenance branches for previous minor releases (e.g., `5.0.x`, `4.2.x`, `4.1.x`).
+Work should never be committed directly to any of these release branches directly; topic branches should always be used for work, and these topic branches should be merged in using the process outlined above.
+
+=== Topic branches
+Some of the biggest features of git are speed and efficiency of branching, and accuracy of merging.
+As a result, best practices involve making frequent use of branches.
+Creating several topic branches a day, even, should not be considered excessive, and working on several topic branches simultaneously again should be commonplace.
+
+link:https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging[Chapter 3] of Pro Git has a detailed discussion of branching workflows.
+Topic branches are named after the GitHub issue they address, in the form <number>/issue_title (for example `1234/anodyne_widget`).
+If the pull request targets a release branch other than main, append that branch name after a hyphen (for example `1234/anodyne_widget-4.2.x`).
+
+==== Topic Branches Affecting More Than One Release Branch
+Most topic branches will only affect a single release branch, e.g. features targeted at the current unstable release will only affect the main release branch.
+So a topic branch should be created based off main.
+However, occasionally, fixes may apply to both release branches 4.2.x and main. In this case, the following workflow should apply:
+
+. Create topic branch off 4.2.x. For example:
+
+ git checkout -b <number>/<title>-4.2.x 4.2.x
+
+. Create topic branch off main. For example:
+
+ git checkout -b <number>/<title> main
+
+. Do your work on `<number>/<title>`, test and commit your fixes
+. Switch to `<number>/<title>-4.2.x`. For example:
+
+ git checkout <number>/<title>-4.2.x
+
+.  Cherry-pick your commit from `<number>/<title>` onto `<number>/<title>-4.2.x`. For example:
+
+ git cherry-pick <commit_id>
+
+. Test `<number>/<title>-4.2.x` for correctness, modify as necessary
+. Issue two separate pull requests for both branches
+
+=== Comments
+It is _extremely important_ that comments for each commit are clear and follow certain conventions.
+This allows for proper parsing of logs by git tools.
+
+* The title line begins with the GitHub issue number in square brackets, for example `[#102]`, followed by a short summary. Write it in imperative mood, starting upper case and without a trailing period; keep it to 50 characters or fewer.
+* Leave a blank line between the title and the body.
+* The body explains _what_ changed and _why_, rather than _how_; wrap lines at 72 characters.
+For example:
+
+----
+[#102] Fix stale entries served by the cache loader
+
+The loader returned cached values even when the store held newer data, so
+reads after a restart could observe an outdated state until the first write.
+----
+
+Make sure however to split separate concerns - especially if they are unrelated - in separate commits.
+
+=== Commits
+Sometimes work on your topic branch may include several commits.
+For example, committing a test. Then committing another test. Then perhaps committing a fix.
+And perhaps fixing your own fix in the next commit...
+Before issuing a pull request for this topic branch, consider cleaning up these commits.
+Interactive rebasing helps you squash several commits into a single commit, which is often more coherent to deal with for others merging in your work.
+link:https://git-scm.com/book/en/v2/Git-Tools-Rewriting-History[the Rewriting History] of the Git book has details on how to squash commits and generally, clean up a series of commits before sharing this work with others.
+Note that you can also easily reorder them, just change the order of lines during the interactive rebase process.
+
+Also, it is important to make sure you don't accidentally commit files for which no real changes have happened, but rather, whitespace has been modified.
+This often happens with some IDEs. `git diff --check` should be run before you issue such a pull request, which will check for such "noise" commits and warn you accordingly.
+Such files should be reverted and not be committed to the branch.
+
+Adhering to link:#style_requirements[{brandname}'s code style] guidelines will help minimise "noise" commits.
+Project Admins are going to ask contributors to reformat their code if necessary.
+
+== Keeping your repo in sync with upstream
+=== If you have cloned upstream
+If you have a clone of the upstream, you may want to update it from time to time. Running:
+
+ $ git fetch origin
+ $ git fetch origin --tags
+
+will often do the trick. You could then pull the specific branches you would need to update:
+
+ $ git checkout main
+ $ git pull origin main
+ $ git checkout 4.2.x
+ $ git pull origin 4.2.x
+
+==== Updating topic branches
+You should rebase your topic branches at this point so that they are up-to-date and when pulled by upstream, upstream can fast-forward the release branches:
+
+ $ git checkout <number>/<title>
+ $ git rebase main
+
+and/or
+
+ $ git checkout topic_4.2.x
+ $ git rebase 4.2.x
+
+[[link_ifyouhaveforkedupstream]]
+=== If you have forked upstream
+If you have a fork of upstream, you should probably define upstream as one of your remotes:
+
+ $ git remote add upstream git://github.com/infinispan/infinispan.git
+
+You should now be able to fetch and pull changes from upstream into your local repository, though you should make sure you have no uncommitted changes.
+(You _do_ use topic branches, right?)
+
+ $ git fetch upstream
+ $ git fetch upstream --tags
+ $ git checkout main
+ $ git pull upstream main
+ $ git push origin main
+ $ git checkout 4.2.x
+ $ git pull upstream 4.2.x
+ $ git push origin 4.2.x
+
+TIP: A script can do this for you - have a look at link:https://github.com/maniksurtani/githelpers/blob/master/contributors/sync_with_upstream[`sync_with_upstream`] .
+
+==== Updating topic branches
+Again, you should rebase your topic branches at this point so that they are up-to-date and when pulled by upstream, upstream can fast-forward the release branches:
+
+ $ git checkout topic_main
+ $ git rebase main
+
+and/or
+
+ $ git checkout topic_4.2.x
+ $ git rebase 4.2.x
+
+The `sync_with_upstream` script can do this for you if your topic branch naming conventions match the script.
+
+== Tips on enhancing git
+=== Completions
+Save link:http://git.kernel.org/?p=git/git.git;a=blob_plain;f=contrib/completion/git-completion.bash;h=168669bbf79cb33c527a688fb906e276beadaf79;hb=HEAD[this script] as `~/.git-completion.bash` and in `~/.bash_profile`, add the following on one line:
+
+ source ~/.git-completion.bash
+
+After logging out and back in again, typing `git` followed by kbd:[TAB] will give you a list of git commands, as would `git c` followed by kbd:[TAB], etc.
+This even works for options, e.g. `git commit --` followed by kbd:[TAB].
+The completions are even aware of your refs, so even `git checkout my_br` followed by kbd:[TAB] will complete to `git checkout my_branch`!
+
+TIP: You get git autocompletion for free if you use link:http://zsh.sourceforge.net/[zsh] instead of bash.
+
+=== Terminal colors
+Add the following to your `~/.gitconfig`
+
+.~/.gitconfig
+----
+  [color]
+    ui = yes
+  [color "branch"]
+   current = yellow reverse
+   local = yellow
+   remote = green
+  [color "diff"]
+    meta = yellow bold
+    frag = magenta bold
+    old = red bold
+    new = green bold
+  [color "status"]
+    added = yellow
+    changed = green
+    untracked = cyan
+----
+
+=== Aliases
+Some git commands are pretty long to type, especially with various switches.
+Aliases help you to map shortcuts to more complex commands.
+Again, For example, add the following to `~/.gitconfig`:
+
+.~/.gitconfig
+----
+[alias]
+     co = checkout
+     undo = reset --hard
+     cb = checkout -b
+     br = branch
+     cp = cherry-pick
+     st = status
+     l = log --pretty=oneline --decorate --abbrev-commit
+     lg = log --decorate --abbrev-commit
+     last = log --decorate -1 -p --abbrev-commit
+     ci = commit -a
+     pom = push origin main
+     graph = log --pretty=oneline --graph --abbrev-commit
+     dt = difftool
+----
+
+=== Visual History
+Git ships with gitk, a GUI that visually represents a log.
+If you use Mac OS X, link:http://gitx.frim.nl/[GitX] is a good alternative.
+Try typing gitk or gitx in a git project directory.
+For Linux users, there are lots of alternatives: _gitk_ , _gitg_ , _giggle_, ... up to _egit_ for Eclipse.
+
+=== Visual diff and merge tools
+There are several options available, including link:http://kdiff3.sourceforge.net/[KDiff3], link:http://meld.sourceforge.net/[meld] and Perforce's link:http://www.perforce.com/perforce/products/merge.html[P4Merge] which are all either open source or available for free.
+See link:https://git-scm.com/book/en/v2/Customizing-Git-Git-Configuration[this link] on setting these up (section under _External Merge and Diff Tools_)
+
+=== Choosing an Editor
+You can customise the editor used by git editing `~/.gitconfig`.
+The following fires up link:http://code.google.com/p/macvim/[MacVIM] instead of the default vi editor:
+
+.~/.gitconfig
+----
+[core]
+     editor = mvim -f
+----
+
+Alternatively, you could fire up TextMate or another editors of your choice.
+
+=== Shell prompt
+You can change your bash shell prompt to print the current repository's branch name.
+Add the following to your `~/.bashrc`
+
+.~/.bashrc
+----
+function git_current_branch {
+  git branch --no-color 2> /dev/null | sed -e '/^[^*]/d' -e 's/* \(.*\)/[\1]/'
+}
+
+if [ "$PS1" ]; then
+  PS1='[\u@\h:\W]$(git_current_branch)\$ '
+fi
+----
+
+The resulting shell prompt will look like:
+
+ trustin@matrix:infinispan-4.2][4.2.x]$
+
+If you're a zsh user, you can get even more interesting branch information thanks to link:http://sebastiancelis.com/2009/nov/16/zsh-prompt-git-users/[this blog post] , such as:
+
+* whether your branch is dirty (_X_)
+* whether it's ahead of the remote(↑)
+* whether it diverges with the remote (↕)
+* whether it's behind (↓)
+
+For example, the following prompt indicates that the current branch is 't_ispn775_main' and that it is behind remote:
+
+  [~/Go/code/infinispan.git]% (t_ispn775_main ↓)

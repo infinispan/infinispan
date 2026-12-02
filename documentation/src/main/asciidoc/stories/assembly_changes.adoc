@@ -1,0 +1,10 @@
+[id='upgrading']
+:context: upgrading
+= {brandname} Version Details
+Learn about changes in {brandname} versions before you upgrade.
+
+include::{topics}/changes.adoc[leveloffset=+0]
+
+// Restore the parent context.
+ifdef::parent-context[:context: {parent-context}]
+ifndef::parent-context[:!context:]

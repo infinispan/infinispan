@@ -1,0 +1,406 @@
+name: Package CLI Native Installers
+
+# Builds deb/rpm packages and publishes Homebrew/Scoop manifests
+# for the Infinispan CLI native executable.
+#
+# Expects native CLI ZIP artifacts to already be attached to the
+# GitHub release (uploaded by the native-cli job in release.yml).
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (must match an existing GitHub release with native CLI artifacts)"
+        required: true
+        type: string
+
+jobs:
+  linux-packages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nfpm_arch: amd64
+            asset_name: linux-x86_64
+          - nfpm_arch: arm64
+            asset_name: linux-aarch_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Install nfpm
+        run: |
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
+          sudo apt-get update
+          sudo apt-get install -y nfpm
+
+      - name: Download native CLI artifact
+        run: |
+          mkdir -p artifacts
+          gh release download ${{ inputs.version }} \
+            --pattern "infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}.zip" \
+            --dir artifacts/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract binary
+        run: |
+          cd artifacts
+          unzip infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}.zip
+          chmod +x infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}/infinispan-cli
+
+      - name: Build deb package
+        working-directory: artifacts/infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}
+        run: |
+          cp ../../distribution/src/main/packaging/cli/postinstall.sh .
+          cp ../../distribution/src/main/packaging/cli/preremove.sh .
+          nfpm package \
+            --config ../../distribution/src/main/packaging/cli/nfpm.yaml \
+            --packager deb \
+            --target ../
+        env:
+          VERSION: ${{ inputs.version }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+
+      - name: Build rpm package
+        working-directory: artifacts/infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}
+        run: |
+          nfpm package \
+            --config ../../distribution/src/main/packaging/cli/nfpm.yaml \
+            --packager rpm \
+            --target ../
+        env:
+          VERSION: ${{ inputs.version }}
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+
+      - name: Upload packages to release
+        run: |
+          gh release upload ${{ inputs.version }} \
+            artifacts/*.deb artifacts/*.rpm \
+            --clobber
+        env:
+          GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+
+  publish-linux-repos:
+    needs: linux-packages
+    runs-on: ubuntu-latest
+    # Serialize across releases: two overlapping runs would sync the same server
+    # state and the later upload's repository indexes would omit the other
+    # release's packages.
+    concurrency:
+      group: publish-linux-repos
+      cancel-in-progress: false
+    env:
+      SFTP_HOST: filemgmt.jboss.org
+      SFTP_USER: infinispan
+      REMOTE_BASE: /downloads_htdocs/infinispan/packages
+      DOWNLOAD_BASE: https://download.jboss.org/infinispan/packages
+    steps:
+      # Only needed for the pinned host keys; see filemgmt-known-hosts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: .github/workflows/filemgmt-known-hosts
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y createrepo-c dpkg-dev apt-utils
+
+      - name: Import GPG key
+        run: |
+          echo "${{ secrets.INFINISPAN_MAVEN_GPG_ARMORED }}" | gpg --batch --import
+          GPG_KEY_ID=$(gpg --list-secret-keys --keyid-format long | grep sec | head -1 | awk '{print $2}' | cut -d'/' -f2)
+          echo "GPG_KEY_ID=${GPG_KEY_ID}" >> "$GITHUB_ENV"
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.FILEMGMT_JBOSS_PRIVATE_KEY }}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          # ${SFTP_HOST} is behind a load balancer whose backends present different host keys, so the
+          # full set of valid keys is pinned in filemgmt-known-hosts instead of using ssh-keyscan.
+          cp .github/workflows/filemgmt-known-hosts ~/.ssh/known_hosts
+          # Each backend advertises only its own host keys via the hostkeys-00@openssh.com
+          # extension, and UpdateHostKeys would rewrite known_hosts to that single backend's
+          # keys, deleting the pinned keys of the other backends and failing the next
+          # connection the load balancer routes elsewhere.
+          printf 'Host %s\n\tUpdateHostKeys no\n' "${SFTP_HOST}" >> ~/.ssh/config
+
+      - name: Sync existing repo from server
+        run: |
+          mkdir -p repo/yum/x86_64 repo/yum/aarch64 repo/apt/pool/main
+          # Download the packages already published on the server: they are re-uploaded
+          # together with the new release's files, so an incomplete download would
+          # silently drop older versions from the published repositories. On a pristine
+          # server the first cd fails and aborts the batch, hence the || true; the
+          # verification below then ensures the download is complete.
+          sftp -b - "${SFTP_USER}@${SFTP_HOST}" << SFTP || true
+          lcd repo/yum/x86_64
+          cd ${REMOTE_BASE}/yum/x86_64
+          mget *.rpm
+          lcd ../aarch64
+          cd ${REMOTE_BASE}/yum/aarch64
+          mget *.rpm
+          lcd ../../apt/pool/main
+          cd ${REMOTE_BASE}/apt/pool/main
+          mget *.deb
+          SFTP
+          # A package directory may only be missing when the repository as a whole is
+          # absent (pristine server): on an established server a missing directory or
+          # an incomplete download must fail the job instead of silently publishing a
+          # repository that omits older versions.
+          established=false
+          rc=0
+          base_listing=$(echo "ls ${REMOTE_BASE}" | sftp -b - "${SFTP_USER}@${SFTP_HOST}" 2>&1) || rc=$?
+          if [ "${rc}" -eq 1 ] && printf '%s\n' "${base_listing}" | grep -Eq 'not found|No such file'; then
+            echo "::warning::${REMOTE_BASE} does not exist on ${SFTP_HOST} yet, publishing a fresh repository"
+          elif [ "${rc}" -ne 0 ]; then
+            echo "::error::Failed to list ${REMOTE_BASE} on ${SFTP_HOST}, sftp exited ${rc}"
+            printf '%s\n' "${base_listing}" | sed 's/^/  /'
+            exit 1
+          else
+            established=true
+          fi
+          # Fail unless every package file visible on the server also exists locally,
+          # with the same size in bytes.
+          verify_dir() {
+            remote_dir=$1 local_dir=$2 pattern=$3
+            rc=0
+            listing=$(echo "ls -l ${remote_dir}" | sftp -b - "${SFTP_USER}@${SFTP_HOST}" 2>&1) || rc=$?
+            if [ "${rc}" -eq 1 ] && printf '%s\n' "${listing}" | grep -Eq 'not found|No such file'; then
+              if [ "${established}" = true ]; then
+                echo "::error::${remote_dir} is missing from the established repository at ${REMOTE_BASE}"
+                exit 1
+              fi
+              return 0
+            fi
+            if [ "${rc}" -ne 0 ]; then
+              echo "::error::Failed to list ${remote_dir} on ${SFTP_HOST}, sftp exited ${rc}"
+              printf '%s\n' "${listing}" | sed 's/^/  /'
+              exit 1
+            fi
+            # ls -l prints one line per entry prefixed with the file type ('-' for
+            # files, 'd' for directories such as repodata); the echoed batch commands
+            # and the merged sftp diagnostics never start with '-'. Depending on the
+            # server the name is a bare file name or a full path, and names may
+            # contain spaces, so only the leading fields are parsed.
+            missing=0
+            while IFS= read -r entry; do
+              size=$(printf '%s\n' "${entry}" | awk '{print $5}')
+              remote_file=$(printf '%s\n' "${entry}" | awk '{ $1=$2=$3=$4=$5=$6=$7=$8=""; sub(/^ +/, ""); print }')
+              # shellcheck disable=SC2254
+              case "${remote_file}" in
+                ${pattern})
+                  file="${local_dir}/$(basename "${remote_file}")"
+                  if [ -f "${file}" ]; then
+                    local_size=$(stat -c %s "${file}")
+                    if [ "${local_size}" != "${size}" ]; then
+                      echo "::error::${file} is truncated: ${local_size} of ${size} bytes"
+                      missing=1
+                    fi
+                  else
+                    echo "::error::${remote_dir}/$(basename "${remote_file}") exists on the server but was not synced"
+                    missing=1
+                  fi
+                  ;;
+              esac
+            done <<< "$(printf '%s\n' "${listing}" | grep '^-')"
+            return "${missing}"
+          }
+          verify_dir "${REMOTE_BASE}/yum/x86_64" repo/yum/x86_64 '*.rpm'
+          verify_dir "${REMOTE_BASE}/yum/aarch64" repo/yum/aarch64 '*.rpm'
+          verify_dir "${REMOTE_BASE}/apt/pool/main" repo/apt/pool/main '*.deb'
+
+      - name: Download new packages from release
+        run: |
+          mkdir -p packages
+          gh release download ${{ inputs.version }} \
+            --repo infinispan/infinispan \
+            --pattern "*.deb" --pattern "*.rpm" \
+            --dir packages/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build YUM repository
+        run: |
+          for rpm in packages/*.x86_64.rpm; do [ -f "$rpm" ] && cp "$rpm" repo/yum/x86_64/; done
+          for rpm in packages/*.aarch64.rpm; do [ -f "$rpm" ] && cp "$rpm" repo/yum/aarch64/; done
+          createrepo_c repo/yum/x86_64
+          createrepo_c repo/yum/aarch64
+          gpg --batch --yes --passphrase "${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}" \
+            --pinentry-mode loopback --detach-sign --armor repo/yum/x86_64/repodata/repomd.xml
+          gpg --batch --yes --passphrase "${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}" \
+            --pinentry-mode loopback --detach-sign --armor repo/yum/aarch64/repodata/repomd.xml
+          # shellcheck disable=SC2016
+          printf '%s\n' \
+            '[infinispan]' \
+            'name=Infinispan' \
+            'baseurl=https://download.jboss.org/infinispan/packages/yum/$basearch' \
+            'enabled=1' \
+            'gpgcheck=0' \
+            'repo_gpgcheck=1' \
+            'gpgkey=https://download.jboss.org/infinispan/packages/signing.key' \
+            > repo/yum/infinispan.repo
+
+      - name: Build APT repository
+        run: |
+          mkdir -p repo/apt/dists/stable/main/binary-amd64 repo/apt/dists/stable/main/binary-arm64
+          cp packages/*_amd64.deb repo/apt/pool/main/ 2>/dev/null || true
+          cp packages/*_arm64.deb repo/apt/pool/main/ 2>/dev/null || true
+          cd repo/apt
+          dpkg-scanpackages --arch amd64 pool/main > dists/stable/main/binary-amd64/Packages
+          dpkg-scanpackages --arch arm64 pool/main > dists/stable/main/binary-arm64/Packages
+          gzip -k dists/stable/main/binary-amd64/Packages
+          gzip -k dists/stable/main/binary-arm64/Packages
+          apt-ftparchive release \
+            -o APT::FTPArchive::Release::Origin=Infinispan \
+            -o APT::FTPArchive::Release::Label=Infinispan \
+            -o APT::FTPArchive::Release::Suite=stable \
+            -o APT::FTPArchive::Release::Codename=stable \
+            -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
+            -o APT::FTPArchive::Release::Components=main \
+            -o APT::FTPArchive::Release::Description="Infinispan CLI packages" \
+            dists/stable > dists/stable/Release
+          gpg --batch --yes --passphrase "${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}" \
+            --pinentry-mode loopback --detach-sign --armor -o dists/stable/Release.gpg dists/stable/Release
+          gpg --batch --yes --passphrase "${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}" \
+            --pinentry-mode loopback --clearsign -o dists/stable/InRelease dists/stable/Release
+          cd ..
+          gpg --batch --yes --passphrase "${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}" \
+            --pinentry-mode loopback --armor --export "$GPG_KEY_ID" > signing.key
+
+      - name: Upload repos to download server
+        run: |
+          sftp -b - "${SFTP_USER}@${SFTP_HOST}" << SFTP
+          -mkdir ${REMOTE_BASE}
+          -mkdir ${REMOTE_BASE}/yum
+          -mkdir ${REMOTE_BASE}/yum/x86_64
+          -mkdir ${REMOTE_BASE}/yum/x86_64/repodata
+          -mkdir ${REMOTE_BASE}/yum/aarch64
+          -mkdir ${REMOTE_BASE}/yum/aarch64/repodata
+          -mkdir ${REMOTE_BASE}/apt
+          -mkdir ${REMOTE_BASE}/apt/pool
+          -mkdir ${REMOTE_BASE}/apt/pool/main
+          -mkdir ${REMOTE_BASE}/apt/dists
+          -mkdir ${REMOTE_BASE}/apt/dists/stable
+          -mkdir ${REMOTE_BASE}/apt/dists/stable/main
+          -mkdir ${REMOTE_BASE}/apt/dists/stable/main/binary-amd64
+          -mkdir ${REMOTE_BASE}/apt/dists/stable/main/binary-arm64
+          SFTP
+          cd repo
+          find . -type f | while read -r file; do
+            remote="${REMOTE_BASE}/${file#./}"
+            echo "put ${file} ${remote}" | sftp -b - "${SFTP_USER}@${SFTP_HOST}"
+          done
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_rsa
+
+  publish-package-managers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download all native CLI artifacts
+        run: |
+          mkdir -p artifacts
+          for platform in linux-x86_64 linux-aarch_64 osx-aarch_64 osx-x86_64 windows-x86_64; do
+            gh release download ${{ inputs.version }} \
+              --pattern "infinispan-cli-${{ inputs.version }}-${platform}.zip" \
+              --dir artifacts/ || echo "::warning::${platform} artifact not found, skipping"
+          done
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run JReleaser
+        uses: jreleaser/release-action@97b5e2f0e845de2fe1dbbdf451ac6a21233fafff # v2
+        with:
+          arguments: full-release --basedir . --config-file distribution/src/main/packaging/cli/jreleaser/jreleaser.yml
+        env:
+          JRELEASER_GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+          JRELEASER_PROJECT_VERSION: ${{ inputs.version }}
+
+      - name: Upload JReleaser output on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jreleaser-output
+          path: |
+            out/jreleaser/trace.log
+            out/jreleaser/output.properties
+
+  publish-aur:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: distribution/src/main/packaging/cli/aur
+
+      - name: Compute checksums
+        run: |
+          for arch in x86_64 aarch_64; do
+            url="https://github.com/infinispan/infinispan/releases/download/${{ inputs.version }}/infinispan-cli-${{ inputs.version }}-linux-${arch}.zip"
+            sha=$(curl -sL "$url" | sha256sum | cut -d' ' -f1)
+            echo "SHA_${arch}=${sha}" >> "$GITHUB_ENV"
+          done
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.AUR_SSH_PRIVATE_KEY }}" > ~/.ssh/aur
+          chmod 600 ~/.ssh/aur
+          ssh-keyscan -H aur.archlinux.org >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' 'Host aur.archlinux.org' '  IdentityFile ~/.ssh/aur' '  User aur' >> ~/.ssh/config
+
+      - name: Clone AUR repo
+        run: git clone ssh://aur@aur.archlinux.org/infinispan-cli-bin.git aur
+
+      - name: Update PKGBUILD
+        run: |
+          cp distribution/src/main/packaging/cli/aur/PKGBUILD aur/PKGBUILD
+          cd aur
+          sed -i "s/^pkgver=.*/pkgver=${{ inputs.version }}/" PKGBUILD
+          sed -i "s/SHA_X86_64_PLACEHOLDER/${SHA_x86_64}/" PKGBUILD
+          sed -i "s/SHA_AARCH64_PLACEHOLDER/${SHA_aarch_64}/" PKGBUILD
+
+      - name: Generate .SRCINFO
+        run: |
+          cd aur
+          VER="${{ inputs.version }}"
+          printf 'pkgbase = infinispan-cli-bin\n' > .SRCINFO
+          printf '\t%s\n' \
+            "pkgdesc = Command-line interface for Infinispan data grid" \
+            "pkgver = ${VER}" \
+            "pkgrel = 1" \
+            "url = https://infinispan.org" \
+            "arch = x86_64" \
+            "arch = aarch64" \
+            "license = Apache-2.0" \
+            "provides = infinispan-cli" \
+            "conflicts = infinispan-cli" \
+            "source_x86_64 = infinispan-cli-bin-${VER}-x86_64.zip::https://github.com/infinispan/infinispan/releases/download/${VER}/infinispan-cli-${VER}-linux-x86_64.zip" \
+            "sha256sums_x86_64 = ${SHA_x86_64}" \
+            "source_aarch64 = infinispan-cli-bin-${VER}-aarch64.zip::https://github.com/infinispan/infinispan/releases/download/${VER}/infinispan-cli-${VER}-linux-aarch_64.zip" \
+            "sha256sums_aarch64 = ${SHA_aarch_64}" \
+            >> .SRCINFO
+          printf '\npkgname = infinispan-cli-bin\n' >> .SRCINFO
+
+      - name: Push to AUR
+        run: |
+          cd aur
+          git config user.email "aur@infinispan.org"
+          git config user.name "Infinispan"
+          git add PKGBUILD .SRCINFO
+          git commit -m "infinispan-cli-bin ${{ inputs.version }}"
+          git push
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/aur

@@ -1,0 +1,11 @@
+<socket-bindings xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+                 xmlns="urn:infinispan:server:16.4"
+                 default-interface="public" port-offset="${infinispan.socket.binding.port-offset:0}">
+   <socket-binding name="memcached" port="11221"/>
+   <socket-binding name="default" port="11222"/>
+   <socket-binding name="alternate-1" port="11223"/>
+   <socket-binding name="alternate-2" port="11224"/>
+   <socket-binding name="alternate-3" port="11225"/>
+   <socket-binding name="alternate-4" port="11226"/>
+</socket-bindings>

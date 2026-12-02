@@ -1,0 +1,198 @@
+name: Nightly Alt JDK Matrix Test
+
+on:
+  schedule:
+    - cron: '42 1 * * *' # Runs every day at 01:42 UTC on main branch only
+  push:
+    branches:
+      - '*.x'
+  workflow_dispatch:
+    inputs:
+      jdk-versions:
+        description: 'JDK versions to test (comma-separated, e.g., "17,21")'
+        required: false
+        default: '17,21'
+        type: string
+      modules:
+        description: 'Maven modules to test (comma-separated paths, or "default" for predefined list)'
+        required: false
+        default: 'default'
+        type: string
+      baseline-jdk:
+        description: 'Baseline JDK version for building'
+        required: false
+        default: '25'
+        type: string
+      skip-build:
+        description: 'Skip the build step and only run tests'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  prepare-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      jdk-matrix: ${{ steps.set-matrix.outputs.jdk-matrix }}
+      modules: ${{ steps.set-matrix.outputs.modules }}
+      baseline-jdk: ${{ steps.set-matrix.outputs.baseline-jdk }}
+    steps:
+      - name: Prepare matrix
+        id: set-matrix
+        shell: bash
+        run: |
+          # Get input values or use defaults
+          JDK_VERSIONS="${{ github.event.inputs.jdk-versions }}"
+          JDK_VERSIONS="${JDK_VERSIONS:-17,21}"
+          
+          MODULES="${{ github.event.inputs.modules }}"
+          MODULES="${MODULES:-default}"
+          
+          BASELINE_JDK="${{ github.event.inputs.baseline-jdk }}"
+          BASELINE_JDK="${BASELINE_JDK:-25}"
+          
+          # Convert comma-separated JDK versions to JSON array
+          IFS=',' read -ra JDK_ARRAY <<< "$JDK_VERSIONS"
+          JDK_JSON="["
+          for jdk in "${JDK_ARRAY[@]}"; do
+            jdk_trimmed=$(echo "$jdk" | xargs)
+            if [ -z "$JDK_JSON" ] || [ "$JDK_JSON" = "[" ]; then
+              JDK_JSON="$JDK_JSON\"$jdk_trimmed\""
+            else
+              JDK_JSON="$JDK_JSON,\"$jdk_trimmed\""
+            fi
+          done
+          JDK_JSON="$JDK_JSON]"
+          
+          # Use default modules if not specified
+          if [ "$MODULES" = "default" ]; then
+            MODULES="server/tests,"
+            MODULES+="counter,"
+            MODULES+="lock,"
+            MODULES+="multimap,"
+            MODULES+="cdi/embedded,"
+            MODULES+="archetypes/embedded,"
+            MODULES+="jcache/embedded,"
+            MODULES+="jcache/tck-runner-embedded,"
+            MODULES+="spring/embedded,"
+            MODULES+="spring/spring6/spring6-embedded,"
+            MODULES+="spring/spring7/spring7-embedded,"
+            MODULES+="spring/spring-boot-3/embedded,"
+            MODULES+="spring/spring-boot-3/it-tests/embedded-tests,"
+            MODULES+="spring/spring-boot-4/embedded,"
+            MODULES+="spring/spring-boot-4/it-tests/embedded-tests"
+          fi
+          
+          {
+            echo "jdk-matrix=$JDK_JSON"
+            echo "modules=$MODULES"
+            echo "baseline-jdk=$BASELINE_JDK"
+          } >> "$GITHUB_OUTPUT"
+
+  build-and-test-alternate-jdk:
+    permissions:
+      checks: write
+    needs: prepare-matrix
+    runs-on: ubuntu-latest
+    env:
+      MAVEN_OPTS: "-Xmx1500m -XX:+HeapDumpOnOutOfMemoryError"
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ${{ fromJson(needs.prepare-matrix.outputs.jdk-matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Java (baseline JDK ${{ needs.prepare-matrix.outputs.baseline-jdk }})
+        # The id lets the test step read this JDK's install path, which the alternate setup-java below cannot overwrite.
+        id: setup-baseline-jdk
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ needs.prepare-matrix.outputs.baseline-jdk }}
+          distribution: 'zulu'
+
+      - name: Build Infinispan with baseline JDK
+        if: ${{ github.event.inputs.skip-build != 'true' }}
+        run: ./mvnw -q clean install -Pdistribution -DskipTests -Dcheckstyle.skip
+
+      - name: Setup alternate JDK ${{ matrix.jdk }}
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: ${{ matrix.jdk }}
+          distribution: 'zulu'
+
+      - name: Run tests with alternate JDK ${{ matrix.jdk }}
+        shell: bash
+        env:
+          # Install path of the baseline JDK.
+          # It is passed as an environment variable, not interpolated into the script, so no input value is run as shell code.
+          BASELINE_JAVA_HOME: ${{ steps.setup-baseline-jdk.outputs.path }}
+        run: |
+          # The second setup-java points JAVA_HOME at the alternate JDK.
+          # The tests fork on it through JAVA_ALT_HOME (java-alt-test profile).
+          # Maven and its plugins (enforcer, checkstyle) must keep running on the baseline JDK.
+          export JAVA_ALT_HOME=$JAVA_HOME
+          # Fail here if the path is missing.
+          # Otherwise mvnw falls back to the alternate JDK on PATH and fails later in some unrelated way.
+          export JAVA_HOME="${BASELINE_JAVA_HOME:?baseline JDK home is not set}"
+          ./mvnw -q verify \
+            -pl ${{ needs.prepare-matrix.outputs.modules }} \
+            -Pjava-alt-test \
+            -Dmaven.test.failure.ignore=true \
+            -Dansi.strip=true \
+            -B -e
+
+      - name: Upload surefire test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: surefire-test-report-JDK${{ matrix.jdk }}
+          path: |
+            **/target/*-reports*/**/TEST-*.xml
+            !**/target/*-reports*/**/TEST-*FLAKY.xml
+            !**/ignored*reports*
+            **/*.dump*
+            **/hs_err_*
+            **/*.hprof
+
+      - name: Upload log files
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: log-files-JDK${{ matrix.jdk }}
+          compression-level: 9
+          path: |
+            **/*.log
+            !**/*[:"<>\*\?]*/**/*.log
+            !**/*[:"<>\*\?]*.log
+      - name: Publish Test Report
+        if: always()
+        uses: ctrf-io/github-test-reporter@c2e2997afb89a9a515d83121ce7499e272630446 # v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          report-path: '**/*-reports*/**/TEST-*.xml'
+          failed-folded-report: 'true'
+          write-ctrf-to-file: './ctrf-reports/ctrf-report.json'
+          exit-on-fail: 'true'
+          status-check: 'true'
+          status-check-name: 'Nightly Alt JDK ${{ matrix.jdk }} Test'
+          integrations-config: |
+            {
+              "junit-to-ctrf": {
+                "enabled": true,
+                "action": "convert",
+                "options": {
+                  "output": "./ctrf-reports/ctrf-report.json",
+                  "toolname": "junit-to-ctrf",
+                  "useSuiteName": false,
+                  "env": {
+                    "appName": "my-app"
+                  }
+                }
+              }
+            }

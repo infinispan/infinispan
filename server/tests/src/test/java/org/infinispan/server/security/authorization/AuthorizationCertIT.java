@@ -1,0 +1,125 @@
+package org.infinispan.server.security.authorization;
+
+import static org.infinispan.server.test.core.AbstractInfinispanServerDriver.KEY_PASSWORD;
+
+import org.infinispan.client.hotrod.configuration.ConfigurationBuilder;
+import org.infinispan.client.rest.configuration.RestClientConfigurationBuilder;
+import org.infinispan.server.functional.ClusteredIT;
+import org.infinispan.server.test.api.TestUser;
+import org.infinispan.server.test.artifacts.Artifacts;
+import org.infinispan.server.test.core.CertificateAuthority;
+import org.infinispan.server.test.core.ServerRunMode;
+import org.infinispan.server.test.jupiter.InfinispanServerExtension;
+import org.infinispan.server.test.jupiter.InfinispanServerExtensionBuilder;
+import org.infinispan.server.test.jupiter.InfinispanSuite;
+import org.infinispan.testing.jupiter.tags.Security;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.platform.suite.api.SelectClasses;
+import org.junit.platform.suite.api.Suite;
+
+import io.vertx.core.net.JdkSSLEngineOptions;
+import io.vertx.core.net.PfxOptions;
+import io.vertx.redis.client.RedisOptions;
+
+/**
+ * @author Ryan Emerson
+ * @since 13.0
+ */
+@Suite(failIfNoTests = false)
+@SelectClasses({AuthorizationCertIT.HotRod.class, AuthorizationCertIT.Resp.class, AuthorizationCertIT.Rest.class})
+@Security
+public class AuthorizationCertIT extends InfinispanSuite {
+
+   @RegisterExtension
+   public static InfinispanServerExtension SERVERS =
+      InfinispanServerExtensionBuilder.config("configuration/AuthorizationCertTest.xml")
+         .runMode(ServerRunMode.CONTAINER)
+         .mavenArtifacts(ClusteredIT.mavenArtifacts())
+         .artifacts(Artifacts.artifacts())
+         .build();
+
+   static class HotRod extends HotRodAuthorizationTest {
+      @RegisterExtension
+      static InfinispanServerExtension SERVERS = AuthorizationCertIT.SERVERS;
+
+      public HotRod() {
+         super(SERVERS, AuthorizationCertIT::expectedServerPrincipalName, user -> {
+            ConfigurationBuilder hotRodBuilder = new ConfigurationBuilder();
+            SERVERS.getServerDriver().applyTrustStore(hotRodBuilder, "ca.pfx");
+            if (user == TestUser.ANONYMOUS) {
+               SERVERS.getServerDriver().applyKeyStore(hotRodBuilder, "server.pfx");
+            } else {
+               SERVERS.getServerDriver().applyKeyStore(hotRodBuilder, user.getUser() + ".pfx");
+            }
+            hotRodBuilder.security()
+               .ssl().sniHostName("infinispan.test")
+               .authentication()
+               .saslMechanism("EXTERNAL")
+               .serverName("infinispan")
+               .realm("default");
+            return hotRodBuilder;
+         });
+      }
+   }
+
+   static class Rest extends RESTAuthorizationTest {
+      @RegisterExtension
+      static InfinispanServerExtension SERVERS = AuthorizationCertIT.SERVERS;
+
+      public Rest() {
+         super(SERVERS, AuthorizationCertIT::expectedServerPrincipalName, user -> {
+            RestClientConfigurationBuilder restBuilder = new RestClientConfigurationBuilder();
+            SERVERS.getServerDriver().applyTrustStore(restBuilder, "ca.pfx");
+            if (user == TestUser.ANONYMOUS) {
+               SERVERS.getServerDriver().applyKeyStore(restBuilder, "server.pfx");
+            } else {
+               SERVERS.getServerDriver().applyKeyStore(restBuilder, user.getUser() + ".pfx");
+            }
+            restBuilder.security().authentication().ssl()
+               .sniHostName("infinispan")
+               .hostnameVerifier((hostname, session) -> true).connectionTimeout(120_000).socketTimeout(120_000);
+            return restBuilder;
+         });
+      }
+   }
+
+   static class Resp extends RESPAuthorizationTest {
+      @RegisterExtension
+      static InfinispanServerExtension SERVERS = AuthorizationCertIT.SERVERS;
+
+      public Resp() {
+         super(SERVERS, true, true, AuthorizationCertIT::expectedServerPrincipalName, user -> {
+            RedisOptions options = new RedisOptions()
+               .setPoolName("pool-" + user.getUser());
+
+            PfxOptions certOpts;
+            if (user == TestUser.ANONYMOUS) {
+               certOpts = new PfxOptions()
+                  .setPath(SERVERS.getServerDriver().getCertificateFile("server.pfx").getPath())
+                  .setPassword(KEY_PASSWORD);
+            } else {
+               certOpts = new PfxOptions()
+                  .setPath(SERVERS.getServerDriver().getCertificateFile(user.getUser() + ".pfx").getPath())
+                  .setPassword(KEY_PASSWORD);
+            }
+
+            PfxOptions trustOpts = new PfxOptions()
+               .setPath(SERVERS.getServerDriver().getCertificateFile("ca.pfx").getPath())
+               .setPassword(KEY_PASSWORD);
+            options.getNetClientOptions()
+               .setTrustAll(true)
+               .setSsl(true)
+               .setSslEngineOptions(new JdkSSLEngineOptions())
+               .setKeyCertOptions(certOpts)
+               .setTrustOptions(trustOpts)
+               .setHostnameVerificationAlgorithm("");
+
+            return options;
+         });
+      }
+   }
+
+   private static String expectedServerPrincipalName(TestUser user) {
+      return String.format("CN=" + user.getUser() + "," + CertificateAuthority.DEFAULT_BASE_DN);
+   }
+}

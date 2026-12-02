@@ -1,0 +1,415 @@
+// Hot Rod 2.x protocol
+namespace hr2x;
+
+// Target class
+class org.infinispan.server.hotrod.HotRodDecoder extends BaseDecoder;
+
+// static final field values are literals
+constants org.infinispan.server.hotrod.Constants;
+constants org.infinispan.server.hotrod.HotRodConstants;
+
+// methods vInt, vLong, array, byte...
+intrinsics org.infinispan.server.hotrod.Intrinsics;
+
+import io.netty.handler.codec.TooLongFrameException;
+import java.time.Instant;
+import java.time.temporal.Temporal;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executor;
+import org.infinispan.commons.tx.XidImpl;
+import org.infinispan.commons.dataconversion.MediaType;
+import org.infinispan.commons.dataconversion.MediaTypeIds;
+import org.infinispan.counter.api.CounterConfiguration;
+import org.infinispan.counter.api._private.CounterEncodeUtil;
+import org.infinispan.manager.EmbeddedCacheManager;
+import org.infinispan.metadata.Metadata;
+import org.infinispan.server.core.transport.ConnectionMetadata;
+import org.infinispan.server.core.AllocationLimitException;
+import org.infinispan.server.hotrod.tx.ControlByte;
+
+init {
+   private final boolean accessLogging;
+   private Temporal requestStart;
+   private boolean deadEnd = false;
+
+   public HotRodDecoder(EmbeddedCacheManager cacheManager, Executor executor, HotRodServer server) {
+      super(cacheManager, executor, server);
+      accessLogging = server.accessLogging().isEnabled();
+   }
+
+   @Override
+   protected HotRodHeader getHeader() {
+      if (accessLogging && header != null) {
+         // this causes two checks for subject but we don't mind
+         return new AccessLoggingHeader(header, auth.getSubjectWithoutValidation(), key != null ? key : taskName, currentRequestBytes(), requestStart);
+      } else {
+         return header;
+      }
+   }
+}
+
+exceptionally {
+   if (closing) return;
+   // The request being parsed is abandoned, never resume it from the state it failed in
+   state = 0;
+   if (t instanceof TooLongFrameException tlfe) {
+      log.requestTooLarge(ctx.channel(), maxContentLength, currentRequestBytes());
+      if (log.isTraceEnabled()) log.trace("Request too large", tlfe);
+      discardAndClose(ctx);
+      return;
+   } else if (t instanceof AllocationLimitException sle) {
+      log.warn(t.toString());
+      if (log.isTraceEnabled()) log.trace("Illegal request", sle);
+      discardAndClose(ctx);
+      return;
+   }
+   log.trace("Parsing error", t);
+   cacheProcessor.writeException(getHeader(), hr2x_messageId, t);
+}
+
+deadend {
+   if (!deadEnd) {
+      cacheProcessor.writeException(getHeader(), new RequestParsingException("Invalid state of parsing", version, messageId));
+      deadEnd = true;
+   }
+   state = 0;
+}
+
+// this is the root
+root request
+   : { startRequest(buf); }
+     magic { if (accessLogging) { requestStart = Instant.now(); } }
+     header {
+        if (log.isTraceEnabled()) log.tracef("Parsed header: %s", header);
+        ConnectionMetadata.getInstance(cacheProcessor.channel()).protocolVersion(HotRodVersion.forVersion(header.version).toString());
+     }
+     parameters
+   ;
+
+header returns HotRodHeader
+   : { magic != MAGIC_REQ }? { throw new InvalidMagicIdException("Error reading magic byte or message id: " + magic); }
+   | { deadEnd = false } messageId version operation cacheName flags intelligence topologyId txMarker keyType valueType otherParams
+      { new HotRodHeader(operation, version, messageId, cacheName, flags, intelligence, topologyId, keyType, valueType, otherParams) }
+;
+
+magic: byte;
+messageId: vLong;
+version: byte;
+operation returns HotRodOperation
+   : opCode { HotRodOperation.fromRequestOpCode(hr2x_byte) }
+   ;
+opCode: byte;
+actualCacheName: string[bytesAvailable(buf)];
+cacheName returns String
+   : actualCacheName { checkCacheReady(actualCacheName); }
+   ;
+flags: vInt;
+intelligence: byte;
+topologyId: vInt;
+txMarker returns byte
+   : { version < VERSION_20 }? byte
+   | { 0 }
+   ;
+keyType: mediaType;
+valueType: mediaType;
+
+mediaType returns MediaType
+   : { version >= VERSION_28 }? mediaTypeDefinition mediaTypeDescription { mediaTypeDescription }
+   | { null }
+   ;
+mediaTypeDefinition: byte;
+mediaTypeId: vInt;
+mediaTypeName: string[bytesAvailable(buf)];
+mediaTypeParams returns Map<String, String>
+   : mediaTypeParamsNum { mediaTypeParams = allocMap(ctx.channel(), mediaTypeParamsNum); }
+      #mediaTypeParamsNum ( mediaParamName mediaParamValue { mediaTypeParams.put(mediaParamName, mediaParamValue); } )
+   ;
+mediaTypeParamsNum: vInt;
+mediaParamName: string[bytesAvailable(buf)];
+mediaParamValue: string[bytesAvailable(buf)];
+mediaTypeDescription returns MediaType switch mediaTypeDefinition
+   : { 0 }? { MediaType.APPLICATION_UNKNOWN }
+   | { 1 }? mediaTypeId mediaTypeParams { MediaTypeIds.getMediaType((short) mediaTypeId).withParameters(mediaTypeParams) }
+   | { 2 }? mediaTypeName mediaTypeParams { MediaType.fromString(mediaTypeName).withParameters(mediaTypeParams) }
+   | { throw new RequestParsingException("Unknown MediaType definition: " + mediaTypeDefinition, version, messageId); }
+   ;
+
+otherParams returns Map<String, byte[]>
+: { version >= VERSION_40 }? otherParamsRev
+   | { null }
+   ;
+
+otherParamsNum: vInt;
+otherParamName: string[bytesAvailable(buf)];
+otherParamValue: array[bytesAvailable(buf)];
+otherParamsRev returns Map<String, byte[]>
+   : otherParamsNum { otherParamsRev = allocMap(ctx.channel(), otherParamsNum); }
+      #otherParamsNum ( otherParamName otherParamValue { otherParamsRev.put(otherParamName, otherParamValue); } )
+   ;
+
+key: array[bytesAvailable(buf)];
+value: array[bytesAvailable(buf)];
+supportsDuplicates
+   : { version >= VERSION_40 }? bool
+   | { false }
+   ;
+
+expiration returns Metadata.Builder
+   : { version < VERSION_22 }? lifespanInt maxIdleInt {
+      server.buildMetadata2x(
+         defaultExpiration(lifespanInt, flags, ProtocolFlag.DefaultLifespan), TimeUnitValue.SECONDS,
+         defaultExpiration(maxIdleInt, flags, ProtocolFlag.DefaultMaxIdle), TimeUnitValue.SECONDS) }
+   | { version >= VERSION_30 }? timeUnits lifespanLong maxIdleLong {
+      server.buildMetadata(lifespanLong, TimeUnitValue.decode(BitShift.right(timeUnits, 4)),
+                           maxIdleLong, TimeUnitValue.decode(BitShift.mask(timeUnits, 0x0F))) }
+   | timeUnits lifespanLong maxIdleLong {
+      server.buildMetadata2x(lifespanLong, TimeUnitValue.decode(BitShift.right(timeUnits, 4)),
+                           maxIdleLong, TimeUnitValue.decode(BitShift.mask(timeUnits, 0x0F))) }
+   ;
+lifespanInt: vInt;
+maxIdleInt: vInt;
+lifespanLong
+   : { (timeUnits & 0xF0) != 0x70 && (timeUnits & 0xF0) != 0x80 }? vLong
+   | { 0L }
+   ;
+maxIdleLong
+   : { (timeUnits & 0x0F) != 0x07 && (timeUnits & 0x0F) != 0x08 }? vLong
+   | { 0L }
+   ;
+
+timeUnits : byte;
+entryVersion: long;
+intValue: int;
+scope: vInt;
+queryBytes: array[bytesAvailable(buf)];
+authMech: string[bytesAvailable(buf)];
+authResponse: array[bytesAvailable(buf)];
+
+listenerId: array[bytesAvailable(buf)];
+includeCurrentState: bool;
+useRawEvents: bool;
+listenerParams
+   : { version >= VERSION_26 }? filterFactory filterParams converterFactory converterParams useRawEvents listenerInterests
+   | { version >= VERSION_21 }? filterFactory filterParams converterFactory converterParams useRawEvents
+   | filterFactory filterParams converterFactory converterParams
+   ;
+filterFactory: string[bytesAvailable(buf)];
+filterParams returns List<byte[]>
+   : { !filterFactory.isEmpty() }? numParams { filterParams = allocList(ctx.channel(), numParams); }
+      #numParams ( param { filterParams.add(param); })
+   | { null }
+   ;
+converterFactory: string[bytesAvailable(buf)];
+converterParams returns List<byte[]>
+   : { !converterFactory.isEmpty() }? numParams { converterParams = allocList(ctx.channel(), numParams); }
+      #numParams ( param { converterParams.add(param); })
+   | { null; }
+   ;
+numParams: byte;
+param: array[bytesAvailable(buf)];
+listenerInterests: vInt;
+bloomBits: vInt;
+
+bloomArray: array[bytesAvailable(buf)];
+
+taskName: string[bytesAvailable(buf)];
+taskParam: string[bytesAvailable(buf)];
+taskParamValue: array[bytesAvailable(buf)];
+taskParams returns Map<String, byte[]>
+   : numParams { taskParams = allocMap(ctx.channel(), numParams); }
+      #numParams ( taskParam taskParamValue { taskParams.put(taskParam, taskParamValue); } )
+   ;
+
+numEntries: vInt;
+entryMap returns Map<byte[], byte[]>
+   : numEntries { entryMap = allocMap(ctx.channel(), numEntries); }
+     #numEntries ( key value { entryMap.put(key, value); } )
+   ;
+
+numKeys: vInt;
+keys returns Set<byte[]>:
+   numKeys { keys = allocSet(ctx.channel(), numKeys); } #numKeys ( key { keys.add(key); } )
+   ;
+
+segmentMask: optionalArray[bytesAvailable(buf)];
+filterConverterFactory: optionalString[bytesAvailable(buf)];
+filterConverterParams returns List<byte[]>
+   : { filterConverterFactory != null }? numParams { filterConverterParams = allocList(ctx.channel(), numParams); }
+      #numParams ( param { filterConverterParams.add(param); })
+   | { null }
+   ;
+batchSize: vInt;
+includeMetadata
+   : { version >= VERSION_24 }? bool
+   | { false }
+   ;
+iterationId: string[bytesAvailable(buf)];
+
+offset: vInt;
+
+chunkLength: vInt;
+// chunkBytes returns a buffer that has the readerIndex already shifted (to be able to continue)
+// therefore action in chunk needs to read from position before these
+chunkBytes returns ByteBuf
+   : { chunkLength > 0 }? readable[chunkLength]
+// .buffer(0, 0) does not do any allocation and returns static empty buffer
+   | { cacheProcessor.channel().alloc().buffer(0, 0); }
+   ;
+retainedChunk returns ByteBuf
+   : { chunkLength > 0 }? retained[chunkLength]
+   | { throw new RequestParsingException("Retained chunk requires a chunk length greater than 0", version, messageId) }
+   ;
+chunk
+   : { version >= VERSION_41 }? chunkLength retainedChunk
+   | chunkLength chunkBytes { chunkedValue.writeBytes(chunkBytes, chunkBytes.readerIndex() - chunkLength, chunkLength); }
+   ;
+// The use of #chunkLength exploits the way counters are implemented by initializing that to 1 as we know
+// that the value will be decremented immediately after, and reset by reading chunkLength.
+chunkedValue returns ByteBuf
+   : { chunkedValue = cacheProcessor.channel().alloc().buffer(); chunkLength = 1; } #chunkLength chunk
+   ;
+
+xid returns XidImpl: xidFormat xidLength transactionId branchLength branchId { XidImpl.create(xidFormat, transactionId, branchId) };
+xidFormat: signedVInt;
+xidLength: byte;
+// in case xidLength == 0 we would get into loop as we couldn't progress reading 0 bytes from buffer
+transactionId returns byte[]
+   :  { xidLength > 0 }? fixedArray[xidLength, bytesAvailable(buf)]
+   |  { org.infinispan.commons.util.Util.EMPTY_BYTE_ARRAY }
+   ;
+branchLength: byte;
+branchId returns byte[]
+   :  { branchLength > 0 }? fixedArray[branchLength, bytesAvailable(buf)]
+   |  { org.infinispan.commons.util.Util.EMPTY_BYTE_ARRAY }
+   ;
+
+lastPut: bool;
+
+onePhaseCommit: bool;
+recoverable: bool;
+timeout: long;
+
+numModifications: vInt;
+modifications returns List<TransactionWrite>
+   : numModifications { modifications = allocList(ctx.channel(), numModifications); }
+      #numModifications ( modification { modifications.add(modification); } )
+   ;
+modification
+   : key controlByte versionRead modificationData { new TransactionWrite(key, versionRead, controlByte, value, expiration) }
+   ;
+controlByte: byte;
+versionRead
+   : { !ControlByte.NOT_READ.hasFlag(controlByte) && !ControlByte.NON_EXISTING.hasFlag(controlByte) }? entryVersion
+   | { 0L }
+   ;
+modificationData
+   : { !ControlByte.REMOVE_OP.hasFlag(controlByte) }? expiration value
+   | { }
+   ;
+
+counterName: string[bytesAvailable(buf)];
+counterFlags: byte;
+counterConfiguration returns CounterConfiguration.Builder
+   : counterFlags { counterConfiguration = CounterConfiguration.builder(CounterEncodeUtil.decodeType(counterFlags)).storage(CounterEncodeUtil.decodeStorage(counterFlags)) }
+      counterConcurrency counterBounds initialValue { counterConfiguration.initialValue(initialValue); }
+   ;
+// applies only to weak counters
+counterConcurrency
+   : { (counterFlags & 1) == 1 }? vInt { counterConfiguration.concurrencyLevel(vInt); }
+   | { }
+   ;
+counterBounds
+   : { (counterFlags & 2) == 2 }? lowerBound upperBound { counterConfiguration.lowerBound(lowerBound).upperBound(upperBound); }
+   | { }
+   ;
+lowerBound: long;
+upperBound: long;
+initialValue: long;
+updateValue: long;
+expectValue: long;
+
+parameters switch opCode
+// Cache operations
+   : { PUT_REQUEST }? key expiration value { cacheProcessor.put(getHeader(), auth.getSubject(operation), key, value, expiration) }
+   | { GET_REQUEST }? key { cacheProcessor.get(getHeader(), auth.getSubject(operation), key) }
+   | { PUT_IF_ABSENT_REQUEST }? key expiration value { cacheProcessor.putIfAbsent(getHeader(), auth.getSubject(operation), key, value, expiration) }
+   | { REPLACE_REQUEST }? key expiration value { cacheProcessor.replace(getHeader(), auth.getSubject(operation), key, value, expiration) }
+   | { REPLACE_IF_UNMODIFIED_REQUEST }? key expiration entryVersion value { cacheProcessor.replaceIfUnmodified(getHeader(), auth.getSubject(operation), key, entryVersion, value, expiration) }
+   | { REMOVE_REQUEST }? key { cacheProcessor.remove(getHeader(), auth.getSubject(operation), key) }
+   | { REMOVE_IF_UNMODIFIED_REQUEST }? key entryVersion { cacheProcessor.removeIfUnmodified(getHeader(), auth.getSubject(operation), key, entryVersion) }
+   | { CONTAINS_KEY_REQUEST }? key { cacheProcessor.containsKey(getHeader(), auth.getSubject(operation), key) }
+   | { GET_WITH_VERSION }? key { cacheProcessor.get(getHeader(), auth.getSubject(operation), key) }
+   | { CLEAR_REQUEST }? { cacheProcessor.clear(getHeader(), auth.getSubject(operation)) }
+   | { STATS_REQUEST }? { cacheProcessor.stats(getHeader(), auth.getSubject(operation)) }
+   | { PING_REQUEST }? { cacheProcessor.ping(getHeader(), auth.getSubject(operation)); }
+   | { BULK_GET_REQUEST }? numKeys { cacheProcessor.bulkGet(getHeader(), auth.getSubject(operation), numKeys); }
+   | { GET_WITH_METADATA }? key { cacheProcessor.getWithMetadata(getHeader(), auth.getSubject(operation), key, 0) }
+   | { BULK_GET_KEYS_REQUEST }? scope { cacheProcessor.bulkGetKeys(getHeader(), auth.getSubject(operation), scope); }
+   | { QUERY_REQUEST }? queryBytes { cacheProcessor.query(getHeader(), auth.getSubject(operation), queryBytes); }
+   | { AUTH_MECH_LIST_REQUEST }? { auth.authMechList(getHeader()); }
+   | { AUTH_REQUEST }? authMech authResponse { auth.auth(getHeader(), authMech, authResponse); }
+   | { ADD_CLIENT_LISTENER_REQUEST }? listenerId includeCurrentState listenerParams
+      { cacheProcessor.addClientListener(getHeader(), auth.getSubject(operation), listenerId, includeCurrentState, filterFactory, filterParams, converterFactory, converterParams, useRawEvents, listenerInterests, 0); }
+   | { ADD_BLOOM_FILTER_NEAR_CACHE_LISTENER_REQUEST }? listenerId bloomBits
+      { cacheProcessor.addClientListener(getHeader(), auth.getSubject(operation), listenerId, false, null, null, null, null, false, 14, bloomBits); }
+   | { ADD_PRIMARY_NEAR_CACHE_LISTENER_REQUEST }? listenerId bloomBits
+      { cacheProcessor.addPrimaryClientListener(getHeader(), auth.getSubject(operation), listenerId, bloomBits); }
+   | { REMOVE_CLIENT_LISTENER_REQUEST }? listenerId { cacheProcessor.removeClientListener(getHeader(), auth.getSubject(operation), listenerId); }
+   | { SIZE_REQUEST }? { cacheProcessor.size(getHeader(), auth.getSubject(operation)); }
+   | { EXEC_REQUEST }? taskName taskParams { taskProcessor.exec(getHeader(), auth.getSubject(operation), taskName, taskParams); }
+   | { PUT_ALL_REQUEST }? expiration entryMap { cacheProcessor.putAll(getHeader(), auth.getSubject(operation), entryMap, expiration) }
+   | { GET_ALL_REQUEST }? keys { cacheProcessor.getAll(getHeader(), auth.getSubject(operation), keys) }
+   | { REMOVE_ALL_REQUEST }? keys { cacheProcessor.removeAll(getHeader(), auth.getSubject(operation), keys) }
+   | { ITERATION_START_REQUEST }? segmentMask filterConverterFactory filterConverterParams batchSize includeMetadata
+      { cacheProcessor.iterationStart(getHeader(), auth.getSubject(operation), segmentMask, filterConverterFactory, filterConverterParams, batchSize, includeMetadata); }
+   | { ITERATION_NEXT_REQUEST }? iterationId { cacheProcessor.iterationNext(getHeader(), auth.getSubject(operation), iterationId); }
+   | { ITERATION_END_REQUEST }? iterationId { cacheProcessor.iterationEnd(getHeader(), auth.getSubject(operation), iterationId); }
+   | { GET_STREAM_REQUEST }? key offset { cacheProcessor.getWithMetadata(getHeader(), auth.getSubject(operation), key, offset); }
+   | { PUT_STREAM_REQUEST }? key expiration entryVersion chunkedValue { cacheProcessor.putStream(getHeader(), auth.getSubject(operation), key, chunkedValue, entryVersion, expiration) }
+   | { UPDATE_BLOOM_FILTER_REQUEST }? bloomArray { cacheProcessor.updateBloomFilter(getHeader(), auth.getSubject(operation), bloomArray); }
+   | { START_PUT_STREAM_REQUEST }? key expiration entryVersion { cacheProcessor.putStreamStart(getHeader(), auth.getSubject(operation), key, expiration, entryVersion); }
+   | { NEXT_PUT_STREAM_REQUEST }? intValue lastPut chunk { cacheProcessor.putStreamNext(getHeader(), auth.getSubject(operation), intValue, lastPut, retainedChunk); }
+   | { END_PUT_STREAM_REQUEST }? intValue { cacheProcessor.putStreamEnd(getHeader(), auth.getSubject(operation), intValue); }
+   | { START_GET_STREAM_REQUEST }? key chunkLength { cacheProcessor.getStreamStart(getHeader(), auth.getSubject(operation), key, chunkLength); }
+   | { NEXT_GET_STREAM_REQUEST }? intValue { cacheProcessor.getStreamNext(getHeader(), auth.getSubject(operation), intValue); }
+   | { END_GET_STREAM_REQUEST }? intValue { cacheProcessor.getStreamEnd(getHeader(), auth.getSubject(operation), intValue); }
+
+// Transactions
+   | { PREPARE_TX }? xid onePhaseCommit modifications { cacheProcessor.prepareTransaction(getHeader(), auth.getSubject(operation), xid, onePhaseCommit, modifications, false, 60000); }
+   | { COMMIT_TX }? xid { cacheProcessor.commitTransaction(getHeader(), auth.getSubject(operation), xid); }
+   | { ROLLBACK_TX }? xid { cacheProcessor.rollbackTransaction(getHeader(), auth.getSubject(operation), xid); }
+   | { FORGET_TX }? xid { cacheProcessor.forgetTransaction(getHeader(), auth.getSubject(operation), xid); }
+   | { FETCH_TX_RECOVERY }? { cacheProcessor.getPreparedTransactions(getHeader(), auth.getSubject(operation)); }
+   | { PREPARE_TX_2 }? xid onePhaseCommit recoverable timeout modifications { cacheProcessor.prepareTransaction(getHeader(), auth.getSubject(operation), xid, onePhaseCommit, modifications, recoverable, timeout); }
+
+// Counters
+   | { COUNTER_CREATE_REQUEST }? counterName counterConfiguration { counterProcessor.createCounter(getHeader(), auth.getSubject(operation), counterName, counterConfiguration.build()); }
+   | { COUNTER_GET_CONFIGURATION_REQUEST }? counterName { counterProcessor.getCounterConfiguration(getHeader(), auth.getSubject(operation), counterName); }
+   | { COUNTER_IS_DEFINED_REQUEST }? counterName { counterProcessor.isCounterDefined(getHeader(), auth.getSubject(operation), counterName); }
+   | { COUNTER_ADD_AND_GET_REQUEST }? counterName updateValue { counterProcessor.counterAddAndGet(getHeader(), auth.getSubject(operation), counterName, updateValue); }
+   | { COUNTER_RESET_REQUEST }? counterName { counterProcessor.counterReset(getHeader(), auth.getSubject(operation), counterName); }
+   | { COUNTER_GET_REQUEST }? counterName  { counterProcessor.counterGet(getHeader(), auth.getSubject(operation), counterName); }
+   | { COUNTER_CAS_REQUEST }? counterName expectValue updateValue { counterProcessor.counterCompareAndSwap(getHeader(), auth.getSubject(operation), counterName, expectValue, updateValue); }
+   | { COUNTER_ADD_LISTENER_REQUEST }? counterName listenerId { counterProcessor.addCounterListener(getHeader(), auth.getSubject(operation), counterName, listenerId); }
+   | { COUNTER_REMOVE_LISTENER_REQUEST }? counterName listenerId { counterProcessor.removeCounterListener(getHeader(), auth.getSubject(operation), counterName, listenerId); }
+   | { COUNTER_REMOVE_REQUEST }? counterName { counterProcessor.counterRemove(getHeader(), auth.getSubject(operation), counterName); }
+   | { COUNTER_GET_NAMES_REQUEST }? { counterProcessor.getCounterNames(getHeader(), auth.getSubject(operation)); }
+   | { COUNTER_GET_AND_SET_REQUEST }? counterName updateValue { counterProcessor.counterSet(getHeader(), auth.getSubject(operation), counterName, updateValue); }
+
+// Multimap
+// TODO: for put and containsENtry expiration settings are included in the request but not used
+   | { GET_MULTIMAP_REQUEST }? key supportsDuplicates { multimapProcessor.get(getHeader(), auth.getSubject(operation), key, supportsDuplicates); }
+   | { GET_MULTIMAP_WITH_METADATA_REQUEST }? key supportsDuplicates { multimapProcessor.getWithMetadata(getHeader(), auth.getSubject(operation), key, supportsDuplicates); }
+   | { PUT_MULTIMAP_REQUEST }? key expiration value supportsDuplicates { multimapProcessor.put(getHeader(), auth.getSubject(operation), key, value, supportsDuplicates); }
+   | { REMOVE_KEY_MULTIMAP_REQUEST }? key supportsDuplicates { multimapProcessor.removeKey(getHeader(), auth.getSubject(operation), key, supportsDuplicates); }
+   | { REMOVE_ENTRY_MULTIMAP_REQUEST }? key expiration value supportsDuplicates { multimapProcessor.removeEntry(getHeader(), auth.getSubject(operation), key, value, supportsDuplicates); }
+   | { SIZE_MULTIMAP_REQUEST }? supportsDuplicates { multimapProcessor.size(getHeader(), auth.getSubject(operation), supportsDuplicates); }
+   | { CONTAINS_ENTRY_REQUEST }? key expiration value supportsDuplicates { multimapProcessor.containsEntry(getHeader(), auth.getSubject(operation), key, value, supportsDuplicates); }
+   | { CONTAINS_KEY_MULTIMAP_REQUEST }? key supportsDuplicates { multimapProcessor.containsKey(getHeader(), auth.getSubject(operation), key, supportsDuplicates); }
+   | { CONTAINS_VALUE_MULTIMAP_REQUEST }? expiration value supportsDuplicates { multimapProcessor.containsValue(getHeader(), auth.getSubject(operation), value, supportsDuplicates); }
+
+// Unknown
+   | { throw new HotRodUnknownOperationException("Unknown operation " + opCode, version, messageId); }
+   ;

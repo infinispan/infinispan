@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+   <suppress>
+      <notes><![CDATA[
+      Suppress reports on ProtoStream which are for Infinispan instead
+      ]]></notes>
+      <packageUrl regex="true">^pkg:maven/org\.infinispan/memcached-client@.*$</packageUrl>
+      <cpe>cpe:/a:infinispan:infinispan</cpe>
+   </suppress>
+   <suppress>
+      <notes><![CDATA[
+      Suppress reports on JGroups Raft which are for JGroups instead
+      ]]></notes>
+      <packageUrl regex="true">^pkg:maven/org\.jgroups/jgroups-raft@.*$</packageUrl>
+      <cpe>cpe:/a:redhat:jgroups</cpe>
+   </suppress>
+</suppressions>

@@ -1,0 +1,66 @@
+<config xmlns="urn:org:jgroups"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="urn:org:jgroups http://www.jgroups.org/schema/jgroups-5.5.xsd">
+   <!-- jgroups.udp.address is deprecated and will be removed, see ISPN-11867 -->
+   <UDP bind_addr="${jgroups.bind.address,jgroups.udp.address:SITE_LOCAL}"
+        bind_port="${jgroups.bind.port,jgroups.udp.port:7800}"
+        mcast_addr="${jgroups.mcast_addr:239.6.7.8}"
+        mcast_port="${jgroups.mcast_port:46655}"
+        port_range="${jgroups.port_range:10}"
+        tos="0"
+        ucast_send_buf_size="1m"
+        mcast_send_buf_size="1m"
+        ucast_recv_buf_size="20m"
+        mcast_recv_buf_size="25m"
+        ip_ttl="${jgroups.ip_ttl:2}"
+        ip_mcast="${jgroups.ip_mcast:true}"
+        thread_naming_pattern="pl"
+
+        diag.enabled="${jgroups.diag.enabled:false}"
+        diag.enable_tcp="${jgroups.diag.enable_tcp:false}"
+        diag.enable_udp="${jgroups.diag.enable_udp:true}"
+
+        bundler_type="${jgroups.bundler.type:transfer-queue}"
+        bundler.max_size="${jgroups.bundler.max_size:64k}"
+
+        thread_pool.min_threads="${jgroups.thread_pool.min_threads:0}"
+        thread_pool.max_threads="${jgroups.thread_pool.max_threads:200}"
+        thread_pool.keep_alive_time="1m"
+        thread_pool.thread_dumps_enabled="${jgroups.thread_dumps_enabled:false}"
+
+        use_vthreads="${jgroups.thread.virtual,org.infinispan.threads.virtual:true}"
+   />
+   <RED/>
+   <PING num_discovery_runs="3"/>
+   <MERGE3 min_interval="10s"
+           max_interval="30s"
+   />
+   <FD_SOCK2 bind_addr="${jgroups.bind.address,jgroups.udp.address:SITE_LOCAL}"
+             offset="${jgroups.fd.port-offset:50000}"/>
+   <FD_ALL3/>
+   <VERIFY_SUSPECT2 timeout="1s"/>
+   <pbcast.NAKACK2 xmit_interval="100ms"
+                   xmit_table_num_rows="50"
+                   xmit_table_msgs_per_row="1024"
+                   xmit_table_max_compaction_time="30s"
+                   resend_last_seqno="true"
+   />
+   <UNICAST3 xmit_interval="100ms"
+             xmit_table_num_rows="50"
+             xmit_table_msgs_per_row="1024"
+             xmit_table_max_compaction_time="30s"
+   />
+   <pbcast.STABLE desired_avg_gossip="5s"
+                  max_bytes="1M"
+   />
+   <pbcast.GMS print_local_addr="false"
+               join_timeout="${jgroups.join_timeout:2s}"
+   />
+   <UFC max_credits="${jgroups.max_credits:4m}"
+        min_threshold="0.40"
+   />
+   <MFC max_credits="${jgroups.max_credits:4m}"
+        min_threshold="0.40"
+   />
+   <FRAG4 frag_size="${jgroups.frag_size:60k}"/>
+</config>

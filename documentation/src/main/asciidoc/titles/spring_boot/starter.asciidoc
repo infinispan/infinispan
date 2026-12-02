@@ -1,0 +1,24 @@
+//Directory attributes
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: starter
+
+= {brandname} Spring Boot Starter
+
+The Spring Boot Starter provides a set of managed transitive dependencies that include everything your project needs to use {brandname} caches.
+This starter gives you a convenient way to use {brandname} with Spring Boot but is optional.
+You can also simply add {brandname} dependencies to your Spring Boot project.
+
+include::stories.adoc[]

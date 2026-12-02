@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="urn:infinispan:config:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-config-${infinispan.core.schema.version}.xsd"
+        xmlns="urn:infinispan:config:${infinispan.core.schema.version}">
+
+   <threads>
+      <thread-factory name="listener-factory" group-name="infinispan" thread-name-pattern="AsyncListenerThread"/>
+      <thread-factory name="blocking-factory" group-name="infinispan" thread-name-pattern="BlockingThread"/>
+      <thread-factory name="non-blocking-factory" group-name="infinispan" thread-name-pattern="NonBlockingThread"/>
+      <thread-factory name="expiration-factory" group-name="infinispan" thread-name-pattern="ExpirationThread"/>
+      <thread-factory name="replication-queue-factory" group-name="infinispan" thread-name-pattern="ReplicationQueueThread"/>
+      <blocking-bounded-queue-thread-pool name="listener" thread-factory="listener-factory" max-threads="5" queue-length="10000"/>
+      <blocking-bounded-queue-thread-pool name="blocking" thread-factory="blocking-factory" max-threads="6" queue-length="10001"/>
+      <non-blocking-bounded-queue-thread-pool name="non-blocking" thread-factory="non-blocking-factory" max-threads="5" core-threads="5" queue-length="10000"/>
+      <scheduled-thread-pool name="expiration" thread-factory="expiration-factory" />
+      <scheduled-thread-pool name="replication-queue" thread-factory="replication-queue-factory" />
+   </threads>
+
+   <jgroups>
+      <stack-file name="test-tcp" path="stacks/tcp.xml"/>
+   </jgroups>
+
+   <cache-container default-cache="default" statistics="true" shutdown-hook="REGISTER"
+                    listener-executor="listener" blocking-executor="blocking"
+                    expiration-executor="expiration" non-blocking-executor="non-blocking">
+      <transport stack="test-tcp" cluster="infinispan-cluster" lock-timeout="50000" node-name="Jalapeno" machine="m1" rack="r1" site="s1" />
+      <security>
+         <authorization audit-logger="org.infinispan.security.audit.NullAuditLogger">
+            <identity-role-mapper/>
+            <role name="peasant" permissions="READ"/>
+            <role name="vavasour" permissions="READ WRITE"/>
+            <role name="vassal" permissions="READ WRITE LISTEN"/>
+            <role name="king" permissions="ALL"/>
+         </authorization>
+      </security>
+      <serialization marshaller="org.infinispan.marshall.TestObjectStreamMarshaller" />
+      <jmx enabled="true" domain="funky_domain" mbean-server-lookup="org.infinispan.commons.jmx.TestMBeanServerLookup"/>
+      <local-cache name="default" statistics="false">
+         <locking concurrency-level="100" acquire-timeout="1000"/>
+         <transaction mode="NONE" complete-timeout="3123" reaper-interval="123"/>
+      </local-cache>
+      <local-cache name="transactional">
+         <transaction mode="NON_XA" auto-commit="true" />
+      </local-cache>
+      <local-cache name="transactional2">
+         <transaction transaction-manager-lookup="org.infinispan.test.tx.TestLookup" stop-timeout="10000" locking="PESSIMISTIC" auto-commit="false" />
+      </local-cache>
+      <invalidation-cache name="syncInval">
+         <locking acquire-timeout="20000"/>
+      </invalidation-cache>
+      <invalidation-cache name="asyncInval" mode="ASYNC">
+         <locking acquire-timeout="20000"/>
+      </invalidation-cache>
+      <replicated-cache name="syncRepl" mode="SYNC" remote-timeout="15000">
+         <state-transfer enabled="false"/>
+      </replicated-cache>
+      <replicated-cache name="asyncRepl" mode="ASYNC" >
+         <state-transfer enabled="false"/>
+      </replicated-cache>
+      <replicated-cache name="txSyncRepl" mode="SYNC" remote-timeout="15000">
+         <transaction mode="NON_XA" transaction-manager-lookup="org.infinispan.transaction.lookup.GenericTransactionManagerLookup"/>
+         <state-transfer enabled="false"/>
+      </replicated-cache>
+      <local-cache name="overriding">
+         <locking isolation="REPEATABLE_READ" concurrency-level="1000" acquire-timeout="20000"/>
+      </local-cache>
+      <local-cache name="storeAsBinary">
+         <locking isolation="REPEATABLE_READ" concurrency-level="1000" acquire-timeout="20000"/>
+         <store-as-binary/>
+      </local-cache>
+      <local-cache name="withFileStore">
+         <persistence passivation="false">
+            <file-store path="/tmp/FileCacheStore-Location" preload="true" purge="false" read-only="false">
+               <write-behind modification-queue-size="700"/>
+            </file-store>
+         </persistence>
+      </local-cache>
+      <local-cache name="withEmptyStore">
+         <persistence>
+            <file-store path="/tmp/FileCacheStore-Location"/>
+         </persistence>
+      </local-cache>
+      <local-cache name="withLoaderDefaults">
+         <persistence>
+            <file-store path="/tmp/Another-FileCacheStore-Location" />
+         </persistence>
+      </local-cache>
+      <distributed-cache name="dist" mode="SYNC" owners="3" l1-lifespan="600000" l1-cleanup-interval="1200">
+         <state-transfer timeout="120000" />
+      </distributed-cache>
+      <distributed-cache name="dist_with_capacity_factors" mode="SYNC" owners="3" segments="1000" capacity-factor="0" l1-lifespan="600000">
+         <state-transfer timeout="120000" />
+      </distributed-cache>
+      <distributed-cache name="groups">
+         <groups enabled="true">
+            <grouper class="org.infinispan.distribution.groups.KXGrouper" />
+         </groups>
+      </distributed-cache>
+      <distributed-cache name="chunkSize" mode="SYNC" owners="3" l1-lifespan="600000">
+         <state-transfer enabled="true" timeout="120000" chunk-size="1000"/>
+      </distributed-cache>
+      <local-cache name="evictionCache">
+         <expiration interval="500" lifespan="60000" max-idle="1000" touch="ASYNC"/>
+         <memory storage="OBJECT" when-full="REMOVE" max-count="5000"/>
+      </local-cache>
+      <local-cache name="evictionMemoryExceptionCache">
+         <transaction mode="NON_DURABLE_XA" auto-commit="true"  />
+         <memory storage="OFF_HEAP" when-full="EXCEPTION" max-size="5000"/>
+      </local-cache>
+      <replicated-cache name="withouthJmxEnabled" mode="ASYNC" statistics="false"/>
+      <local-cache name="storeKeyValueBinary">
+         <store-as-binary keys="true" values="false"/>
+      </local-cache>
+      <local-cache name="statisticsDisabled" statistics="false">
+         <transaction notifications="false" />
+      </local-cache>
+      <local-cache name="simplCache" simple-cache="true"/>
+   </cache-container>
+
+</infinispan>

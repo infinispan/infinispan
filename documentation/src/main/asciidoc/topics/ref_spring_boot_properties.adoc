@@ -1,0 +1,65 @@
+[id='spring-boot-properties_{context}']
+= Properties Files
+
+You can specify properties in either `hotrod-client.properties` or `application.properties`.
+
+Properties can be in both properties files but the starter applies the configuration in `hotrod-client.properties` first, which means that file takes priority over `application.properties`.
+
+[discrete]
+== `hotrod-client.properties`
+
+Properties in this file take the format of `infinispan.client.hotrod.*`, for example:
+
+[source,properties,options="nowrap",subs="attributes+"]
+----
+# List {brandname} servers by IP address or hostname at port localhost:11222.
+infinispan.client.hotrod.server_list=127.0.0.1:11222
+----
+
+* link:{javadocroot}/org/infinispan/client/hotrod/configuration/package-summary.html[Hot Rod client configuration API]
+
+[discrete]
+== `application.properties`
+
+Properties in this file take the format of `infinispan.remote.*`, for example:
+
+[source,properties,options="nowrap",subs="attributes+"]
+----
+# List {brandname} servers by IP address or hostname at port localhost:11222.
+infinispan.remote.server-list=127.0.0.1:11222
+----
+
+[discrete]
+== Spring Boot starter properties
+
+|===
+|Property |Default |Description
+
+|`infinispan.remote.enabled`
+|`true`
+|Enable the remote cache starter.
+
+|`infinispan.remote.client-properties`
+|`classpath:hotrod-client.properties`
+|Location of the Hot Rod client properties file.
+
+|`infinispan.remote.use-schema-registration`
+|`true`
+|Enable auto-discovery and registration of Protobuf `GeneratedSchema` implementations.
+
+|`infinispan.remote.reactive`
+|`false`
+|Enable reactive support for caching.
+
+|`infinispan.remote.read-timeout`
+|`0`
+|Read timeout in milliseconds. `0` means no timeout.
+
+|`infinispan.remote.write-timeout`
+|`0`
+|Write timeout in milliseconds. `0` means no timeout.
+|===
+
+[role="_additional-resources"]
+.Additional resources
+* link:#spring-application-properties[Application Properties]

@@ -1,0 +1,80 @@
+package org.infinispan.query.maxresult;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.infinispan.configuration.cache.IndexStorage.LOCAL_HEAP;
+
+import org.infinispan.Cache;
+import org.infinispan.commons.api.query.Query;
+import org.infinispan.commons.api.query.QueryResult;
+import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.manager.EmbeddedCacheManager;
+import org.infinispan.protostream.sampledomain.Game;
+import org.infinispan.protostream.sampledomain.NonIndexedGame;
+import org.infinispan.test.SingleCacheManagerTest;
+import org.infinispan.test.fwk.TestCacheManagerFactory;
+import org.infinispan.testing.annotation.TestForIssue;
+import org.testng.annotations.Test;
+
+@Test(groups = "functional", testName = "query.maxresult.EmbeddedDefaultMaxResultTest")
+@TestForIssue(jiraKey = "ISPN-14194")
+public class EmbeddedDefaultMaxResultTest extends SingleCacheManagerTest {
+
+   @Override
+   protected EmbeddedCacheManager createCacheManager() {
+      ConfigurationBuilder indexed = new ConfigurationBuilder();
+      indexed.indexing().enable()
+            .storage(LOCAL_HEAP)
+            .addIndexedEntity(Game.class.getName());
+
+      ConfigurationBuilder notIndexed = new ConfigurationBuilder();
+
+      EmbeddedCacheManager manager = TestCacheManagerFactory.createCacheManager();
+      manager.defineConfiguration("indexed-games", indexed.build());
+      manager.defineConfiguration("not-indexed-games", notIndexed.build());
+      return manager;
+   }
+
+   @Test
+   public void testNonIndexed() {
+      Cache<Integer, NonIndexedGame> games = cacheManager.getCache("not-indexed-games");
+
+      for (int i = 1; i <= 110; i++) {
+         games.put(i, new NonIndexedGame("Game " + i, "This is the game " + i + "# of a series"));
+      }
+
+      Query<NonIndexedGame> query = games.query("from " + NonIndexedGame.class.getName());
+      QueryResult<NonIndexedGame> result = query.execute();
+
+      assertThat(result.count().value()).isEqualTo(110);
+      assertThat(result.list()).hasSize(100); // use the default
+
+      query = games.query("from " + NonIndexedGame.class.getName());
+      query.maxResults(200); // raise it
+      result = query.execute();
+
+      assertThat(result.count().value()).isEqualTo(110);
+      assertThat(result.list()).hasSize(110);
+   }
+
+   @Test
+   public void testIndexed() {
+      Cache<Integer, Game> games = cacheManager.getCache("indexed-games");
+
+      for (int i = 1; i <= 110; i++) {
+         games.put(i, new Game("Game " + i, "This is the game " + i + "# of a series"));
+      }
+
+      Query<Game> query = games.query("from " + Game.class.getName());
+      QueryResult<Game> result = query.execute();
+
+      assertThat(result.count().value()).isEqualTo(110);
+      assertThat(result.list()).hasSize(100); // use the default
+
+      query = games.query("from " + Game.class.getName());
+      query.maxResults(200); // raise it
+      result = query.execute();
+
+      assertThat(result.count().value()).isEqualTo(110);
+      assertThat(result.list()).hasSize(110);
+   }
+}

@@ -1,0 +1,14 @@
+<security xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+          xmlns="urn:infinispan:server:16.4">
+   <security-realms>
+      <security-realm name="default">
+         <server-identities>
+            <ssl>
+               <keystore path="server.pfx" password="secret" alias="server"/>
+               <engine enabled-protocols="TLSv1.3 TLSv1.2" enabled-ciphersuites="TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384" enabled-ciphersuites-tls13="TLS_AES_256_GCM_SHA384"/>
+            </ssl>
+         </server-identities>
+      </security-realm>
+   </security-realms>
+</security>

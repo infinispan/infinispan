@@ -1,0 +1,32 @@
+[id='getting-query-statistics_{context}']
+= Getting query statistics
+
+Collect statistics to gather information about performance of your indexes and queries, including information such as the types of indexes, average time for queries to complete
+and the number of possible failures on indexing operations.
+
+.Procedure
+
+Do one of the following:
+
+* Invoke the `getSearchStatistics()` or `getClusteredSearchStatistics()` methods for embedded caches.
+* Use `GET` requests to obtain statistics for remote caches from the REST API.
+
+[tabs]
+====
+Embedded caches::
++
+[source,java,options="nowrap",subs="attributes+"]
+----
+// Statistics for the local cluster member
+SearchStatistics statistics = SearchStatistics.of(cache);
+
+// Consolidated statistics for the whole cluster
+CompletionStage<SearchStatisticsSnapshot> statistics = SearchStatisticsSnapshot.of(cache)
+----
+Remote caches::
++
+[source,http,options="nowrap",subs="attributes+"]
+----
+GET /rest/v2/caches/{cacheName}/search/stats
+----
+====

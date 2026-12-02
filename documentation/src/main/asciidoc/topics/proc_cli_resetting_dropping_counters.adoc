@@ -1,0 +1,23 @@
+[id='cli_drop_counters']
+= Resetting and Dropping Counters
+Use the [command]`reset` and [command]`drop` commands for counters.
+
+.Procedure
+
+. Create a CLI connection to {brandname}.
+. Do one of the following:
++
+* Reset counters with the [command]`reset` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[//containers/default/counters/my-strong-counter]> reset
+[//containers/default/counters]> reset my-weak-counter
+----
++
+* Delete counters with the [command]`drop` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[//containers/default/counters]> drop counter my-strong-counter
+----

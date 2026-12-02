@@ -1,0 +1,164 @@
+{
+  "compatibility": [
+    {
+      "version-from": "[16.0,16.4)",
+      "version-to": "[16.4,)",
+      "exceptions": [
+        {
+          "description": "Primary near-cache listener registration and sequenced topology snapshots require Hot Rod 4.2; older servers use cluster-wide near-cache listeners",
+          "issue": "https://github.com/infinispan/infinispan/issues/18387",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheEvents",
+              "test-methods": [
+                "testPrimaryNearCacheStaysUncachedAfterListenerDisconnect"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version-from": "[16.0,16.1)",
+      "version-to": "[16.1,)",
+      "properties": {
+        "org.infinispan.test.server.resp.forceStandaloneMode": "true"
+      },
+      "exceptions": [
+        {
+          "description": "Redis clients in cluster mode may receive incorrect member addresses from pre-16.1 nodes via `CLUSTER SLOTS` and `CLUSTER SHARDS` when the server is bound to 0.0.0.0 or ::; run such clients in standalone mode until all nodes have been upgraded",
+          "issue": "https://github.com/infinispan/infinispan/issues/16391",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.rollingupgrade.DefaultRollingUpgradeTestIT",
+              "test-methods": [
+                "testRespClient"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "Servers running 16.1 or later use Lucene 10, which rewrites boolean/IN-clause queries using more internal clauses; large indexed queries close to the `infinispan.query.lucene.max-boolean-clauses` bound may fail on those nodes - defer such queries until all nodes have been upgraded and raise that setting if they continue to fail",
+          "issue": "https://github.com/infinispan/infinispan/issues/16477",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheQueries",
+              "test-methods": [
+                "testManyInClauses"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "Export of legacy-format metrics is disabled by default on newer server versions, so metric series in the legacy format disappear from a node as soon as it is upgraded; migrate dashboards and alerts to the new format or re-enable `legacy=true` before upgrading nodes that feed them",
+          "issue": "https://github.com/infinispan/infinispan/issues/16261",
+          "test-failures": []
+        },
+        {
+          "description": "Aggregation queries (for example projections over fields marked `aggregate=true`) against a cache with indexing disabled fail on affected releases - fixed in 16.2 and backported to 16.0.10; avoid such queries while any node runs an unfixed release, or apply the patch fix first",
+          "issue": "https://github.com/infinispan/infinispan/issues/16761",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheQueries",
+              "test-methods": [
+                "testIteratorWithQueryAndProjections"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "Hot Rod client-side transactions fail with `UnsupportedOperationException` when the server has authentication enabled on affected releases - fixed in 16.0.10 and 16.1.4; avoid transactional operations while any node runs an unfixed release, or upgrade to a fixed patch first",
+          "issue": "https://github.com/infinispan/infinispan/issues/14926",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodTransactionalCacheOperations",
+              "test-methods": [
+                "testTransactionalCache"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version-from": "[16.0,16.3)",
+      "version-to": "[16.3,)",
+      "exceptions": [
+        {
+          "description": "`peek=true` on get operations (Hot Rod and REST), which avoids resetting the `max-idle` expiration, is only supported from 16.3; requests using it fail while any node in the cluster runs an older version",
+          "issue": "https://github.com/infinispan/infinispan/issues/17532",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodPeekOperations",
+              "test-methods": [
+                "testPeekDoesNotResetMaxIdle"
+              ]
+            },
+            {
+              "test-class": "org.infinispan.server.functional.rest.RestPeekOperations",
+              "test-methods": [
+                "testGetWithPeekReturnsValue",
+                "testGetWithPeekNonExistentKey",
+                "testGetWithPeekDoesNotResetMaxIdle"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "Brute-force lockout for username/password security realms, added in 16.3 and configured through system properties, only works consistently across the whole cluster once all nodes run it; during the upgrade window failed-login throttling can be bypassed by reaching an older node",
+          "issue": "https://github.com/infinispan/infinispan/issues/18001",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.security.authentication.HotRodAuthentication",
+              "test-methods": [
+                "testBruteForceProtection"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "`Cache.removeAll` is a new Hot Rod operation added in 16.3 and fails while any node in the cluster runs an older version; use individual key removals instead during the upgrade window",
+          "issue": "https://github.com/infinispan/infinispan/issues/16245",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheOperations",
+              "test-methods": [
+                "testRemoveAll",
+                "testRemoveAllAsync",
+                "testRemoveAllPartial"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "Ickle `UPDATE` statements for bulk-updating indexed entries were added in 16.3 and fail while any node runs an older version; defer scheduled or application-driven update statements until the upgrade completes",
+          "issue": "https://github.com/infinispan/infinispan/issues/14542",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheQueries",
+              "test-methods": [
+                "testUpdateStatement"
+              ]
+            }
+          ]
+        },
+        {
+          "description": "REST endpoints that read or update mutable global-configuration attributes were added in 16.3; during mixed-version operation such requests fail on older nodes, and updates only propagate across the cluster once every node has been upgraded",
+          "issue": "https://github.com/infinispan/infinispan/issues/16323",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.rest.RestGlobalConfigurationTest",
+              "test-methods": [
+                "testGetMutableAttributes",
+                "testGetMutableAttributesFull",
+                "testUpdateAccurateSize",
+                "testUpdateImmutableAttributeFails",
+                "testUpdatePropagatesAcrossCluster"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+[id='tuning-extra_{context}']
+== SSL provider
+
+{brandname} server uses the default JDK provider for TLS encryption.
+
+== Cache store performance
+
+In order to achieve the best performance, please follow the recommendations below when using cache stores:
+
+* Use async mode (write-behind) if possible
+* Prevent cache misses by preloading data
+* For JDBC Cache Store:
+** Use indexes on `id` column to prevent table scans
+** Use PRIMARY_KEY on `id` column
+** Configure batch-size, fetch-size, etc
+
+== Hints for program developers
+
+There are also several hints for developers that can be applied to the client application and will boost the performance.
+
+[discrete]
+=== Ignore return values
+
+When you are not interested in returning value of the `#put(k, v)` or `#remove(k)` method, use `Flag.IGNORE_RETURN_VALUES` flag as shown below:
+
+.Using Flag.IGNORE_RETURN_VALUES
+[source,java]
+----
+include::code_examples/GetAdvancedCacheWithFlagsIgnoreReturnValues.java[]
+----
+
+It is also possible to set this flag using ConfigurationBuilder
+
+.Using ConfigurationBuilder settings
+[source,java]
+----
+include::code_examples/ConfigurationBuilderUnreliableReturnValues.java[]
+----
+
+[discrete]
+=== Use simple cache for local caches
+
+When you do not need the full feature set of caches, you can set local cache to "simple" mode and achieve non-trivial speedup while still using {brandname} API.
+
+This is an example comparison of the difference, randomly reading/writing into cache with 2048 entries as executed on 2x8-core Intel(R) Xeon(R) CPU E5-2640 v3 @ 2.60GHz:
+
+.Number of operations per second (± std. dev.)
+|===
+| Cache type   | single-threaded cache.get(...) | single-threaded cache.put(...) | 32 threads cache.get(...) | 32 threads cache.put(...)
+
+| Local cache  | 14,321,510 ± 260,807 |  1,141,168 ±  6,079 |   236,644,227 ± 2,657,918 |  2,287,708 ±   100,236
+| Simple cache | 38,144,468 ± 575,420 | 11,706,053 ± 92,515 |   836,510,727 ± 3,176,794 | 47,971,836 ± 1,125,298
+| CHM          | 60,592,770 ± 924,368 | 23,533,141 ± 98,632 | 1,369,521,754 ± 4,919,753 | 75,839,121 ± 3,319,835
+|===
+
+The CHM shows comparison for ConcurrentHashMap from JSR-166 with pluggable equality/hashCode function, which is used as the underlying storage in {brandname}.
+
+Even though these benchmarks use http://openjdk.java.net/projects/code-tools/jmh/[JMH] to prevent some common pitfalls of microbenchmarking, consider these results only approximate. Your mileage may vary.

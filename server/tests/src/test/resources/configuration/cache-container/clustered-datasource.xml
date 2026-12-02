@@ -1,0 +1,14 @@
+<cache-container xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xsi:schemaLocation="urn:infinispan:config:16.4 https://infinispan.org/schemas/infinispan-config-fragment-16.4.xsd urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+                 xmlns="urn:infinispan:config:16.4"
+                 name="default" statistics="true"
+                 xmlns:server="urn:infinispan:server:16.4">
+   <global-state unclean-shutdown-action="IGNORE" />
+   <transport cluster="${infinispan.cluster.name:cluster}" stack="test-jdbc" server:data-source="mysql" />
+   <serialization>
+      <allow-list>
+         <regex>.*</regex>
+      </allow-list>
+   </serialization>
+   <metrics gauges="true" histograms="true" accurate-size="true" legacy="false" />
+</cache-container>

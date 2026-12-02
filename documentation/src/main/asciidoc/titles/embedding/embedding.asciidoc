@@ -1,0 +1,29 @@
+//Directory attributes
+:stories: ../../stories
+:topics: ../topics
+:imagesdir: ../{topics}/images
+
+//Community doc attributes
+include::../{topics}/attributes/community-attributes.adoc[]
+
+//Community title attributes
+:toc2:
+:icons: font
+:toclevels: 3
+:numbered:
+:sectanchors:
+:stem: asciimath
+:context: embedded_caches
+
+//
+// Conditional statements
+//
+:embedded_caches:
+
+//Title
+= Embedding {brandname} caches in Java applications
+
+Add {brandname} libraries to your Java project and create embedded caches that store data in the same memory space where you execute application code.
+
+//User stories
+include::stories.adoc[]

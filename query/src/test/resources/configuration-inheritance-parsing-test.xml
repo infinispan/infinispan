@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="urn:infinispan:config:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-config:${infinispan.core.schema.version}"
+      xmlns="urn:infinispan:config:${infinispan.core.schema.version}">
+
+   <cache-container default-cache="default">
+      <global-state unclean-shutdown-action="FAIL">
+         <persistent-location path="${project.build.directory}"/>
+      </global-state>
+      <local-cache-configuration name="template">
+         <indexing storage="local-heap">
+            <indexed-entities>
+               <indexed-entity>org.infinispan.query.indexedembedded.Book</indexed-entity>
+            </indexed-entities>
+         </indexing>
+      </local-cache-configuration>
+      <local-cache name="default" configuration="template" />
+      <local-cache name="extended" configuration="template">
+         <indexing storage="local-heap">
+            <indexed-entities>
+               <indexed-entity>org.infinispan.query.test.AnotherGrassEater</indexed-entity>
+            </indexed-entities>
+         </indexing>
+      </local-cache>
+   </cache-container>
+
+</infinispan>

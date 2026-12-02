@@ -1,0 +1,48 @@
+[id='default-cache-manager-{context}']
+= Default Cache Manager
+
+{brandname} Server provides a default Cache Manager that controls the lifecycle of remote caches.
+Starting {brandname} Server automatically instantiates the Cache Manager so you can create and delete remote caches and other resources like Protobuf schema.
+
+After you start {brandname} Server and add user credentials, you can view details about the Cache Manager and get cluster information from {brandname} Console.
+
+* Open `127.0.0.1:11222` in any browser.
+
+You can also get information about the Cache Manager through the Command Line Interface (CLI) or REST API:
+
+CLI:: Run the [command]`describe` command in the default container.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[//containers/default]> describe
+----
+
+REST:: Open `127.0.0.1:11222/rest/v2/container/` in any browser.
+
+
+[discrete]
+== Default Cache Manager configuration
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/default_cache_container.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/default_cache_container.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/default_cache_container.yaml[]
+----
+====

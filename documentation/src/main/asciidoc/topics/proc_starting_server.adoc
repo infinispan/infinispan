@@ -1,0 +1,48 @@
+[id='starting-servers_{context}']
+= Starting {brandname} Server
+
+//Community content
+ifdef::community[]
+Run {brandname} Server instances in a Java Virtual Machine (JVM).
+endif::community[]
+//Downstream content
+ifdef::downstream[]
+Run {brandname} Server instances in a Java Virtual Machine (JVM) on any supported host.
+endif::downstream[]
+
+.Prerequisites
+
+* Download and install the server distribution.
+
+.Procedure
+
+. Open a terminal in `{server_home}`.
+. Start {brandname} Server instances with the `server` script.
+
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+include::cmd_examples/server_nix.adoc[]
+----
+
+Microsoft Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+include::cmd_examples/server_win.adoc[]
+----
+
+{brandname} Server is running successfully when it logs the following messages:
+
+[source,text,options="nowrap",subs="attributes+"]
+----
+ISPN080004: Protocol SINGLE_PORT listening on 127.0.0.1:11222
+ISPN080034: Server '...' listening on http://127.0.0.1:11222
+ISPN080001: {brandname} Server <version> started in <mm>ms
+----
+
+.Verification
+
+. Open link:http://127.0.0.1:11222/console/[`127.0.0.1:11222/console/`] in any browser.
+. Enter your credentials at the prompt and continue to {brandname} Console.

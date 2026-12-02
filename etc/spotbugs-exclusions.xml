@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter>
+   <Match>
+      <Or>
+         <Source name="~.*\$logger\.java"/>
+         <Source name="~.*\_\$bundle\.java"/>
+      </Or>
+   </Match>
+   <Match>
+      <Or>
+         <Package name="~.*\.generated"/>
+         <Package name="~.*\.jmh_generated"/>
+      </Or>
+   </Match>
+   <Match>
+      <Or>
+         <Class name="org.infinispan.query.objectfilter.impl.ql.parse.IckleLexer"/>
+         <Class name="org.infinispan.query.objectfilter.impl.ql.parse.IckleParser"/>
+      </Or>
+   </Match>
+   <Match>
+      <Or>
+         <Class name="org.infinispan.counter.impl.function.CreateAndAddFunction"/>
+         <Class name="org.infinispan.counter.impl.function.CreateAndCASFunction"/>
+         <Class name="org.infinispan.counter.impl.function.InitializeCounterFunction"/>
+      </Or>
+      <Bug code="DMI_NONSERIALIZABLE_OBJECT_WRITTEN"/>
+   </Match>
+</FindBugsFilter>

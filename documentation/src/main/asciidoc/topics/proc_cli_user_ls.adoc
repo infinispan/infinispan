@@ -1,0 +1,34 @@
+[id='user_ls-{context}']
+= List and describe users and groups from property security realms
+List and describe users and groups stored in the property security realms.
+
+.Procedure
+
+. Start the {brandname} CLI.
+. List and describe users as in the following examples:
+
+* List the users with the [command]`user ls` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+user ls
+[ "admin", "reader", "writer" ]
+----
+
+* Describe a user with the [command]`user describe` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+user describe admin
+{ username: "admin", realm: "default", groups = ["administrators", "supervisors"] }
+----
+
+* List the groups with the [command]`user ls` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+user ls --groups
+[ "administrators", "readers", "writers" ]
+----
+
+For more information, run the [command]`help user` command.

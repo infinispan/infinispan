@@ -1,0 +1,32 @@
+[id='configuring-cross-site-state-transfer-modes_{context}']
+= Configuring cross-site state transfer modes
+
+You can configure cross-site state transfer operations to happen automatically when {brandname} detects that backup locations come online.
+Alternatively, you can use the default mode, which is to manually perform state transfer.
+
+.Prerequisites
+
+* Create a CLI connection to {brandname}.
+
+.Procedure
+
+. Use the [command]`site` command to configure state transfer modes, as in the following examples:
+
+* Retrieve the current state transfer mode.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+site state-transfer-mode get --cache=<cache-name-here> --site=NYC
+----
+
+* Configure automatic state transfer operations for a cache and backup location.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+site state-transfer-mode set --cache=<cache-name-here> --site=NYC --mode=AUTO
+----
+
+[TIP]
+====
+Run the [command]`help site` command for more information and examples.
+====

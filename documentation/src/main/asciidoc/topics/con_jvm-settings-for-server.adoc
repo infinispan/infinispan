@@ -1,0 +1,274 @@
+:_newdoc-version: 2.18.2
+:_template-generated: 2024-06-29
+
+:_mod-docs-content-type: CONCEPT
+
+[id="jvm-settings-for-server_{context}"]
+= JVM settings for {brandname}
+
+You can define Java Virtual Machine (JVM) settings for {brandname} either by editing the `server.conf` configuration file,
+or by setting specific environment variables.
+
+[discrete]
+== JVM option categories
+
+{brandname} splits JVM options into the following environment variables:
+
+`JAVA_OPTS_BASE`::
+Essential JVM flags that you should rarely need to change.
+Includes `-Djava.awt.headless=true`, `-XX:+ExitOnOutOfMemoryError`, and `--add-modules jdk.incubator.vector`.
+
+`JAVA_OPTS_NETWORK`::
+Network-related settings.
+Defaults to `-Djava.net.preferIPv4Stack=true`.
+Override this variable if you need IPv6 support.
+
+`JAVA_OPTS_MEMORY`::
+Memory configuration including heap size, metaspace, and RAM percentages.
++
+In non-container environments, defaults to `-XX:MetaspaceSize=64M -Xms64m -Xmx512m`.
++
+In container environments, defaults to `-XX:MetaspaceSize=64M -XX:InitialRAMPercentage=50 -XX:MinRAMPercentage=70 -XX:MaxRAMPercentage=70 -XX:+UseCompressedOops`.
+
+`JAVA_OPTS_GC`::
+Garbage collector selection.
++
+In non-container environments, this variable is not set and the JVM uses its default garbage collector selection.
++
+In container environments, defaults to `-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational`.
+Generational Shenandoah provides low-latency concurrent garbage collection with support for compressed oops, which is better suited to CPU-constrained containers than the JVM's default selection.
+
+`JAVA_OPTS_DEBUG`::
+Debug options such as JPDA settings.
+This variable is only applied when you enable debug mode with the `--debug` flag or the `DEBUG` environment variable.
+When debug mode is active, defaults to `-agentlib:jdwp=transport=dt_socket,address=8787,server=y,suspend=n`.
+You can further control debug behavior with the following flags:
++
+`--debug <port>`:::
+Activate debug mode with an optional argument to override the default port (8787).
+`--debug-suspend`:::
+Activate debug mode and suspend the JVM until a debugger connects.
+`--debug-client`:::
+Activate debug mode in client mode, where the JVM connects to a listening debugger instead of waiting for incoming connections.
+`--debug-server`:::
+Activate debug mode in server mode (the default), where the JVM listens for incoming debugger connections.
+
+`JAVA_OPTIONS`::
+Additional options that are appended __after__ all other options.
+
+Each variable is independently overridable.
+For example, to change only the memory settings without affecting the base or network configuration:
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export JAVA_OPTS_MEMORY="-XX:MetaspaceSize=128M -Xms512m -Xmx2g"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "JAVA_OPTS_MEMORY=-XX:MetaspaceSize=128M -Xms512m -Xmx2g"
+----
+
+====
+[IMPORTANT]
+====
+If you are running {brandname} in a container, do not set `-Xmx` or `-Xms`, but use the `-XX:InitialRAMPercentage`, `-XX:MinRAMPercentage` and `-XX:MaxRAMPercentage` options instead, since the values are automatically calculated based on the container size.
+Override the `JAVA_OPTS_MEMORY` variable instead if you need to adjust memory settings in containers.
+====
+
+[discrete]
+== Overriding all JVM options
+
+Setting the `JAVA_OPTS` environment variable completely overrides all category variables and uses only the specified value.
+This provides backward compatibility but requires you to include all necessary JVM options.
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export JAVA_OPTS="-Djava.awt.headless=true -XX:+ExitOnOutOfMemoryError -Xmx1024M"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "JAVA_OPTS=-Djava.awt.headless=true -XX:+ExitOnOutOfMemoryError -Xmx1024M"
+----
+
+====
+[discrete]
+== Editing the configuration file
+
+You can edit the default values for each category in the `server.conf` configuration file.
+The file checks each `JAVA_OPTS_*` variable independently.
+
+To configure Java Platform Debugger Architecture (JPDA) settings for remote socket debugging, uncomment and customize the `JAVA_OPTS_DEBUG` variable:
+
+----
+JAVA_OPTS_DEBUG="-agentlib:jdwp=transport=dt_socket,address=8787,server=y,suspend=n"
+----
+
+Alternatively, you can use the debug flags directly when starting the server:
+
+.Start with debug mode on port 9797
+----
+bin/server.sh --debug 9797
+----
+
+.Start with debug mode, suspending until a debugger connects
+----
+bin/server.sh --debug --debug-suspend
+----
+
+.Start in client mode, connecting to a debugger listening on port 9797
+----
+bin/server.sh --debug 9797 --debug-client
+----
+
+== Garbage collector selection
+
+The JVM includes several garbage collectors suited to different workloads.
+In container environments, {brandname} defaults to Generational Shenandoah via the `JAVA_OPTS_GC` variable.
+You can override this by setting `JAVA_OPTS_GC` to select a different collector.
+
+=== G1GC
+
+G1 provides a good balance of throughput and latency for most workloads.
+It targets pause times under 200ms by default, which you can adjust with `-XX:MaxGCPauseMillis`.
+G1 is a generational collector that works well for heaps up to tens of gigabytes.
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export JAVA_OPTS_GC="-XX:+UseG1GC -XX:MaxGCPauseMillis=150"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "JAVA_OPTS_GC=-XX:+UseG1GC -XX:MaxGCPauseMillis=150"
+----
+
+====
+=== ZGC
+
+ZGC is a low-latency garbage collector designed for applications that require sub-millisecond pause times regardless of heap size.
+It handles heaps from hundreds of megabytes to multiple terabytes.
+As of JDK 24 (https://openjdk.org/jeps/490[JEP 490]), ZGC is always generational and the non-generational mode has been removed.
+You only need `-XX:+UseZGC` to enable it.
+
+Choose ZGC when your workload requires consistently low latency, such as latency-sensitive services or deployments with large heaps.
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export JAVA_OPTS_GC="-XX:+UseZGC"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "JAVA_OPTS_GC=-XX:+UseZGC"
+----
+
+====
+=== Shenandoah
+
+Shenandoah is a low-latency garbage collector with sub-millisecond pause times, similar to ZGC.
+As of JDK 25 (https://openjdk.org/jeps/521[JEP 521]), generational Shenandoah is a production feature that you can enable with `-XX:ShenandoahGCMode=generational`.
+Generational mode reduces memory footprint and improves sustained throughput compared to the default non-generational mode.
+
+Choose Shenandoah for low-latency workloads, particularly on OpenJDK-based distributions.
+In container environments, {brandname} defaults to Generational Shenandoah.
+
+[NOTE]
+====
+Shenandoah is available in OpenJDK builds but is not included in Oracle JDK distributions.
+====
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export JAVA_OPTS_GC="-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "JAVA_OPTS_GC=-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational"
+----
+
+====
+== Garbage Collection Logging
+
+{brandname} automatically enables garbage collection logs to the `$ISPN_HOME/server/log` directory.
+Disable the logs by setting the `GC_LOG` environment variable to `false` before launching the server.
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export GC_LOG="false"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "GC_LOG=false"
+----
+
+====
+== Heap Dump on OutOfMemoryError
+
+{brandname} enables automatic heap dumps on `OutOfMemoryError` to the `$ISPN_HOME/server/log` directory.
+Heap dumps are useful for troubleshooting memory issues. You can use tools such as `jhat` (included in the JDK),
+https://visualvm.github.io/[VisualVM] or https://eclipse.dev/mat/[Eclipse Memory Analyzer] to inspect heap dumps.
+Disable heap dumps by setting the `HEAP_DUMP` environment variable to `false` before launching the server.
+
+[tabs]
+====
+Linux::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export HEAP_DUMP="false"
+----
+
+Windows::
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+set "HEAP_DUMP=false"
+----
+
+====
+[WARNING]
+====
+Heap dumps are snapshots of the in-memory data you have stored in {brandname} caches and may therefore contain
+sensitive data. Consider sanitizing the heap dumps before sharing them with third parties by using a tool such as
+the https://github.com/paypal/heap-dump-tool[Heap Dump Tool].
+====

@@ -1,0 +1,20 @@
+{
+  "reflection": [
+    {
+      "type": "org.jgroups.util.MaxOneThreadPerSender",
+      "fields": [
+        {
+          "name": "max_buffer_size"
+        }
+      ]
+    },
+    {
+      "type": "com.github.benmanes.caffeine.cache.SSLMS",
+      "fields": [
+        {
+          "name": "FACTORY"
+        }
+      ]
+    }
+  ]
+}

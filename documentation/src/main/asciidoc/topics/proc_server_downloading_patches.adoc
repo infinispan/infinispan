@@ -1,0 +1,40 @@
+[id='downloading-server-patches_{context}']
+= Downloading {brandname} Server patches
+
+Download patches that you can apply to {brandname} Server installations.
+
+.Procedure
+
+. Access the {portal}.
+. Download the appropriate {brandname} Server patch from the link:{download_url}[software downloads section].
+. Open a terminal window and navigate to `{server_home}`.
+. Start the CLI.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh
+----
++
+. Describe the patch file you downloaded.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[disconnected]> patch describe /path/to/redhat-datagrid-$version-server-patch.zip
+{fullbrandname} patch target=$target_version source=$source_version created=$timestamp
+----
++
+* `$target_version` is the {brandname} version that applies when you install the patch on a server.
+* `$source_version` is one or more {brandname} Server versions where you can install the patch.
+
+.Verification
+Use the checksum to verify the integrity of your download.
+
+. Run the `md5sum` or `sha256sum` command with the downloaded patch as the
+argument, for example:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+sha256sum redhat-datagrid-$version-server-patch.zip
+----
++
+. Compare with the `MD5` or `SHA-256` checksum value on the {brandname} *Software Details* page.

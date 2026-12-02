@@ -1,0 +1,115 @@
+package org.infinispan.client.hotrod.query;
+
+import static org.infinispan.configuration.cache.IndexStorage.LOCAL_HEAP;
+import static org.infinispan.server.hotrod.test.HotRodTestingUtil.hotRodCacheConfiguration;
+import static org.infinispan.test.fwk.TestCacheManagerFactory.createServerModeCacheManager;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.infinispan.Cache;
+import org.infinispan.client.hotrod.RemoteCache;
+import org.infinispan.client.hotrod.test.SingleHotRodServerTest;
+import org.infinispan.commons.api.query.Query;
+import org.infinispan.commons.util.concurrent.CompletionStages;
+import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.configuration.cache.StorageType;
+import org.infinispan.manager.EmbeddedCacheManager;
+import org.infinispan.protostream.SerializationContextInitializer;
+import org.infinispan.protostream.sampledomain.TestDomainSCI;
+import org.infinispan.protostream.sampledomain.bank.User;
+import org.infinispan.query.Indexer;
+import org.testng.annotations.Factory;
+import org.testng.annotations.Test;
+
+/**
+ * Tests for the MassIndexer when using storing protobuf
+ */
+@Test(testName = "client.hotrod.query.ReindexCacheTest", groups = "functional")
+public class ReindexCacheTest extends SingleHotRodServerTest {
+
+   private static final String USER_CACHE = "users";
+
+   private static final int NUM_ENTRIES = 50;
+
+   private StorageType storageType;
+
+   @Factory
+   public Object[] factory() {
+      return new Object[]{
+            new ReindexCacheTest().storageType(StorageType.HEAP),
+            new ReindexCacheTest().storageType(StorageType.OFF_HEAP)
+      };
+   }
+
+   @Override
+   protected EmbeddedCacheManager createCacheManager() throws Exception {
+      cacheManager = createServerModeCacheManager(contextInitializer(), hotRodCacheConfiguration());
+      cacheManager.defineConfiguration(USER_CACHE, hotRodCacheConfiguration(buildIndexedConfig()).build());
+      return cacheManager;
+   }
+
+   @Override
+   protected String parameters() {
+      return "storageType-" + storageType;
+   }
+
+   private ReindexCacheTest storageType(StorageType storageType) {
+      this.storageType = storageType;
+      return this;
+   }
+
+   public ConfigurationBuilder buildIndexedConfig() {
+      ConfigurationBuilder builder = hotRodCacheConfiguration(new ConfigurationBuilder());
+      builder.memory().storage(storageType)
+             .indexing().enable()
+            .storage(LOCAL_HEAP)
+            .addIndexedEntity(User.ENTITY_NAME);
+      return builder;
+   }
+
+   @Override
+   protected SerializationContextInitializer contextInitializer() {
+      return TestDomainSCI.INSTANCE;
+   }
+
+   @Test
+   public void testMassIndexing() {
+      RemoteCache<Integer, User> userCache = remoteCacheManager.getCache(USER_CACHE);
+
+      for (int i = 0; i < NUM_ENTRIES; i++) {
+         User user = new User();
+         user.setId(i);
+         user.setName("name" + i);
+         user.setSurname("surname" + i);
+         userCache.put(user.getId(), user);
+      }
+
+      assertEquals(NUM_ENTRIES, query(userCache));
+
+      wipeIndexes();
+      assertIndexEmpty();
+      reindex();
+
+      assertEquals(NUM_ENTRIES, query(userCache));
+   }
+
+   private void wipeIndexes() {
+      Cache<?, ?> cache = cacheManager.getCache(USER_CACHE);
+      Indexer indexer = org.infinispan.query.Indexer.of(cache);
+      CompletionStages.join(indexer.remove());
+   }
+
+   private void assertIndexEmpty() {
+      assertEquals(0, query(remoteCacheManager.getCache(USER_CACHE)));
+   }
+
+   private void reindex() {
+      Cache<?, ?> cache = cacheManager.getCache(USER_CACHE);
+      Indexer indexer = org.infinispan.query.Indexer.of(cache);
+      CompletionStages.join(indexer.run());
+   }
+
+   private long query(RemoteCache<?, ?> cache) {
+      Query<User> q = cache.query("FROM sample_domain.User");
+      return q.execute().count().value();
+   }
+}

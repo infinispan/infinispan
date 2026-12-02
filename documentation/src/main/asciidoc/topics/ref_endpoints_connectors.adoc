@@ -1,0 +1,141 @@
+[id='endpoint-connectors_{context}']
+= Endpoint protocol connectors
+Endpoints multiplex different protocol connectors through a single port.
+Protocol connectors employ detectors to inspect incoming traffic and direct client connections to the appropriate handler.
+An endpoint will enable all protocol connectors that support the configured security realm, unless connectors are declared
+explicitly.
+The default endpoint configuration, using the default property security realm, implicitly enables all the protocol connectors
+(Hot Rod, REST, RESP, Memcached).
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_endpoints_default.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_endpoints_default.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_endpoints_default.yaml[]
+----
+
+====
+Enable specific protocol connectors using explicit declaration.
+
+[%autowidth,cols="1,1",stripes=even]
+|===
+|Configuration element or attribute |Description
+
+|`endpoints`
+|Wraps endpoint connector configuration.
+
+|`endpoint`
+|Declares a {brandname} Server endpoint that configures Hot Rod and REST connectors to use a socket binding and security realm.
+
+|`hotrod-connector`
+|Includes the Hot Rod endpoint in the `endpoint` configuration.
+
+|`rest-connector`
+|Includes the REST endpoint in the `endpoint` configuration.
+
+|`resp-connector`
+|Includes the RESP endpoint in the `endpoint` configuration.
+
+|`memcached-connector`
+|Includes the Memcached endpoint in the `endpoint` configuration.
+|===
+
+Expose a single endpoint with only the REST and Hot Rod connectors on the `default` socket binding with the `default`
+security realm:
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_endpoints_rest_hotrod.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_endpoints_rest_hotrod.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_endpoints_rest_hotrod.yaml[]
+----
+
+====
+Expose a REST connector on the `default` socket binding with the `default` security realm and a RESP connector on the
+`resp` socket binding with the `none` security realm:
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_endpoints_rest_resp.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_endpoints_rest_resp.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_endpoints_rest_resp.yaml[]
+----
+
+====
+== Endpoint request limits
+
+Endpoints, by default, impose a `10MB` limit on request sizes. 
+If the client sends a request larger than the limit, the request may be met with an exception or the connection may be forcibly closed.
+The limit is configured via the `max-content-length` attributed. This is expressed in bytes and allows for a string
+value with a size suffix (for example, 128KB, 10MB, 1.5GB). Note that this is the size of the entire request and is not limited to a single key or value.
+
+.Hot Rod, RESP & Memcached endpoints
+
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_endpoints_limits_hotrod_resp_memcached.xml[]
+----
+
+NOTE: The limit also affects the maximum number of elements passed as arguments to Hot Rod operations, such as the number of
+keys in `GET_ALL`, the number of entries in a `PUT_ALL` or the number of parameters of a task. The maximum number is
+calculated via the following formula `max-collection-size = max-content-length / 16`. It can be overridden by starting the
+server with the `-Dinfinispan.server.hotrod.max-collection-size=<size>` property.
+
+.REST endpoint
+
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_endpoints_limits_rest.xml[]
+----
+
+[role="_additional-resources"]
+.Additional resources
+* link:{configdocroot}index.html[{brandname} schema reference]

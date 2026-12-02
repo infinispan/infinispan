@@ -1,0 +1,32 @@
+[id='distributed-security-realms_{context}']
+= Distributed security realms
+
+Distributed realms combine multiple different types of security realms.
+When users attempt to access the Hot Rod or REST endpoints, {brandname} Server uses each security realm in turn until it finds one that can perform the authentication.
+
+[discrete]
+== Distributed realm configuration
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/server_distributed_realm.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/server_distributed_realm.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/server_distributed_realm.yaml[]
+----
+====

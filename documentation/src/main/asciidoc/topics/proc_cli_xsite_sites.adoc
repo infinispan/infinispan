@@ -1,0 +1,51 @@
+[id='bringing-backup-locations-offline-online_{context}']
+= Bringing backup locations offline and online
+
+Take backup locations offline manually and bring them back online.
+
+.Prerequisites
+
+* Create a CLI connection to {brandname}.
+
+.Procedure
+
+. Check if backup locations are online or offline with the [command]`site status` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+site status --cache=<cache-name-here> --site=NYC
+----
++
+[NOTE]
+====
+`--site` is an optional argument.
+If not set, the CLI returns all backup locations for that specific cache.
+====
++
+[TIP]
+====
+Replace `--cache=<cache-name-here>` with `--all-caches` option to get the backup location status for all caches.
+====
+
+. Manage backup locations as follows:
++
+* Bring backup locations online with the [command]`bring-online` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+site bring-online --cache=<cache-name-here> --site=NYC
+----
++
+* Take backup locations offline with the [command]`take-offline` command:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+site take-offline --cache=<cache-name-here> --site=NYC
+----
+
+[TIP]
+====
+Replace `--cache=<cache-name-here>` with `--all-caches` option to bring a backup location online, or take a backup location offline, for all caches.
+====
+
+For more information and examples, run the [command]`help site` command.

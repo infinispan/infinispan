@@ -1,0 +1,46 @@
+[id='configuring-state-transfer_{context}']
+= Configuring cross-site state transfer
+Change cross-site state transfer settings to optimize performance and specify whether operations happen manually or automatically.
+
+.Procedure
+
+. Open your {brandname} configuration for editing.
+. Configure state transfer operations as appropriate.
+.. Specify the number of entries to include in each state transfer operation with `chunk-size` or `chunkSize`.
+.. Specify the time to wait, in milliseconds, for state transfer operations to complete with `timeout`.
+.. Set the maximum number of attempts for {brandname} to retry failed state transfers with `max-retries` or `maxRetries`.
+.. Specify the time to wait, in milliseconds, between retry attempts with `wait-time` or `waitTime`.
+.. Specify if state transfer operations happen automatically or manually with `mode`.
++
+[IMPORTANT]
+====
+Automatic state transfer between cluster only available for asynchronous backup strategy.
+====
+. Save and close your {brandname} configuration for editing.
+
+[discrete]
+== State transfer configuration
+
+[tabs]
+====
+XML::
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::xml/xsite_state_transfer.xml[]
+----
+
+JSON::
++
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/xsite_state_transfer.json[]
+----
+
+YAML::
++
+[source,yaml,options="nowrap",subs="attributes+"]
+----
+include::yaml/xsite_state_transfer.yaml[]
+----
+====

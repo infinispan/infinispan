@@ -1,0 +1,67 @@
+[id='file-stores_{context}']
+= File-based cache stores
+
+File-based cache stores provide persistent storage on the local host filesystem where {brandname} is running.
+For clustered caches, file-based cache stores are unique to each {brandname} node.
+
+[WARNING]
+====
+Never use filesystem-based cache stores on shared file systems, such as an NFS or Samba share, because they do not provide file locking capabilities and data corruption can occur.
+
+Additionally, if you attempt to use transactional caches with shared file systems, unrecoverable failures can happen when writing to files during the commit phase.
+====
+
+[discrete]
+== Soft-Index File Stores
+
+`SoftIndexFileStore` is the default implementation for file-based cache stores and stores data in a set of append-only files.
+
+When append-only files:
+
+* Reach their maximum size, {brandname} creates a new file and starts writing to it.
+* Reach the compaction threshold of less than 50% usage, {brandname} overwrites the entries to a new file and then deletes the old file.
+
+[NOTE]
+====
+Using SoftIndexFileStore in a clustered cache should enable purge on startup to ensure stale entries are not resurrected.
+====
+
+.B+ trees
+
+To improve performance, append-only files in a `SoftIndexFileStore` are indexed using a **B+ Tree** that can be stored both on disk and in memory.
+The in-memory index uses Java soft references to ensure it can be rebuilt if removed by Garbage Collection (GC) then requested again.
+
+Because `SoftIndexFileStore` uses Java soft references to keep indexes in memory, it helps prevent out-of-memory exceptions.
+GC removes indexes before they consume too much memory while still falling back to disk.
+
+`SoftIndexFileStore` creates a B+ tree per configured cache segment.
+This provides an additional "index" as it only has so many elements and provides additional parallelism for index updates.
+
+Each entry in the B+ tree is a node.
+By default, the size of each node is limited to 4096 bytes.
+`SoftIndexFileStore` throws an exception if keys are longer after serialization occurs.
+
+.File limits
+
+`SoftIndexFileStore` will use two plus the configured openFilesLimit amount of files at a given time.
+The two additional file pointers are reserved for the log appender for newly updated data and another
+for the compactor which writes compacted entries into a new file.
+
+The amount of open allocated files allocated for indexing is one tenth of the total number of the configured openFilesLimit.
+This number has a minimum of 1 or the number of cache segments.
+Any number remaning from configured limit is allocated for open data files themselves.
+
+.Segmentation
+
+Soft-index file stores by default are segmented. The append log(s) are not directly segmented and segmentation is handled directly by the index.
+It is possible to disable segmentation, which will effectively change the store to store a single index for all contents of the cache as if
+the number of cache segments was set to 1.
+
+Note that this store can be segmented even when not running in a clustered cache such as distributed. In that case the clustering segments
+configuration value is still used to configure how many segments are to be used.
+
+.Expiration
+
+The SoftIndexFileStore has full support for expired entries and their requirements.
+
+

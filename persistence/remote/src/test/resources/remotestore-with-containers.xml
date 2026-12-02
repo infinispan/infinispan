@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<infinispan
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="urn:infinispan:config:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-config-${infinispan.core.schema.version}.xsd
+                          urn:infinispan:config:store:remote:${infinispan.core.schema.version} https://infinispan.org/schemas/infinispan-cachestore-remote-config-${infinispan.core.schema.version}.xsd"
+      xmlns="urn:infinispan:config:${infinispan.core.schema.version}"
+      xmlns:remote="urn:infinispan:config:store:remote:${infinispan.core.schema.version}" >
+
+   <!-- Default cache named to preserve old default cache name -->
+   <cache-container default-cache="RemoteStoreWithDefaultContainer">
+      <local-cache name="RemoteStoreWithDefaultContainer">
+         <persistence>
+            <remote-store xmlns="urn:infinispan:config:store:remote:${infinispan.core.schema.version}"
+                          cache="RemoteStoreWithDefaultContainer"
+                          segmented="false"/>
+         </persistence>
+      </local-cache>
+
+      <local-cache name="RemoteStoreWithNamedContainer">
+         <persistence>
+            <remote-store xmlns="urn:infinispan:config:store:remote:${infinispan.core.schema.version}"
+                          cache="RemoteStoreWithNamedContainer"
+                          remote-cache-container="alternative"
+                          segmented="false"/>
+         </persistence>
+      </local-cache>
+   </cache-container>
+
+   <remote-cache-containers xmlns="urn:infinispan:config:store:remote:${infinispan.core.schema.version}">
+      <remote-cache-container uri="hotrod://127.0.0.1:${infinispan.server.port}"/>
+      <remote-cache-container uri="hotrod://127.0.0.1:${infinispan.server.port}" name="alternative">
+         <property name="socket-timeout">20000</property>
+         <property name="connect-timeout">20000</property>
+      </remote-cache-container>
+   </remote-cache-containers>
+
+</infinispan>

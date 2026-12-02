@@ -1,0 +1,9 @@
+<endpoint xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+           xmlns="urn:infinispan:server:16.4" socket-binding="default">
+      <hotrod-connector name="hotrod"/>
+      <rest-connector name="rest"/>
+      <resp-connector name="resp"/>
+      <memcached-connector name="memcached"/>
+      <memcached-connector name="memcached-dedicated" socket-binding="memcached" cache="memcachedCache2"/>
+</endpoint>

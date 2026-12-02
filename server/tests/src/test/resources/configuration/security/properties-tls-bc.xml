@@ -1,0 +1,16 @@
+<security xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+          xmlns="urn:infinispan:server:16.4">
+   <security-realms>
+      <security-realm name="default">
+         <server-identities>
+            <ssl>
+               <keystore path="server.bcfks" password="secret" alias="server" provider="BC" type="BCFKS"/>
+            </ssl>
+         </server-identities>
+         <properties-realm>
+            <user-properties plain-text="true"/>
+         </properties-realm>
+      </security-realm>
+   </security-realms>
+</security>

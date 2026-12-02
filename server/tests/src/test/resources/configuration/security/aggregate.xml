@@ -1,0 +1,21 @@
+<security xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd"
+          xmlns="urn:infinispan:server:16.4">
+   <security-realms>
+      <security-realm name="default" default-realm="aggregate">
+         <server-identities>
+            <ssl>
+               <keystore path="server.pfx" password="secret" alias="server"/>
+               <truststore path="trust.pfx" password="secret"/>
+            </ssl>
+         </server-identities>
+         <properties-realm/>
+         <truststore-realm/>
+         <aggregate-realm authentication-realm="trust" authorization-realms="properties">
+            <name-rewriter>
+               <common-name-principal-transformer/>
+            </name-rewriter>
+         </aggregate-realm>
+      </security-realm>
+   </security-realms>
+</security>

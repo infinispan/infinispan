@@ -1,0 +1,39 @@
+<infinispan>
+    <jgroups>
+        <stack name="test-tcp" extends="tcp">
+            <MERGE3 min_interval="1s" max_interval="5s" stack.combine="REPLACE"/>
+            <FD_SOCK2 connect_timeout="3000"/>
+            <FD_ALL3 timeout="3000"
+                     interval="1000"/>
+        </stack>
+        <stack name="test-udp" extends="udp">
+            <MERGE3 min_interval="1s" max_interval="5s" stack.combine="REPLACE"/>
+            <FD_SOCK2 connect_timeout="3000"/>
+            <FD_ALL3 timeout="3000"
+                     interval="1000"/>
+        </stack>
+    </jgroups>
+    <cache-container name="default" statistics="true">
+        <transport cluster="${infinispan.cluster.name:cluster}" stack="${infinispan.cluster.stack:tcp}" node-name="${infinispan.node.name:}"/>
+    </cache-container>
+
+    <server>
+        <interfaces>
+            <interface name="public">
+                <inet-address value="${infinispan.bind.address:127.0.0.1}"/>
+            </interface>
+        </interfaces>
+
+        <socket-bindings default-interface="public" port-offset="${infinispan.socket.binding.port-offset:0}">
+            <socket-binding name="default" port="${infinispan.bind.port:11222}"/>
+            <socket-binding name="memcached" port="11221"/>
+        </socket-bindings>
+
+        <endpoints>
+            <endpoint socket-binding="default">
+                <hotrod-connector name="hotrod"/>
+                <rest-connector name="rest"/>
+            </endpoint>
+        </endpoints>
+    </server>
+</infinispan>
