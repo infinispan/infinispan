@@ -52,12 +52,16 @@ public class PrimaryNearCacheTopologyTest extends MultiHotRodServersTest {
    }
 
    private InvalidatedNearRemoteCache<Integer, String> nearCache(boolean bloom) {
+      return nearCache(bloom, ClientIntelligence.HASH_DISTRIBUTION_AWARE);
+   }
+
+   private InvalidatedNearRemoteCache<Integer, String> nearCache(boolean bloom, ClientIntelligence intelligence) {
       org.infinispan.client.hotrod.configuration.ConfigurationBuilder builder =
             HotRodClientTestingUtil.newRemoteConfigurationBuilder();
       for (HotRodServer server : servers) {
          builder.addServer().host(server.getHost()).port(server.getPort());
       }
-      builder.clientIntelligence(ClientIntelligence.HASH_DISTRIBUTION_AWARE);
+      builder.clientIntelligence(intelligence);
       builder.remoteCache("").nearCacheMode(NearCacheMode.INVALIDATED).nearCacheMaxEntries(100)
             .nearCacheUseBloomFilter(bloom);
       RemoteCacheManager client = new RemoteCacheManager(builder.build());
@@ -117,6 +121,24 @@ public class PrimaryNearCacheTopologyTest extends MultiHotRodServersTest {
          }
       }
       return -1;
+   }
+
+   /**
+    * AUTO is hash aware until it degrades, so a cache configured with it must pick primary owner near cache
+    * listeners from the start rather than falling back to a single cluster wide listener (ISPN-18126).
+    */
+   public void testAutoUsesPrimaryListenersOnReachableTopology() {
+      InvalidatedNearRemoteCache<Integer, String> cache = nearCache(false, ClientIntelligence.AUTO);
+      cache.put(1, "value");
+      assertThat(cache.get(1)).isEqualTo("value");
+      assertThat(cache.getDispatcher().getClientIntelligence(cache.getName()))
+            .isEqualTo(ClientIntelligence.HASH_DISTRIBUTION_AWARE);
+      assertThat(cache.getDispatcher().isPrimaryNearCacheListenerSupported(cache.getName()))
+            .as("AUTO in effective hash-aware mode should be eligible for primary near-cache listeners")
+            .isTrue();
+      assertThat(cache.hasActivePrimaryListeners())
+            .as("AUTO in effective hash-aware mode should use primary near-cache listeners")
+            .isTrue();
    }
 
    @Test(dataProvider = "bloom")

@@ -69,7 +69,7 @@ class PrimaryNearCacheTestFixture {
       when(dispatcher.getClientListenerNotifier()).thenReturn(notifier);
       when(notifier.isListenerConnected(any())).thenReturn(true);
       when(notifier.findListenerId(any())).thenAnswer(invocation -> listenerId);
-      when(dispatcher.isPrimaryNearCacheListenerSupported()).thenReturn(true);
+      when(dispatcher.isPrimaryNearCacheListenerSupported(any())).thenReturn(true);
       when(dispatcher.await(any())).thenAnswer(invocation ->
             ((CompletionStage<?>) invocation.getArgument(0)).toCompletableFuture().join());
       when(dispatcher.getCacheInfo("")).thenAnswer(invocation -> latest);
@@ -116,7 +116,7 @@ class PrimaryNearCacheTestFixture {
    }
 
    void downgrade() {
-      when(dispatcher.isPrimaryNearCacheListenerSupported()).thenReturn(false);
+      when(dispatcher.isPrimaryNearCacheListenerSupported(any())).thenReturn(false);
       codecChanged.run();
    }
 

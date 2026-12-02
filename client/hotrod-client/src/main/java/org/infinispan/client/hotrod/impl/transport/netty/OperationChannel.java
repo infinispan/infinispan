@@ -222,7 +222,9 @@ public class OperationChannel implements MessagePassingQueue.Consumer<HotRodOper
       // so we must use a codec version that is safe for handshake to determine which codec to use
       Codec codecToUse = codec.isUnsafeForTheHandshake() ? ProtocolVersion.SAFE_HANDSHAKE_PROTOCOL_VERSION.getCodec() : codec;
 
-      codecToUse.writeHeader(buffer, messageId, currentCacheTopologyFunction.apply(operation.getCacheName()), operation);
+      ClientTopology clientTopology = currentCacheTopologyFunction.apply(operation.getCacheName());
+      headerDecoder.recordRequestIntelligence(messageId, clientTopology.getClientIntelligence());
+      codecToUse.writeHeader(buffer, messageId, clientTopology, operation);
       operation.writeOperationRequest(channel, buffer, codecToUse);
       channel.writeAndFlush(buffer, channel.voidPromise());
    }
@@ -314,7 +316,9 @@ public class OperationChannel implements MessagePassingQueue.Consumer<HotRodOper
             buffer = channel.alloc().buffer();
          }
          long messageId = headerDecoder.registerOperation(operation);
-         codec.writeHeader(buffer, messageId, currentCacheTopologyFunction.apply(operation.getCacheName()), operation);
+         ClientTopology clientTopology = currentCacheTopologyFunction.apply(operation.getCacheName());
+         headerDecoder.recordRequestIntelligence(messageId, clientTopology.getClientIntelligence());
+         codec.writeHeader(buffer, messageId, clientTopology, operation);
          operation.writeOperationRequest(channel, buffer, codec);
       } catch (Throwable t) {
          log.tracef(t, "Encountered exception while attempting to write to channel %s", channel);

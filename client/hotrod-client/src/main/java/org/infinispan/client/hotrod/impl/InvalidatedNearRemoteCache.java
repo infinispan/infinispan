@@ -946,7 +946,7 @@ public class InvalidatedNearRemoteCache<K, V> extends DelegatingRemoteCache<K, V
     * segment information is available, and primary mode has not been permanently disabled.
     */
    private boolean canUsePrimaryMode() {
-      if (!getDispatcher().isPrimaryNearCacheListenerSupported()) {
+      if (!getDispatcher().isPrimaryNearCacheListenerSupported(getName())) {
          return false;
       }
       Map<SocketAddress, IntSet> primarySegments = getDispatcher().getPrimarySegmentsByAddress(getName());
@@ -1126,7 +1126,7 @@ public class InvalidatedNearRemoteCache<K, V> extends DelegatingRemoteCache<K, V
     * to the cluster-wide listener. The downgrade is permanent.
     */
    private void onCodecChange() {
-      if (isPrimaryMode() && !getDispatcher().isPrimaryNearCacheListenerSupported()) {
+      if (isPrimaryMode() && !getDispatcher().isPrimaryNearCacheListenerSupported(getName())) {
          // Submit to the dispatcher executor to avoid blocking the Netty event loop.
          submitModeSwitch(this::switchToClusterListenerMode);
       }

@@ -122,6 +122,10 @@ public class OperationDispatcher {
    private volatile boolean isRunning;
    private final long awaitTimeout;
 
+   // Track caches that have been degraded from AUTO to BASIC intelligence
+   @GuardedBy("lock")
+   private final Set<String> degradedCaches = new HashSet<>();
+
    public OperationDispatcher(Configuration configuration, ExecutorService executorService, TimeService timeService,
                               ClientListenerNotifier clientListenerNotifier, Consumer<ChannelPipeline> pipelineDecorator) {
       this.executorService = executorService;
@@ -433,6 +437,22 @@ public class OperationDispatcher {
       return getClusterInfo().getIntelligence();
    }
 
+   /**
+    * The intelligence a given cache is currently using, which is what its request headers carry. This is never
+    * {@link ClientIntelligence#AUTO}, and it is {@link ClientIntelligence#BASIC} once AUTO has degraded the cache.
+    *
+    * @param cacheName the cache to inspect, may be {@code null} when the response is not tied to a cache.
+    */
+   public ClientIntelligence getClientIntelligence(String cacheName) {
+      if (cacheName != null) {
+         CacheInfo cacheInfo = topologyInfo.getCacheInfo(cacheName);
+         if (cacheInfo != null) {
+            return cacheInfo.getClientIntelligence();
+         }
+      }
+      return getClientIntelligence().getEffectiveIntelligence();
+   }
+
    public CacheTopologyInfo getCacheTopologyInfo(String cacheName) {
       return getCacheInfo(cacheName).getCacheTopologyInfo();
    }
@@ -445,8 +465,16 @@ public class OperationDispatcher {
       return channelHandler;
    }
 
-   public boolean isPrimaryNearCacheListenerSupported() {
-      if (getClientIntelligence() != ClientIntelligence.HASH_DISTRIBUTION_AWARE) {
+   /**
+    * Whether the given cache can use per node primary owner near cache listeners.
+    *
+    * @param cacheName the cache to check. Eligibility is decided from the intelligence that cache is effectively
+    *                  using, not from the configured one: {@link ClientIntelligence#AUTO} is hash aware until it
+    *                  degrades, and a cache that has degraded to {@link ClientIntelligence#BASIC} is not eligible
+    *                  even though its neighbours on the same client may still be.
+    */
+   public boolean isPrimaryNearCacheListenerSupported(String cacheName) {
+      if (getClientIntelligence(cacheName) != ClientIntelligence.HASH_DISTRIBUTION_AWARE) {
          return false;
       }
       // If any connected channel has explicitly negotiated an older protocol version that does not support
@@ -827,6 +855,9 @@ public class OperationDispatcher {
             closeChannel(socketAddress);
             connectionFailedServers.remove(socketAddress);
          }
+         // The new cluster gets a clean slate: a cache degraded on the previous one must be able to degrade again
+         // here, and must not stay excluded from the fallback for the lifetime of the client.
+         degradedCaches.clear();
          topologyInfo.switchCluster(newCluster);
       } finally {
          lock.unlockWrite(stamp);
@@ -918,6 +949,8 @@ public class OperationDispatcher {
          }
          log.debugf("Switching to cluster %s, servers: %s", clusterName, newCluster.getInitialServers());
          markPendingOperationsAsPriorAge();
+         // See above: degradation state belongs to the cluster it was observed on.
+         degradedCaches.clear();
          topologyInfo.switchCluster(newCluster);
       } finally {
          lock.unlockWrite(stamp);
@@ -1145,8 +1178,6 @@ public class OperationDispatcher {
          try {
             connectionFailedServers.add(operationChannel.getAddress());
             allInitialServersFailed = connectionFailedServers.containsAll(topologyInfo.getCluster().getInitialServers());
-
-
             if (log.isTraceEnabled())
                log.tracef("Connection attempt failed, we now have %d servers with no established connections: %s",
                      connectionFailedServers.size(), connectionFailedServers);
@@ -1166,25 +1197,102 @@ public class OperationDispatcher {
       } else {
          SocketAddress unresolvedAddress = operationChannel.getAddress();
          ChannelRecord.set(operationChannel.getChannel(), unresolvedAddress);
-         connectionFailedServers.remove(unresolvedAddress);
+         // Take the lock so that the removal is ordered against resetCachesWithFailedServers, which reads the whole
+         // set while deciding whether a cache has lost every server. AUTO degradation is not undone afterwards, so
+         // it should not be decided from a view in which this server still looks unreachable.
+         long stamp = lock.writeLock();
+         try {
+            connectionFailedServers.remove(unresolvedAddress);
+         } finally {
+            lock.unlockWrite(stamp);
+         }
          log.tracef("OperationChannel connected: %s", operationChannel);
       }
+   }
+
+   /**
+    * The servers a cache should route to once AUTO has degraded it to BASIC.
+    * <p>
+    * The configured seeds are kept so that they are retried when they come back, but they are not enough on their
+    * own: when the only seed is the node that just died and the client had already discovered a reachable peer from
+    * the topology, replacing the cache's servers with the seed alone would strand the client on a dead address.
+    * Reachable discovered endpoints are therefore kept, and come first so that BASIC has somewhere to route
+    * immediately.
+    * </p>
+    */
+   @GuardedBy("lock")
+   private List<InetSocketAddress> basicRoutingServers(CacheInfo cacheInfo) {
+      List<InetSocketAddress> initialServers = topologyInfo.getCluster().getInitialServers();
+      if (initialServers.stream().anyMatch(server -> !connectionFailedServers.contains(server))) {
+         return initialServers;
+      }
+      List<InetSocketAddress> reachable = cacheInfo.getServers().stream()
+            .filter(server -> !connectionFailedServers.contains(server))
+            .filter(server -> !initialServers.contains(server))
+            .toList();
+      if (reachable.isEmpty()) {
+         return initialServers;
+      }
+      List<InetSocketAddress> servers = new ArrayList<>(reachable.size() + initialServers.size());
+      servers.addAll(reachable);
+      servers.addAll(initialServers);
+      return servers;
    }
 
    @GuardedBy("lock")
    private void resetCachesWithFailedServers() {
       List<String> failedCaches = new ArrayList<>();
+      List<String> cachesToDegrade = new ArrayList<>();
+      ClusterInfo cluster = topologyInfo.getCluster();
+      ClientIntelligence configuredIntelligence = cluster.getIntelligence();
+
       topologyInfo.forEachCache((cacheNameBytes, cacheInfo) -> {
          List<InetSocketAddress> cacheServers = cacheInfo.getServers();
-         boolean currentServersHaveFailed = connectionFailedServers.containsAll(cacheServers);
-         boolean canReset = !cacheServers.equals(topologyInfo.getCluster().getInitialServers()) || cacheInfo.getTopologyId() > 0;
-         if (currentServersHaveFailed && canReset) {
+         boolean canReset = !cacheServers.equals(cluster.getInitialServers()) || cacheInfo.getTopologyId() > 0;
+         if (!canReset) {
+            return;
+         }
+         if (connectionFailedServers.containsAll(cacheServers)) {
             failedCaches.add(cacheInfo.getCacheName());
          }
+         // AUTO degrades as soon as any of the topology servers is unreachable rather than waiting for all of them:
+         // the deployments it exists for, NAT and containers, advertise addresses which never answer, while the
+         // configured ones keep working, so the cache would otherwise stay hash aware and keep routing into a hole.
+         boolean anyServerFailed = cacheServers.stream().anyMatch(connectionFailedServers::contains);
+         if (anyServerFailed && configuredIntelligence == ClientIntelligence.AUTO
+               && !degradedCaches.contains(cacheInfo.getCacheName())) {
+            cachesToDegrade.add(cacheInfo.getCacheName());
+         }
       });
-      if (!failedCaches.isEmpty()) {
-         HOTROD.revertCacheToInitialServerList(failedCaches);
-         for (String cacheName : failedCaches) {
+
+      // Degrade caches from AUTO to BASIC if topology connections failed
+      if (!cachesToDegrade.isEmpty()) {
+         // Mark pending operations as from the prior age so their topology responses are rejected after degradation.
+         // This prevents late topology responses from restoring the failed servers we're abandoning.
+         markPendingOperationsAsPriorAge();
+         // A cache name is caller supplied, so escape the line breaks it may carry rather than let it forge log entries
+         HOTROD.degradingToBasicIntelligence(cachesToDegrade.stream()
+               .map(name -> name.replace("\r", "\\r").replace("\n", "\\n"))
+               .toList());
+         for (String cacheName : cachesToDegrade) {
+            degradedCaches.add(cacheName);
+            CacheInfo oldCacheInfo = topologyInfo.getCacheInfo(cacheName);
+            CacheInfo newCacheInfo = oldCacheInfo.withNewServers(
+                  HotRodConstants.DEFAULT_CACHE_TOPOLOGY,
+                  basicRoutingServers(oldCacheInfo),
+                  ClientIntelligence.BASIC);
+            // Go through the dispatcher rather than straight to the topology, so that the channels of the
+            // topology servers we are abandoning are closed and their failure records cleared.
+            updateCacheInfo(cacheName, newCacheInfo);
+         }
+      }
+
+      // Reset non-AUTO caches to initial server list
+      List<String> cachesToReset = new ArrayList<>(failedCaches);
+      cachesToReset.removeAll(cachesToDegrade);
+      if (!cachesToReset.isEmpty()) {
+         HOTROD.revertCacheToInitialServerList(cachesToReset);
+         for (String cacheName : cachesToReset) {
             topologyInfo.reset(cacheName);
          }
       }
