@@ -5,7 +5,7 @@
 The current `AbstractNonBlockingStoreTest` uses a single-level abstract class, which is
 pragmatic and matches established patterns.
 
-An alternative is **JUnit 5 interface contracts with default test methods**:
+An alternative is **JUnit Jupiter interface contracts with default test methods**:
 
 ```java
 interface NonBlockingStoreContract {

@@ -44,7 +44,7 @@ import org.junit.jupiter.api.Test;
 import io.reactivex.rxjava3.core.Flowable;
 
 /**
- * Abstract JUnit 5 test suite for {@link NonBlockingStore} implementations.
+ * Abstract JUnit Jupiter test suite for {@link NonBlockingStore} implementations.
  * <p>
  * Subclasses provide their store via {@link #createStore()} and configure it
  * via {@link #buildConfig(ConfigurationBuilder)}. The test suite validates

@@ -9,9 +9,9 @@
       <relativePath>../pom.xml</relativePath>
    </parent>
 
-   <artifactId>infinispan-testing-junit5</artifactId>
+   <artifactId>infinispan-testing-jupiter</artifactId>
    <packaging>jar</packaging>
-   <name>Infinispan Embedded Test Harness (JUnit 5)</name>
+   <name>Infinispan Embedded Test Harness (JUnit Jupiter)</name>
    <description>JUnit Jupiter test harness for embedded Infinispan caches</description>
 
    <dependencies>
