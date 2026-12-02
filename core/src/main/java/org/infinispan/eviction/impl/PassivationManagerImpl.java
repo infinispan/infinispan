@@ -121,8 +121,15 @@ public class PassivationManagerImpl extends AbstractPassivationManager {
 
    @Override
    public CompletionStage<Void> passivateAllAsync() throws PersistenceException {
-      if (!enabled || skipOnStop)
+      if (skipOnStop)
          return CompletableFutures.completedNull();
+
+      // Even when passivation is disabled, we still need to flush pending passivations (ISPN-18113).
+      if (!enabled) {
+         return passivationPersistenceManager != null
+               ? passivationPersistenceManager.flushPendingPassivations()
+               : CompletableFutures.completedNull();
+      }
 
       long start = timeService.time();
       if (CONTAINER.isDebugEnabled()) {
@@ -131,16 +138,26 @@ public class PassivationManagerImpl extends AbstractPassivationManager {
 
       int count = container.sizeIncludingExpired();
       Iterable<MarshallableEntry<Object, Object>> iterable = () -> new IteratorMapper<>(container.iterator(), e -> marshalledEntryFactory.create((InternalCacheEntry) e));
+
+      // Use handle() instead of thenCompose() to ensure flushPendingPassivations runs even if
+      // the batch write fails (ISPN-18113).
       return persistenceManager.writeEntries(iterable, PRIVATE)
-                               // Give entries that failed an earlier passivation a last chance to be persisted now
-                               // that we are shutting down and the store may have recovered (ISPN-18113).
-                               .thenCompose(ignore -> passivationPersistenceManager.flushPendingPassivations())
-                               .thenRun(() -> {
-                                  long durationMillis = timeService.timeDuration(start, TimeUnit.MILLISECONDS);
-                                  if (CONTAINER.isDebugEnabled()) {
-                                     CONTAINER.debugf("Passivated %d entries in %s", count, Util.prettyPrintTime(durationMillis));
-                                  }
-                               });
+                               .handle((ignore, containerWriteError) -> {
+                                  // Give entries that failed an earlier passivation a last chance to be persisted now
+                                  // that we are shutting down and the store may have recovered (ISPN-18113).
+                                  return passivationPersistenceManager.flushPendingPassivations()
+                                        .thenRun(() -> {
+                                           long durationMillis = timeService.timeDuration(start, TimeUnit.MILLISECONDS);
+                                           if (CONTAINER.isDebugEnabled()) {
+                                              CONTAINER.debugf("Passivated %d entries in %s", count, Util.prettyPrintTime(durationMillis));
+                                           }
+                                           // Re-throw the container write error if there was one
+                                           if (containerWriteError != null) {
+                                              throw CompletableFutures.asCompletionException(containerWriteError);
+                                           }
+                                        });
+                               })
+                               .thenCompose(stage -> stage);
    }
 
    @Override
