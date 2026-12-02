@@ -282,6 +282,9 @@ public class InfinispanContext {
             }
          }
       }
+      // Forget the configurations before nodes are re-added, otherwise nodes
+      // added later would inherit caches created by this test
+      cluster.forgetCaches(createdCaches);
       createdCaches.clear();
       cacheCounter = 0;
 

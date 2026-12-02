@@ -394,16 +394,27 @@ public abstract class AbstractNonBlockingStoreTest {
       if (!characteristics.contains(Characteristic.SEGMENTABLE)) return;
       if (segmentCount <= 1) return;
 
-      // Write to segment 0
-      join(store.write(0, marshalledEntry("k1", "v1")));
+      // Write one entry to a segment which is kept and one to a segment which is removed
+      Object keptKey = keyForSegment(0);
+      Object removedKey = keyForSegment(1);
+      write(keptKey, "v1");
+      write(removedKey, "v2");
 
-      assertThat(join(store.size(segments))).isEqualTo(1);
+      assertContains(keptKey, true);
+      assertContains(removedKey, true);
+      if (characteristics.contains(Characteristic.BULK_READ)) {
+         assertThat(join(store.size(segments))).isEqualTo(2);
+      }
 
       // Remove all segments except 0
       join(store.removeSegments(IntSets.immutableOffsetIntSet(1, segmentCount)));
 
-      // Entry in segment 0 should still be present
-      assertThat(join(store.size(IntSets.immutableSet(0)))).isEqualTo(1);
+      // Entry in segment 0 should still be present, the entry in the removed segment is gone
+      assertContains(keptKey, true);
+      assertContains(removedKey, false);
+      if (characteristics.contains(Characteristic.BULK_READ)) {
+         assertThat(join(store.size(IntSets.immutableSet(0)))).isEqualTo(1);
+      }
    }
 
    // ---- Helper Methods ----
@@ -482,6 +493,19 @@ public abstract class AbstractNonBlockingStoreTest {
             .isEqualTo(expected);
    }
 
+   /**
+    * Returns a key whose partitioner segment is the given segment.
+    */
+   protected Object keyForSegment(int segment) {
+      for (int i = 0; i < 10_000; i++) {
+         Object candidate = "segment-" + segment + "-" + i;
+         if (keyPartitioner.getSegment(candidate) == segment) {
+            return candidate;
+         }
+      }
+      throw new IllegalStateException("Could not find a key for segment " + segment);
+   }
+
    @SuppressWarnings("unchecked")
    protected List<MarshallableEntry<Object, Object>> allEntries() {
       return (List) join(Flowable.fromPublisher(store.publishEntries(segments, null, true))
@@ -495,11 +519,13 @@ public abstract class AbstractNonBlockingStoreTest {
    }
 
    /**
-    * Asserts that the store contains exactly {@code expectedSize} entries.
+    * Asserts the store state after a small number of point writes.
     * <p>
-    * Uses {@code publishEntries} when the store supports
-    * {@link Characteristic#BULK_READ}; otherwise falls back to
-    * {@code containsKey} checks on the given keys.
+    * When the store supports {@link Characteristic#BULK_READ}, this verifies the
+    * exact number of entries via {@code allEntries()}. Otherwise it verifies
+    * that each of the given keys is present; without bulk reads the total size
+    * cannot be observed, so absence of other keys must be checked explicitly
+    * with {@link #assertContains(Object, boolean)}.
     */
    protected void assertBulkOrPointChecks(int expectedSize, Object... keys) {
       if (characteristics.contains(Characteristic.BULK_READ)) {

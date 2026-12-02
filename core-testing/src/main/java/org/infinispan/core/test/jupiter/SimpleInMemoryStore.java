@@ -74,13 +74,22 @@ public class SimpleInMemoryStore<K, V> implements NonBlockingStore<K, V> {
 
    @Override
    public CompletionStage<Void> write(int segment, MarshallableEntry<? extends K, ? extends V> entry) {
-      segments[segment].put(entry.getKey(), serialize(entry));
+      ConcurrentMap<Object, byte[]> segmentMap = segments[segment];
+      if (segmentMap == null) {
+         // Removed segments are not writable until they are added again
+         return CompletableFutures.completedNull();
+      }
+      segmentMap.put(entry.getKey(), serialize(entry));
       return CompletableFutures.completedNull();
    }
 
    @Override
    public CompletionStage<MarshallableEntry<K, V>> load(int segment, Object key) {
-      byte[] bytes = segments[segment].get(key);
+      ConcurrentMap<Object, byte[]> segmentMap = segments[segment];
+      if (segmentMap == null) {
+         return CompletableFutures.completedNull();
+      }
+      byte[] bytes = segmentMap.get(key);
       MarshallableEntry<K, V> entry = deserialize(key, bytes);
       if (entry != null && entry.isExpired(timeService.wallClockTime())) {
          return CompletableFutures.completedNull();
@@ -92,14 +101,19 @@ public class SimpleInMemoryStore<K, V> implements NonBlockingStore<K, V> {
 
    @Override
    public CompletionStage<Boolean> delete(int segment, Object key) {
-      return segments[segment].remove(key) != null
+      ConcurrentMap<Object, byte[]> segmentMap = segments[segment];
+      return segmentMap != null && segmentMap.remove(key) != null
             ? CompletableFutures.completedTrue()
             : CompletableFutures.completedFalse();
    }
 
    @Override
    public CompletionStage<Boolean> containsKey(int segment, Object key) {
-      byte[] bytes = segments[segment].get(key);
+      ConcurrentMap<Object, byte[]> segmentMap = segments[segment];
+      if (segmentMap == null) {
+         return CompletableFutures.completedFalse();
+      }
+      byte[] bytes = segmentMap.get(key);
       if (bytes == null) return CompletableFutures.completedFalse();
       MarshallableEntry<K, V> entry = deserialize(key, bytes);
       if (entry != null && entry.isExpired(timeService.wallClockTime())) {

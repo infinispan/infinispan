@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -98,10 +99,20 @@ class ClusterHandle implements AutoCloseable {
    EmbeddedCacheManager addNode() {
       EmbeddedCacheManager manager = createManager(true);
       managers.add(manager);
-      // Reproduce the cache configurations defined so far on the new node
-      cacheConfigurations.forEach(manager::defineConfiguration);
-      waitForClusterToForm();
-      return manager;
+      try {
+         // Reproduce the cache configurations defined so far on the new node
+         cacheConfigurations.forEach(manager::defineConfiguration);
+         waitForClusterToForm();
+         return manager;
+      } catch (Throwable t) {
+         // Do not leave a started manager behind if the node could not be added
+         managers.remove(manager);
+         try {
+            manager.stop();
+         } catch (Exception ignored) {
+         }
+         throw t;
+      }
    }
 
    /**
@@ -144,17 +155,29 @@ class ClusterHandle implements AutoCloseable {
       }
 
       // Recreate with the same state directory
-      EmbeddedCacheManager manager = createManagerWithNodeId(true, nodeId);
-      // Restore the cache configurations defined on the old manager: they are
-      // not part of the configuration file, so parseConfiguration() loses them
-      cacheConfigurations.forEach(manager::defineConfiguration);
-      managers.set(index, manager);
+      EmbeddedCacheManager manager = null;
+      try {
+         manager = createManagerWithNodeId(true, nodeId);
+         // Restore the cache configurations defined on the old manager: they are
+         // not part of the configuration file, so parseConfiguration() loses them
+         cacheConfigurations.forEach(manager::defineConfiguration);
+         managers.set(index, manager);
 
-      if (managers.size() > 1) {
-         waitForClusterToForm();
+         if (managers.size() > 1) {
+            waitForClusterToForm();
+         }
+
+         return manager;
+      } catch (Throwable t) {
+         // Do not leak the replacement manager if it could not be fully started
+         if (manager != null) {
+            try {
+               manager.stop();
+            } catch (Exception ignored) {
+            }
+         }
+         throw t;
       }
-
-      return manager;
    }
 
    private int findNodeId(EmbeddedCacheManager manager) {
@@ -182,6 +205,16 @@ class ClusterHandle implements AutoCloseable {
       for (EmbeddedCacheManager manager : managers) {
          manager.defineConfiguration(cacheName, configuration);
       }
+   }
+
+   /**
+    * Forgets recorded cache configurations so that nodes created later do not
+    * inherit them. The configurations are not removed from existing managers.
+    *
+    * @param cacheNames the cache names to forget
+    */
+   void forgetCaches(Collection<String> cacheNames) {
+      cacheNames.forEach(cacheConfigurations::remove);
    }
 
    ControlledTimeService timeService() {
