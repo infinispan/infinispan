@@ -17,6 +17,7 @@ import org.infinispan.context.impl.TxInvocationContext;
 import org.infinispan.factories.annotations.Inject;
 import org.infinispan.interceptors.ExceptionSyncInvocationStage;
 import org.infinispan.interceptors.InvocationStage;
+import org.infinispan.metadata.impl.IracMetadata;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 
@@ -121,7 +122,11 @@ public class OptimisticBackupInterceptor extends BaseBackupInterceptor {
 
    private void trackKeysForAsyncBackups(CommitCommand command) {
       RequestUUID requestUUID = command.getGlobalTransaction().getRequestUUID();
-      keysFromMods(getModificationsFrom(command))
-            .forEach(key -> iracManager.trackUpdatedKey(key.getSegment(), key.getKey(), requestUUID));
+      // Only the originator sets the IRAC metadata in the modifications. The other owners receive it, per segment, in
+      // the commit command.
+      trackKeysFromMods(getModificationsFrom(command), requestUUID, (modification, key) -> {
+         IracMetadata metadata = command.getIracMetadata(key.getSegment());
+         return metadata == null ? iracVersion(modification, key.getKey()) : metadata.getVersion();
+      });
    }
 }

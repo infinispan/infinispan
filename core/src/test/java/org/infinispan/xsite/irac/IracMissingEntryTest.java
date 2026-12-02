@@ -358,7 +358,7 @@ public class IracMissingEntryTest extends MultipleCacheManagersTest {
    private void trackKey(Cache<?, ?> cache, Object key) {
       int segment = extractCacheTopology(cache).getSegment(key);
       extractComponent(cache, IracManager.class)
-            .trackUpdatedKey(segment, key, RequestUUID.of(address(cache), requestId.incrementAndGet()));
+            .trackUpdatedKey(segment, key, RequestUUID.of(address(cache), requestId.incrementAndGet()), null);
    }
 
    /**

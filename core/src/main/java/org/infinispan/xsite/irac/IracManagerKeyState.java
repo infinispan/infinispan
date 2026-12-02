@@ -1,6 +1,7 @@
 package org.infinispan.xsite.irac;
 
 import org.infinispan.commands.RequestUUID;
+import org.infinispan.metadata.impl.IracMetadata;
 
 /**
  * Keeps a key state for {@link IracManager}.
@@ -40,6 +41,27 @@ interface IracManagerKeyState {
     * @return {@code true} if it is an expiration update.
     */
    boolean isExpiration();
+
+   /**
+    * @return The {@link KeyStateMetadata} of the update: its version and the lifespan received from the previous owner.
+    */
+   default KeyStateMetadata getMetadata() {
+      return KeyStateMetadata.UNKNOWN;
+   }
+
+   /**
+    * Sets the lifespan of the entry received from the previous owner, if it was written by the same update, that is,
+    * if the version of the update is unknown or it is the version in {@code entryMetadata}.
+    * <p>
+    * The state is updated in place, and it keeps its sending status, since it may be in flight.
+    *
+    * @param entryMetadata  The {@link IracMetadata} of the entry.
+    * @param expirationTime The wall clock time, in milliseconds, when the entry expires, or a negative value if
+    *                       unknown.
+    * @see #getMetadata()
+    */
+   default void setReceivedLifespan(IracMetadata entryMetadata, long expirationTime) {
+   }
 
    /**
     * @return {@code true} if it is a state transfer update.

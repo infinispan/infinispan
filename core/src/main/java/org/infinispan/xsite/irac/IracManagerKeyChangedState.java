@@ -9,6 +9,8 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import org.infinispan.commands.RequestUUID;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
+import org.infinispan.metadata.impl.IracMetadata;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 
@@ -33,10 +35,33 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
    private final BitSet backupMissing;
 
    private volatile Status status = Status.READY;
+   private volatile KeyStateMetadata metadata;
 
    public IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration, int numberOfBackups) {
+      this(segment, key, owner, expiration, numberOfBackups, KeyStateMetadata.UNKNOWN);
+   }
+
+   public IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration, int numberOfBackups,
+                                     IracEntryVersion version) {
+      this(segment, key, owner, expiration, numberOfBackups, KeyStateMetadata.tracked(version));
+   }
+
+   /**
+    * Creates the state received from the previous owner of the key.
+    *
+    * @param entryMetadata  The {@link IracMetadata} of the entry, if it has a lifespan, or {@code null}.
+    * @param expirationTime The wall clock time when the entry expires, or a negative value if unknown.
+    */
+   IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, int numberOfBackups,
+                              IracMetadata entryMetadata, long expirationTime) {
+      this(segment, key, owner, false, numberOfBackups, KeyStateMetadata.received(entryMetadata, expirationTime));
+   }
+
+   private IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration,
+                                      int numberOfBackups, KeyStateMetadata metadata) {
       this.keyInfo = new IracManagerKeyInfo(segment, key, owner);
       this.expiration = expiration;
+      this.metadata = metadata;
       BitSet backupMissing = new BitSet(numberOfBackups);
       backupMissing.set(0, numberOfBackups);
       this.backupMissing = backupMissing;
@@ -70,6 +95,19 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
    @Override
    public boolean isStateTransfer() {
       return false;
+   }
+
+   @Override
+   public KeyStateMetadata getMetadata() {
+      return metadata;
+   }
+
+   @Override
+   public void setReceivedLifespan(IracMetadata entryMetadata, long expirationTime) {
+      IracEntryVersion current = metadata.version();
+      if (current == null || current.equals(entryMetadata.getVersion())) {
+         metadata = KeyStateMetadata.received(entryMetadata, expirationTime);
+      }
    }
 
    @Override
@@ -128,6 +166,7 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
             ", key=" + toStr(keyInfo.getKey()) +
             ", owner=" + keyInfo.getOwner() +
             ", expiration=" + expiration +
+            ", metadata=" + metadata +
             ", isStateTransfer=" + isStateTransfer() +
             ", status=" + status +
             '}';

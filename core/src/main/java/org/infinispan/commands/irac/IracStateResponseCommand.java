@@ -52,7 +52,18 @@ public class IracStateResponseCommand extends BaseIracCommand {
    }
 
    public void add(IracManagerKeyInfo keyInfo, IracMetadata tombstone) {
-      stateCollection.add(new State(keyInfo, tombstone));
+      stateCollection.add(new State(keyInfo, tombstone, null, null));
+   }
+
+   /**
+    * Adds the state of a key without a tombstone whose entry has a lifespan.
+    *
+    * @param keyInfo           The key's {@link IracManagerKeyInfo}.
+    * @param entryMetadata     The {@link IracMetadata} of the entry.
+    * @param remainingLifespan The remaining lifespan of the entry, in milliseconds. Zero if it has already expired.
+    */
+   public void addWithLifespan(IracManagerKeyInfo keyInfo, IracMetadata entryMetadata, long remainingLifespan) {
+      stateCollection.add(new State(keyInfo, null, Objects.requireNonNull(entryMetadata), remainingLifespan));
    }
 
    @Override
@@ -68,15 +79,26 @@ public class IracStateResponseCommand extends BaseIracCommand {
             '}';
    }
 
+   /**
+    * The state of a pending key.
+    *
+    * @param keyInfo           The key's {@link IracManagerKeyInfo}.
+    * @param tombstone         The key's tombstone, or {@code null}.
+    * @param entryMetadata     The {@link IracMetadata} of the entry, if it has a lifespan, or {@code null}.
+    * @param remainingLifespan The remaining lifespan of the entry, in milliseconds, or {@code null} if unknown. It is
+    *                          an object, so a state sent by a node without this field is read as unknown.
+    */
    @Proto
    @ProtoTypeId(ProtoStreamTypeIds.IRAC_STATE_RESPONSE_COMMAND_STATE)
-   public record State(IracManagerKeyInfo keyInfo, IracMetadata tombstone) {
+   public record State(IracManagerKeyInfo keyInfo, IracMetadata tombstone, IracMetadata entryMetadata,
+                       Long remainingLifespan) {
       public State {
          Objects.requireNonNull(keyInfo);
       }
 
       void apply(IracManager manager) {
-         manager.receiveState(keyInfo.getSegment(), keyInfo.getKey(), keyInfo.getOwner(), tombstone);
+         manager.receiveState(keyInfo.getSegment(), keyInfo.getKey(), keyInfo.getOwner(), tombstone, entryMetadata,
+               remainingLifespan == null ? -1 : remainingLifespan);
       }
    }
 }

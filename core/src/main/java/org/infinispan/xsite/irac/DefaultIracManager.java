@@ -28,6 +28,7 @@ import org.infinispan.commands.RequestUUID;
 import org.infinispan.commands.irac.IracCleanupKeysCommand;
 import org.infinispan.commands.irac.IracStateResponseCommand;
 import org.infinispan.commands.remote.CacheRpcCommand;
+import org.infinispan.commons.time.TimeService;
 import org.infinispan.commons.util.IntSet;
 import org.infinispan.commons.util.Util;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
@@ -35,7 +36,10 @@ import org.infinispan.commons.util.concurrent.CompletionStages;
 import org.infinispan.configuration.cache.BackupConfiguration;
 import org.infinispan.configuration.cache.Configuration;
 import org.infinispan.configuration.cache.XSiteStateTransferConfiguration;
+import org.infinispan.container.entries.ExpiryHelper;
 import org.infinispan.container.entries.InternalCacheEntry;
+import org.infinispan.container.impl.InternalDataContainer;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.container.versioning.irac.IracTombstoneManager;
 import org.infinispan.distribution.DistributionInfo;
 import org.infinispan.distribution.LocalizedCacheTopology;
@@ -62,6 +66,7 @@ import org.infinispan.remoting.transport.XSiteResponse;
 import org.infinispan.topology.CacheTopology;
 import org.infinispan.util.ExponentialBackOff;
 import org.infinispan.util.ExponentialBackOffImpl;
+import org.infinispan.util.IracUtils;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 import org.infinispan.xsite.XSiteBackup;
@@ -119,6 +124,10 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
    IracTombstoneManager iracTombstoneManager;
    @Inject
    PersistenceManager persistenceManager;
+   @Inject
+   InternalDataContainer<Object, Object> dataContainer;
+   @Inject
+   TimeService timeService;
 
    private final Map<Object, IracManagerKeyState> updatedKeys;
    private final Collection<IracXSiteBackup> asyncBackups;
@@ -157,8 +166,8 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
    }
 
    @Override
-   public void trackUpdatedKey(int segment, Object key, RequestUUID owner) {
-      trackState(new IracManagerKeyChangedState(segment, key, owner, false, asyncBackups.size()));
+   public void trackUpdatedKey(int segment, Object key, RequestUUID owner, IracEntryVersion version) {
+      trackState(new IracManagerKeyChangedState(segment, key, owner, false, asyncBackups.size(), version));
    }
 
    @Override
@@ -248,9 +257,29 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
    }
 
    @Override
-   public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone) {
+   public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone,
+                            IracMetadata entryMetadata, long remainingLifespan) {
       iracTombstoneManager.storeTombstoneIfAbsent(segment, key, tombstone);
-      updatedKeys.putIfAbsent(key, new IracManagerKeyChangedState(segment, key, owner, false, asyncBackups.size()));
+      long expirationTime = entryMetadata == null || remainingLifespan < 0 ?
+            -1 :
+            expirationTime(timeService.wallClockTime(), remainingLifespan);
+      updatedKeys.compute(key, (ignored, existing) -> {
+         if (existing == null) {
+            return new IracManagerKeyChangedState(segment, key, owner, asyncBackups.size(), entryMetadata,
+                  expirationTime);
+         }
+         // The same update, received again with the entry's lifespan. The lifespan is set in the pending state instead
+         // of replacing it, since it may be in flight, and it is ignored if the version does not match. A different
+         // update is more recent and it is kept, since the previous owner does not know about it.
+         if (entryMetadata != null && existing.getOwner().equals(owner)) {
+            existing.setReceivedLifespan(entryMetadata, expirationTime);
+         }
+         return existing;
+      });
+      if (log.isTraceEnabled()) {
+         log.tracef("[IRAC] State received for key %s. Owner=%s, metadata=%s, expirationTime=%d, current=%s",
+               Util.toStr(key), owner, entryMetadata, expirationTime, updatedKeys.get(key));
+      }
       iracExecutor.run();
    }
 
@@ -318,9 +347,20 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
       RpcOptions rpcOptions = rpcManager.getSyncRpcOptions();
       var rspCollector = ignoreLeavers();
       IracStateResponseCommand cmd = commandsFactory.buildIracStateResponseCommand(batch.size());
+      long now = timeService.wallClockTime();
       for (IracManagerKeyState state : batch) {
          IracMetadata tombstone = iracTombstoneManager.getTombstone(state.getKey());
-         cmd.add(state.getKeyInfo(), tombstone);
+         EntryLifespan lifespan = tombstone == null ? findEntryLifespan(state, now) : null;
+         if (lifespan == null) {
+            cmd.add(state.getKeyInfo(), tombstone);
+         } else {
+            // The entry may expire before state transfer copies it to the new owner, which skips expired entries.
+            // The new owner needs to know when it expires to replicate the expiration.
+            if (log.isTraceEnabled()) {
+               log.tracef("[IRAC] Sending state with %s to %s. State=%s", lifespan, dst, state);
+            }
+            cmd.addWithLifespan(state.getKeyInfo(), lifespan.metadata(), lifespan.remaining());
+         }
       }
       return Completable.fromCompletionStage(rpcManager.invokeCommand(dst, cmd, rspCollector, rpcOptions)
             .exceptionally(throwable -> {
@@ -420,12 +460,105 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
    private Maybe<IracStateData> fetchEntry(IracManagerKeyState state) {
       CompletionStage<IracStateData> cs = clusteringDependentLogic.getEntryLoader()
             .loadAndStoreInDataContainer(state.getKey(), state.getSegment())
-            .thenApply(e -> new IracStateData(state, e, iracTombstoneManager.getTombstone(state.getKey())));
+            .thenApply(e -> new IracStateData(state, e, findTombstone(state, e)));
       return Maybe.fromCompletionStage(cs)
             .doOnError(t -> {
                log.debugf(t, "[IRAC] Failed to load entry to send to remote sites. It will be retried. State=%s", state);
                state.retry();
             });
+   }
+
+   /**
+    * Returns the tombstone to send for a key.
+    * <p>
+    * If the entry is missing and there is no tombstone, the entry may have expired before it was removed, for example,
+    * in a previous owner, which state transfer skips. If the update's lifespan has passed, its {@link IracMetadata} is
+    * returned instead, and the expiration is sent to the remote sites as a remove.
+    *
+    * @param state The key's state.
+    * @param entry The entry loaded, or {@code null} if it is missing.
+    * @return The {@link IracMetadata} to send with a remove, or {@code null}.
+    */
+   private IracMetadata findTombstone(IracManagerKeyState state, InternalCacheEntry<Object, Object> entry) {
+      IracMetadata tombstone = iracTombstoneManager.getTombstone(state.getKey());
+      if (tombstone != null || entry != null || state.isExpiration()) {
+         return tombstone;
+      }
+      EntryLifespan lifespan = findEntryLifespan(state, timeService.wallClockTime());
+      if (lifespan == null || !lifespan.isExpired()) {
+         return null;
+      }
+      if (log.isTraceEnabled()) {
+         log.tracef("[IRAC] The lifespan of the update has passed, sending a remove. State=%s", state);
+      }
+      // The metadata is only sent to the remote site(s). It is intentionally not stored in the tombstone manager: the
+      // tombstone would belong to an old update, and it could be left behind, unresolved, when a new entry is written
+      // for the key. Since the entry is missing and there is no tombstone, an update for this key received from a remote
+      // site is applied without comparing versions.
+      return lifespan.metadata();
+   }
+
+   /**
+    * Finds the lifespan of the update tracked by the {@code state}.
+    * <p>
+    * The entry in this node is used only if it was written by the same update, that is, its {@link IracEntryVersion}
+    * is the one tracked. A concurrent update changes the version, and its own state replaces this one. Otherwise, the
+    * lifespan received from the previous owner is used.
+    *
+    * @param state The key's state.
+    * @param now   The current wall clock time.
+    * @return The update's {@link EntryLifespan}, or {@code null} if it has no lifespan or if it is unknown.
+    */
+   private EntryLifespan findEntryLifespan(IracManagerKeyState state, long now) {
+      KeyStateMetadata stateMetadata = state.getMetadata();
+      InternalCacheEntry<Object, Object> entry = dataContainer.peek(state.getSegment(), state.getKey());
+      if (entry != null) {
+         IracMetadata metadata = IracUtils.findIracMetadataFromCacheEntry(entry).orElse(null);
+         IracEntryVersion version = stateMetadata.version();
+         if (entry.getLifespan() < 0 || metadata == null || version == null || !version.equals(metadata.getVersion())) {
+            if (log.isTraceEnabled()) {
+               log.tracef("[IRAC] No lifespan found for key %s. Entry lifespan=%d, entry metadata=%s, state=%s",
+                     Util.toStr(state.getKey()), entry.getLifespan(), metadata, state);
+            }
+            return null;
+         }
+         // the same check as the entry's own expiration, so an entry expired in this node is never sent as alive
+         long remaining = ExpiryHelper.isExpiredMortal(entry.getLifespan(), entry.getCreated(), now) ?
+               0 :
+               entry.getCreated() + entry.getLifespan() - now;
+         return new EntryLifespan(metadata, Math.max(0, remaining));
+      }
+      if (!stateMetadata.hasReceivedLifespan()) {
+         if (log.isTraceEnabled()) {
+            log.tracef("[IRAC] No lifespan found for key %s. The entry is missing and no lifespan was received. State=%s",
+                  Util.toStr(state.getKey()), state);
+         }
+         return null;
+      }
+      return new EntryLifespan(stateMetadata.entryMetadata(), Math.max(0, stateMetadata.expirationTime() - now));
+   }
+
+   /**
+    * Checks if the update tracked by the {@code state} has a lifespan that has not passed yet.
+    * <p>
+    * The previous owner measures the remaining lifespan when it sends the state, so state transfer may skip the expired
+    * entry a little before the lifespan received passes. The entry is then missing, without a tombstone, and the
+    * remove is sent once the lifespan passes.
+    *
+    * @param state The key's state.
+    * @return {@code true} if the update's lifespan is known and has not passed yet.
+    */
+   private boolean expiresLater(IracManagerKeyState state) {
+      EntryLifespan lifespan = findEntryLifespan(state, timeService.wallClockTime());
+      return lifespan != null && !lifespan.isExpired();
+   }
+
+   /**
+    * @return The wall clock time when an entry with the {@code remaining} lifespan expires, or {@link Long#MAX_VALUE}
+    * if it is too large to be added to {@code now}.
+    */
+   private static long expirationTime(long now, long remaining) {
+      return remaining > Long.MAX_VALUE - now ? Long.MAX_VALUE : now + remaining;
    }
 
    /**
@@ -558,6 +691,10 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
     * and the key is discarded. Otherwise, the entry may be temporarily missing while passivation is still in progress
     * after an eviction, and the key is kept to be retried for as long as the entry is missing.
     * </p>
+    * <p>
+    * A key whose lifespan has not passed yet is also kept, even without a store, since its expiration is sent to the
+    * remote site(s) once the lifespan passes. See {@link #expiresLater(IracManagerKeyState)}.
+    * </p>
     *
     * @param batch  The keys loaded in this round.
     * @param toSend Receives the keys with an entry or a tombstone to send to the remote site(s).
@@ -575,7 +712,8 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
             continue;
          }
 
-         if (!hasLoadableStore) {
+         // A key whose lifespan has not passed yet is kept, and the remove is sent once it passes.
+         if (!hasLoadableStore && !expiresLater(data.state)) {
             if (log.isDebugEnabled()) {
                // Intentionally logs the key with Util.toStr().
                // It could cause line breaks in the logs, but we want the full key logged here.
@@ -866,6 +1004,18 @@ public class DefaultIracManager implements IracManager, JmxStatisticsExposer {
       }
       IracCleanupKeysCommand cmd = commandsFactory.buildIracCleanupKeyCommand(toCleanup);
       rpcManager.sendTo(origin, cmd, DeliverOrder.NONE);
+   }
+
+   /**
+    * The lifespan of an update.
+    *
+    * @param metadata  The {@link IracMetadata} of the update.
+    * @param remaining The remaining lifespan, in milliseconds. Zero if it has expired.
+    */
+   private record EntryLifespan(IracMetadata metadata, long remaining) {
+      boolean isExpired() {
+         return remaining == 0;
+      }
    }
 
    private record IracStateData(IracManagerKeyState state, InternalCacheEntry<Object, Object> entry,
