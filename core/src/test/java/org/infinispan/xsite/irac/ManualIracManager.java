@@ -12,6 +12,7 @@ import java.util.function.BiConsumer;
 import org.infinispan.Cache;
 import org.infinispan.commands.RequestUUID;
 import org.infinispan.commons.util.IntSet;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.xsite.statetransfer.XSiteState;
@@ -43,11 +44,11 @@ public class ManualIracManager extends ControlledIracManager {
    }
 
    @Override
-   public void trackUpdatedKey(int segment, Object key, RequestUUID owner) {
+   public void trackUpdatedKey(int segment, Object key, RequestUUID owner, IracEntryVersion version) {
       if (enabled) {
-         pendingKeys.put(key, new PendingKeyRequest(key, owner, segment, false));
+         pendingKeys.put(key, new PendingKeyRequest(key, owner, segment, false, version));
       } else {
-         super.trackUpdatedKey(segment, key, owner);
+         super.trackUpdatedKey(segment, key, owner, version);
       }
    }
 
@@ -127,7 +128,7 @@ public class ManualIracManager extends ControlledIracManager {
          super.trackExpiredKey(request.getSegment(), request.getKey(), request.getOwner());
          return;
       }
-      super.trackUpdatedKey(request.getSegment(), request.getKey(), request.getOwner());
+      super.trackUpdatedKey(request.getSegment(), request.getKey(), request.getOwner(), request.getMetadata().version());
    }
 
    private void send(StateTransferRequest request) {
@@ -165,10 +166,22 @@ public class ManualIracManager extends ControlledIracManager {
 
       private final IracManagerKeyInfo keyInfo;
       private final boolean expiration;
+      private final KeyStateMetadata metadata;
 
       protected PendingKeyRequest(Object key, RequestUUID owner, int segment, boolean expiration) {
+         this(key, owner, segment, expiration, null);
+      }
+
+      protected PendingKeyRequest(Object key, RequestUUID owner, int segment, boolean expiration,
+                                  IracEntryVersion version) {
          keyInfo = new IracManagerKeyInfo(segment, key, owner);
          this.expiration = expiration;
+         this.metadata = KeyStateMetadata.tracked(version);
+      }
+
+      @Override
+      public KeyStateMetadata getMetadata() {
+         return metadata;
       }
 
       @Override

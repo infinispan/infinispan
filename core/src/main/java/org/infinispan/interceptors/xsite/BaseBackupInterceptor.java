@@ -1,10 +1,12 @@
 package org.infinispan.interceptors.xsite;
 
 import java.util.concurrent.CompletionStage;
+import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
 import org.infinispan.commands.CommandsFactory;
 import org.infinispan.commands.FlagAffectedCommand;
+import org.infinispan.commands.RequestUUID;
 import org.infinispan.commands.SegmentSpecificCommand;
 import org.infinispan.commands.VisitableCommand;
 import org.infinispan.commands.tx.CommitCommand;
@@ -14,6 +16,7 @@ import org.infinispan.commands.write.RemoveExpiredCommand;
 import org.infinispan.commands.write.WriteCommand;
 import org.infinispan.commons.util.SegmentAwareKey;
 import org.infinispan.container.entries.CacheEntry;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.context.InvocationContext;
 import org.infinispan.context.impl.FlagBitSets;
 import org.infinispan.context.impl.TxInvocationContext;
@@ -25,6 +28,8 @@ import org.infinispan.interceptors.InvocationStage;
 import org.infinispan.interceptors.InvocationSuccessAction;
 import org.infinispan.interceptors.InvocationSuccessFunction;
 import org.infinispan.interceptors.locking.ClusteringDependentLogic;
+import org.infinispan.metadata.impl.IracMetadata;
+import org.infinispan.metadata.impl.PrivateMetadata;
 import org.infinispan.transaction.impl.LocalTransaction;
 import org.infinispan.transaction.impl.RemoteTransaction;
 import org.infinispan.transaction.impl.TransactionTable;
@@ -139,14 +144,16 @@ public abstract class BaseBackupInterceptor extends DDAsyncInterceptor {
       int segment = dataWriteCommand.getSegment();
       if (clusteringDependentLogic.getCacheTopology().getSegmentDistribution(segment).isPrimary()) {
          //primary owner always tracks updates to the remote sites (and sends the update in the background)
-         iracManager.trackUpdatedKey(segment, dataWriteCommand.getKey(), dataWriteCommand.getCommandInvocationId().getRequestUUID());
+         iracManager.trackUpdatedKey(segment, dataWriteCommand.getKey(), dataWriteCommand.getCommandInvocationId().getRequestUUID(),
+               iracVersion(dataWriteCommand, dataWriteCommand.getKey()));
          CacheEntry<?,?> entry = ctx.lookupEntry(dataWriteCommand.getKey());
          WriteCommand crossSiteCommand = createCommandForXSite(entry, segment, dataWriteCommand.getFlagsBitSet());
          return backupSender.backupWrite(crossSiteCommand, dataWriteCommand).thenReturn(ctx, dataWriteCommand, rv);
       } else if (!ctx.isOriginLocal()) {
          // backup owners need to keep track of the update in the remote context for ASYNC cross-site
          // if backup owner == originator, we don't want to track the key again when ctx.isOriginLocal==true
-         iracManager.trackUpdatedKey(segment, dataWriteCommand.getKey(), dataWriteCommand.getCommandInvocationId().getRequestUUID());
+         iracManager.trackUpdatedKey(segment, dataWriteCommand.getKey(), dataWriteCommand.getCommandInvocationId().getRequestUUID(),
+               iracVersion(dataWriteCommand, dataWriteCommand.getKey()));
       }
       return rv;
    }
@@ -180,11 +187,43 @@ public abstract class BaseBackupInterceptor extends DDAsyncInterceptor {
       }
    }
 
-   public Stream<SegmentAwareKey<?>> keysFromMods(Stream<WriteCommand> modifications) {
-      return modifications
+   /**
+    * Tracks the keys modified by a transaction, owned by this node, to be sent to the remote sites.
+    * <p>
+    * The {@link IracEntryVersion} written to each key is read from the modification.
+    *
+    * @param modifications The transaction's modifications.
+    * @param owner         The transaction's {@link RequestUUID}.
+    */
+   void trackKeysFromMods(Stream<WriteCommand> modifications, RequestUUID owner) {
+      trackKeysFromMods(modifications, owner, (command, key) -> iracVersion(command, key.getKey()));
+   }
+
+   /**
+    * Tracks the keys modified by a transaction, owned by this node, to be sent to the remote sites.
+    *
+    * @param modifications The transaction's modifications.
+    * @param owner         The transaction's {@link RequestUUID}.
+    * @param version       Returns the {@link IracEntryVersion} the modification wrote to the key, or {@code null} if
+    *                      unknown.
+    */
+   void trackKeysFromMods(Stream<WriteCommand> modifications, RequestUUID owner,
+                          BiFunction<WriteCommand, SegmentAwareKey<?>, IracEntryVersion> version) {
+      modifications
             .filter(WriteCommand::isSuccessful)
             .filter(BaseBackupInterceptor::backupToRemoteSite)
-            .flatMap(this::keyStream)
-            .filter(this::isWriteOwner);
+            .forEach(command -> keyStream(command)
+                  .filter(this::isWriteOwner)
+                  .forEach(key -> iracManager.trackUpdatedKey(key.getSegment(), key.getKey(), owner,
+                        version.apply(command, key))));
+   }
+
+   /**
+    * @return The {@link IracEntryVersion} the {@code command} wrote to the {@code key}, or {@code null} if unknown.
+    */
+   static IracEntryVersion iracVersion(WriteCommand command, Object key) {
+      PrivateMetadata metadata = command.getInternalMetadata(key);
+      IracMetadata iracMetadata = metadata == null ? null : metadata.iracMetadata();
+      return iracMetadata == null ? null : iracMetadata.getVersion();
    }
 }

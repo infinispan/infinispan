@@ -7,6 +7,7 @@ import java.util.stream.Stream;
 
 import org.infinispan.commands.RequestUUID;
 import org.infinispan.commons.util.IntSet;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.factories.scopes.Scope;
 import org.infinispan.factories.scopes.Scopes;
 import org.infinispan.metadata.impl.IracMetadata;
@@ -30,8 +31,8 @@ public class ControlledIracManager implements IracManager {
    }
 
    @Override
-   public void trackUpdatedKey(int segment, Object key, RequestUUID owner) {
-      actual.trackUpdatedKey(segment, key, owner);
+   public void trackUpdatedKey(int segment, Object key, RequestUUID owner, IracEntryVersion version) {
+      actual.trackUpdatedKey(segment, key, owner, version);
    }
 
    @Override
@@ -65,8 +66,9 @@ public class ControlledIracManager implements IracManager {
    }
 
    @Override
-   public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone) {
-      actual.receiveState(segment, key, owner, tombstone);
+   public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone,
+                            IracMetadata entryMetadata, long remainingLifespan) {
+      actual.receiveState(segment, key, owner, tombstone, entryMetadata, remainingLifespan);
    }
 
    @Override

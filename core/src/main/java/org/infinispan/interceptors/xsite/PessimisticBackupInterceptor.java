@@ -55,8 +55,7 @@ public class PessimisticBackupInterceptor extends BaseBackupInterceptor {
       return makeStage(asyncInvokeNext(ctx, command, stage))
             .thenApply(ctx, command, (rCtx, rCommand, rv) -> {
                //for async, all nodes need to keep track of the updates keys after it is applied locally.
-               keysFromMods(rCommand.getModifications().stream())
-                     .forEach(key -> iracManager.trackUpdatedKey(key.getSegment(), key.getKey(), requestUUID));
+               trackKeysFromMods(rCommand.getModifications().stream(), requestUUID);
                return rv;
             });
    }
