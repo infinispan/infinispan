@@ -38,7 +38,7 @@ public class DistServerBackupWriteResponseTest extends BaseDistFunctionalTest<Ob
    }
 
    public void testRemoveBackupResponseContainsNoValues() {
-      MagicKey key = getKeyForCache(c1, c2);
+      MagicKey key = getKeyForCache(c1);
       c1.put(key, "value");
 
       EmbeddedCacheManager cm = manager(0);
