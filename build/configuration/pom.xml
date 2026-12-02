@@ -322,8 +322,17 @@
                         if (script.exists()) {
                            try {
                               def proc = ['bash', script.absolutePath].execute()
+                              def out = new StringBuilder()
+                              def err = new StringBuilder()
+                              proc.consumeProcessOutput(out, err)
                               proc.waitForOrKill(30000)
-                              base = proc.in.text.trim()
+                              def candidate = out.toString().trim()
+                              // Only trust a clean exit whose output is a git commit id. Otherwise
+                              // (no bash, or a non-functional bash such as the WSL launcher on
+                              // Windows, which prints an error to stdout) fall back to skipping.
+                              if (proc.exitValue() == 0 && candidate ==~ /[0-9a-f]{40,64}/) {
+                                 base = candidate
+                              }
                            } catch (Throwable t) {
                               log.warn('Spotless ratchet base detection failed: ' + t.message)
                            }
