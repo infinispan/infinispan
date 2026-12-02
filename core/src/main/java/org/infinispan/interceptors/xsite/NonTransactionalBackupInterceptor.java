@@ -159,7 +159,8 @@ public class NonTransactionalBackupInterceptor extends BaseBackupInterceptor {
          if (info.isPrimary() || (!ctx.isOriginLocal() && info.isWriteOwner())) {
             // track the update for the ASYNC cross-site
             // backup owner only track updates when the context is remote.
-            iracManager.trackUpdatedKey(info.segmentId(), key, writeCommand.getCommandInvocationId().getRequestUUID());
+            iracManager.trackUpdatedKey(info.segmentId(), key, writeCommand.getCommandInvocationId().getRequestUUID(),
+                  iracVersion(writeCommand, key));
          }
          if (!info.isPrimary()) {
             if (log.isTraceEnabled()) {

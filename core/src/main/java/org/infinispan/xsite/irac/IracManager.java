@@ -6,6 +6,7 @@ import java.util.stream.Stream;
 
 import org.infinispan.commands.RequestUUID;
 import org.infinispan.commons.util.IntSet;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.factories.scopes.Scope;
 import org.infinispan.factories.scopes.Scopes;
 import org.infinispan.metadata.impl.IracMetadata;
@@ -32,11 +33,12 @@ public interface IracManager {
     * @param segment The key's segment.
     * @param key     The key changed.
     * @param owner   The lock owner who updated the key.
+    * @param version The {@link IracEntryVersion} the update wrote, or {@code null} if unknown.
     */
-   void trackUpdatedKey(int segment, Object key, RequestUUID owner);
+   void trackUpdatedKey(int segment, Object key, RequestUUID owner, IracEntryVersion version);
 
    /**
-    * Similar to {@link #trackUpdatedKey(int, Object, RequestUUID)} but it tracks expired keys instead.
+    * Similar to {@link #trackUpdatedKey(int, Object, RequestUUID, IracEntryVersion)} but it tracks expired keys instead.
     * <p>
     * Expired key need a different conflict resolution algorithm since remove expired should never win any conflict.
     *
@@ -49,7 +51,7 @@ public interface IracManager {
    /**
     * Tracks a set of keys to be sent to the remote site.
     * <p>
-    * There is no much difference between this method and {@link #trackUpdatedKey(int, Object, RequestUUID)}. It just returns
+    * There is no much difference between this method and {@link #trackUpdatedKey(int, Object, RequestUUID, IracEntryVersion)}. It just returns
     * a {@link CompletionStage} to notify when the keys were sent. It is required by the cross-site state transfer
     * protocol to know when it has finish.
     *
@@ -91,13 +93,21 @@ public interface IracManager {
 
    /**
     * Receives the state related to the {@code key}.
+    * <p>
+    * If the entry has a lifespan, the previous owner sends the entry's {@link IracMetadata} with its remaining lifespan.
+    * The entry may expire before state transfer copies it to this node, and this information allows this node to
+    * replicate the expiration to the remote sites.
     *
-    * @param segment   The key's segment.
-    * @param key       The key modified.
-    * @param owner     The last {@code lockOwner}.
-    * @param tombstone The tombstone (can be {@code null})
+    * @param segment           The key's segment.
+    * @param key               The key modified.
+    * @param owner             The last {@code lockOwner}.
+    * @param tombstone         The tombstone (can be {@code null})
+    * @param entryMetadata     The {@link IracMetadata} of the entry with a lifespan (can be {@code null}).
+    * @param remainingLifespan The remaining lifespan of the entry, in milliseconds, or a negative value if unknown.
+    *                          Zero means the entry has already expired.
     */
-   void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone);
+   void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone, IracMetadata entryMetadata,
+                     long remainingLifespan);
 
    /**
     * Checks if the given key is expired on all other sites. If the key is expired on all other sites this will return
