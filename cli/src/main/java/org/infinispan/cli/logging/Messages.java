@@ -304,6 +304,9 @@ public interface Messages {
    @Message("Warning: could not remove credentials: %s")
    String cannotRemoveCredentials(String message);
 
+   @Message("Failed to remove credentials")
+   IllegalStateException failedToRemoveCredentials(@Cause CredentialStoreException e);
+
    @Message("Failed to load bookmarks")
    IllegalStateException bookmarkLoadFailure(@Cause IOException e);
 

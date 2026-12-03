@@ -87,6 +87,9 @@ public class Bookmark extends CliCommand {
       @Option(hasValue = false, description = "Whether to trust all server certificates", name = "trustall")
       boolean trustAll;
 
+      @Option(hasValue = false, description = "Removes any passwords previously stored for the bookmark", name = "clear-secrets")
+      boolean clearSecrets;
+
       @Option(name = "hostname-verifier", description = "A regular expression used to match hostnames when connecting to SSL/TLS-enabled servers")
       String hostnameVerifier;
 
@@ -181,12 +184,22 @@ public class Bookmark extends CliCommand {
          setIfPresent(bookmarks, name, "keystore", keystore);
          if (trustAll) {
             bookmarks.setProperty(name + ".trustall", "true");
+         } else {
+            // The flag cannot distinguish "not specified" from "false", so always reset it when updating
+            bookmarks.remove(name + ".trustall");
          }
          setIfPresent(bookmarks, name, "hostname-verifier", hostnameVerifier);
          saveBookmarks(invocation, bookmarks);
 
          // Store secrets in the credential store
          boolean hasSecrets = password != null || truststorePassword != null || keystorePassword != null;
+         if (clearSecrets) {
+            try {
+               removeSecrets(context, name);
+            } catch (CredentialStoreException e) {
+               throw Messages.MSG.failedToRemoveCredentials(e);
+            }
+         }
          if (hasSecrets) {
             try {
                KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, true);
@@ -237,20 +250,10 @@ public class Bookmark extends CliCommand {
          saveBookmarks(invocation, bookmarks);
 
          // Remove secrets from credential store if it exists
-         Path storePath = invocation.getContext().configPath().resolve(CREDENTIAL_STORE_FILE);
-         if (Files.exists(storePath)) {
-            try {
-               KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, false);
-               for (String secretKey : SECRET_KEYS) {
-                  String alias = credentialAlias(name, secretKey);
-                  if (store.exists(alias, PasswordCredential.class)) {
-                     store.remove(alias, PasswordCredential.class, null, null);
-                  }
-               }
-               store.flush();
-            } catch (CredentialStoreException e) {
-               invocation.errorln(Messages.MSG.cannotRemoveCredentials(e.getMessage()));
-            }
+         try {
+            removeSecrets(context, name);
+         } catch (CredentialStoreException e) {
+            invocation.errorln(Messages.MSG.cannotRemoveCredentials(e.getMessage()));
          }
 
          invocation.println(Messages.MSG.bookmarkRemoved(name));
@@ -426,6 +429,25 @@ public class Bookmark extends CliCommand {
       if (value != null) {
          String alias = credentialAlias(bookmarkName, secretKey);
          store.store(alias, new PasswordCredential(ClearPassword.createRaw(ClearPassword.ALGORITHM_CLEAR, value.toCharArray())), null);
+      }
+   }
+
+   private static void removeSecrets(Context context, String bookmarkName) throws CredentialStoreException {
+      Path storePath = context.configPath().resolve(CREDENTIAL_STORE_FILE);
+      if (!Files.exists(storePath)) {
+         return;
+      }
+      KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, false);
+      removeSecrets(store, bookmarkName);
+      store.flush();
+   }
+
+   private static void removeSecrets(KeyStoreCredentialStore store, String bookmarkName) throws CredentialStoreException {
+      for (String secretKey : SECRET_KEYS) {
+         String alias = credentialAlias(bookmarkName, secretKey);
+         if (store.exists(alias, PasswordCredential.class)) {
+            store.remove(alias, PasswordCredential.class, null, null);
+         }
       }
    }
 
