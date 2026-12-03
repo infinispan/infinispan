@@ -568,10 +568,17 @@ public class RespBxPOPTest extends SingleNodeRespBaseTest {
 
       KeyValue<String, List<String>> response = rf.get(10, TimeUnit.SECONDS);
 
-      assertThat(response.getKey()).isEqualTo(key1);
-      assertThat(response.getValue()).containsExactlyInAnyOrder("v2-1", "v1-1");
-      assertThat(redis.lrange(key1, 0, -1)).isEmpty();
-      assertThat(redis.lrange(key2, 0, -1)).containsExactly("v3-2", "v2-2", "v1-2");
+      // Polling is independent for each key, so either list can satisfy the blocking pop.
+      assertThat(response.getKey()).isIn(key1, key2);
+      if (key1.equals(response.getKey())) {
+         assertThat(response.getValue()).containsExactlyInAnyOrder("v2-1", "v1-1");
+         assertThat(redis.lrange(key1, 0, -1)).isEmpty();
+         assertThat(redis.lrange(key2, 0, -1)).containsExactly("v3-2", "v2-2", "v1-2");
+      } else {
+         assertThat(response.getValue()).containsExactlyInAnyOrder("v3-2", "v2-2", "v1-2");
+         assertThat(redis.lrange(key1, 0, -1)).containsExactly("v2-1", "v1-1");
+         assertThat(redis.lrange(key2, 0, -1)).isEmpty();
+      }
       verifyListenerUnregistered();
    }
 
