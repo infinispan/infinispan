@@ -276,6 +276,44 @@ public class BookmarkTest {
    }
 
    @Test
+   public void testUpdateClearsStoredSecrets() throws Exception {
+      if (cli.isProcess()) return;
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=hotrod://host:11222", "--password=secret")) {
+         assertEquals(0, terminal.exitCode());
+      }
+      KeyStoreCredentialStore store = Credentials.getKeyStoreCredentialStore(
+            cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+      assertCredential(store, "bookmark.secure.password", "secret");
+
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=hotrod://host:11222", "--clear-secrets")) {
+         assertEquals(0, terminal.exitCode());
+      }
+
+      store = Credentials.getKeyStoreCredentialStore(
+            cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+      assertFalse(store.exists("bookmark.secure.password", PasswordCredential.class));
+      try (CliTerminal terminal = cli.run("bookmark", "get", "secure")) {
+         assertEquals(0, terminal.exitCode());
+         assertThat(terminal.output()).doesNotContain("password = ");
+      }
+   }
+
+   @Test
+   public void testUpdateResetsStaleTrustAll() throws Exception {
+      if (cli.isProcess()) return;
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=https://host:11222", "--trustall")) {
+         assertEquals(0, terminal.exitCode());
+      }
+      assertEquals("true", loadProps().getProperty("secure.trustall"));
+
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=https://host:11222")) {
+         assertEquals(0, terminal.exitCode());
+      }
+
+      assertNull(loadProps().getProperty("secure.trustall"));
+   }
+
+   @Test
    public void testCredentialStoreFilePermissions() throws Exception {
       if (cli.isProcess()) return;
       try (CliTerminal terminal = cli.run("bookmark", "set", "permtest", "--url=hotrod://host:11222", "--password=secret")) {
