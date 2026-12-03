@@ -18,6 +18,13 @@ contain `://`, the CLI treats it as a bookmark name and resolves the URL,
 credentials, and SSL/TLS settings from the stored bookmark. Command-line
 options override bookmark values.
 
+WARNING: Do not pass passwords or other secrets as command-line arguments or
+include them in connection URLs.
+Command-line arguments can be captured in shell history, process listings, and
+logs.
+Omit credential options and enter the values at the prompts instead.
+Where possible, avoid passing usernames as command-line arguments as well.
+
 
 SYNOPSIS
 --------
@@ -55,16 +62,13 @@ The context path for the server REST connector. If unspecified, defaults to `/re
 
 EXAMPLES
 --------
-`connect 127.0.0.1:11322 -u test -p changeme` +
-Connects to a locally running server using a port offset of `100` and example
-credentials.
+`connect 127.0.0.1:11322` +
+Connects to a locally running server using a port offset of `100` and prompts
+for credentials if authentication is required.
 
 `connect prod` +
 Connects using a bookmark named `prod`. The URL, credentials, and SSL/TLS
 settings are loaded from the bookmark.
-
-`connect prod -u otheruser -p otherpass` +
-Connects using the `prod` bookmark but overrides the username and password.
 
 
 SEE ALSO

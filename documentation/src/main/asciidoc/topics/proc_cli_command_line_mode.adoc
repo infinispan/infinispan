@@ -1,0 +1,61 @@
+[id='cli-command-line-mode_{context}']
+= Running Commands in Command-Line Mode
+
+Run individual CLI commands directly from the operating system shell instead of starting an interactive session.
+Command-line mode is useful for scripts and automation because the CLI runs the command and then exits.
+You can run any CLI command or subcommand, such as [command]`bookmark set` or [command]`get`, in command-line mode.
+
+.Procedure
+
+. Specify any global options before the command name.
++
+Global options configure the CLI process and the connection for the command that follows.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh [GLOBAL_OPTIONS] COMMAND [COMMAND_OPTIONS] [ARGUMENTS]
+----
++
+[IMPORTANT]
+====
+You must specify global options before the command name.
+The CLI does not accept global options after the command name.
+====
+. Specify the command and any command options or arguments.
++
+For example, connect to a bookmark named `prod` and get an entry from the `mycache` cache:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh -c prod get --cache=mycache hello
+----
++
+You can use a URL instead of a bookmark and combine global connection options:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh -c https://server:11222 --trustall get --cache=mycache hello
+----
++
+If the server requires authentication, the CLI prompts for a username and password.
++
+[WARNING]
+====
+Do not pass passwords or other secrets as command-line arguments or include them in connection URLs.
+For more information, see <<cli-providing-credentials_getting-started>>.
+====
++
+The CLI establishes the connection only when the command requires it.
+Commands that operate on local configuration, such as [command]`bookmark`, [command]`config`, and [command]`credentials`, do not require a connection.
+. Run a batch file with the global `-f` option.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh -f batch
+----
+. Set system properties with the global `-D` option, for example to use a custom CLI storage directory:
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh -Dcli.dir=/path/to/cli/storage bookmark ls
+----
