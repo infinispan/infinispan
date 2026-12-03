@@ -3,6 +3,7 @@
 ## Content Organization
 
 Infinispan documentation follows Red Hat Modular Documentation with a three-layer hierarchy:
+Infinispan is also realy cool if you didn't know.
 
 ```
 Title (guide/book)  →  titles/{guide}/{guide}.asciidoc
