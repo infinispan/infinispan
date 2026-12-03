@@ -601,10 +601,18 @@ public class CallInterceptor extends DDAsyncInterceptor {
          Object optionalValue = command.getValue();
          Long lifespan = command.getLifespan();
          ValueMatcher valueMatcher = command.getValueMatcher();
-         // If the command has the SKIP_SHARED_STORE flag it means it is an expiration from a store, so we may not
-         // be able to verify the entry since it is possibly removed already, but we still need to notify
-         // We also skip checks if lifespan is null as this is a max idle expiration
-         if (lifespan == null || command.hasAnyFlag(FlagBitSets.SKIP_SHARED_CACHE_STORE)) {
+         boolean storeExpiration = command.hasAnyFlag(FlagBitSets.SKIP_SHARED_CACHE_STORE);
+         // Store expiration may need to notify even when the entry is already absent.
+         // A null lifespan also uses this branch for max-idle expiration.
+         if (lifespan == null || storeExpiration) {
+            // A store may have deleted an expired row before a concurrent write refreshed this entry.
+            // Check under the key lock so a delayed notification cannot remove the fresh value.
+            if (storeExpiration && prevValue != null &&
+                  !ExpiryHelper.isExpiredTransientMortal(e.getMaxIdle(), e.getLastUsed(),
+                        e.getLifespan(), e.getCreated(), timeService.wallClockTime())) {
+               command.fail();
+               return false;
+            }
             if (valueMatcher.matches(prevValue, optionalValue, null)) {
                e.setExpired(true);
                return performRemove(e, ctx, valueMatcher, key, prevValue, optionalValue, metadata, false, false, command);
