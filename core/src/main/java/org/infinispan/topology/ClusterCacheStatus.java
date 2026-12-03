@@ -156,14 +156,9 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
    public void queueRebalance(List<Address> newMembers) {
       acquireLock();
       try {
-         if (isRestoringStableTopology()) {
-            log.debugf("Postponing rebalance for cache %s, waiting for stable topology confirmations from %s",
-                  cacheName, restoredMembers);
-            return;
-         }
-
          if (newMembers != null && !newMembers.isEmpty() && totalCapacityFactors() != 0f) {
             log.debugf("Queueing rebalance for cache %s with members %s", cacheName, newMembers);
+            // Keep the request even while recovery prevents startQueuedRebalance from running it.
             queuedRebalanceMembers = newMembers;
 
             startQueuedRebalance();
@@ -1045,6 +1040,7 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
                   stableTopology.getMembers(), stableTopology.getMembersPersistentUUIDs());
             setStableTopology(commitStable);
             clusterTopologyManager.broadcastStableTopologyUpdate(cacheName, commitStable);
+            startQueuedRebalance();
             return;
          }
 
