@@ -160,8 +160,14 @@ public class RestClientConfiguration {
          sb.append('s');
       }
       sb.append("://");
-      if (security.authentication().enabled()) {
-         sb.append(security.authentication().username()).append(':').append(security.authentication().password()).append('@');
+      String username = security.authentication().username();
+      if (security.authentication().enabled() && username != null) {
+         sb.append(username);
+         char[] password = security.authentication().password();
+         if (password != null) {
+            sb.append(':').append(password);
+         }
+         sb.append('@');
       }
       for (int i = 0; i < servers.size(); i++) {
          if (i > 0) {

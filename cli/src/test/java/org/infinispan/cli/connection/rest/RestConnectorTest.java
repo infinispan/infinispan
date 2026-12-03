@@ -75,6 +75,20 @@ public class RestConnectorTest {
 
 
    @Test
+   public void testLocalConnectionEnablesAuthentication() {
+      RestConnector connector = new RestConnector();
+      RestConnection connection = (RestConnection) connector.getConnection(new ContextImpl(new Properties()), "-", null);
+      RestClientConfiguration configuration = connection.getConfiguration();
+      assertEquals(11222, configuration.servers().get(0).port());
+      assertEquals("localhost", configuration.servers().get(0).host());
+      // Authentication must be enabled (without credentials) so that the local realm can authenticate the user
+      assertTrue(configuration.security().authentication().enabled());
+      assertNull(configuration.security().authentication().username());
+      // Without credentials the URI must still be valid, as benchmark reuses it to resolve the protocol
+      assertEquals("http://localhost:11222", configuration.toURI());
+   }
+
+   @Test
    public void testEmptyUrl() {
       RestConnector connector = new RestConnector();
       RestConnection connection = (RestConnection) connector.getConnection(new ContextImpl(new Properties()), "", null);
