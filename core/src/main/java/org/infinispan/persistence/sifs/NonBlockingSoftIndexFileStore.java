@@ -266,8 +266,9 @@ public class NonBlockingSoftIndexFileStore<K, V> implements NonBlockingStore<K, 
          // Don't even try to rebuild index or read files if we are allowed to directly purge on startup
          if (ctx.canStoreDirectlyPurgeOnStartup()) {
             try {
-               fileProvider.clear();
+               // Invalidate the clean checkpoint before the first destructive purge operation.
                index.reset();
+               fileProvider.clear();
             } catch (IOException e) {
                throw log.cannotClearData(e);
             }

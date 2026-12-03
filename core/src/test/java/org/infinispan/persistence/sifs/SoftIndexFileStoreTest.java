@@ -13,7 +13,11 @@ import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayDeque;
 import java.util.Queue;
@@ -454,7 +458,7 @@ public class SoftIndexFileStoreTest extends BaseNonBlockingStoreTest {
 
       TestingUtil.join(store.delete(1, "foo-1"));
 
-      // Removed entry information doesn't currently count towards free space see ISPN-15246
+      // Only the old value is reclaimable while the tombstone still masks it.
       verifyStatsHaveNoData(-81, fileStats);
 
       TestingUtil.join(store.removeSegments(IntSets.immutableSet(1)));
@@ -504,6 +508,10 @@ public class SoftIndexFileStoreTest extends BaseNonBlockingStoreTest {
    }
 
    private <V> V performWhileStarting(Supplier<V> callable) throws InterruptedException, TimeoutException, ExecutionException {
+      return performWhileStarting(callable, false);
+   }
+
+   private <V> V performWhileStarting(Supplier<V> callable, boolean purge) throws InterruptedException, TimeoutException, ExecutionException {
       PersistenceMockUtil.InvocationContextBuilder builder = new PersistenceMockUtil.InvocationContextBuilder(getClass(), configuration, getMarshaller())
             .setTimeService(timeService)
             .setKeyPartitioner(keyPartitioner);
@@ -514,7 +522,14 @@ public class SoftIndexFileStoreTest extends BaseNonBlockingStoreTest {
             builder, PersistenceMockUtil.InvocationContextBuilder.class, "blockingManager", (stub, mock) ->
                   stub.when(mock).runBlocking(any(), anyString()));
 
-      Future<Void> startFuture = fork(() -> store.startAndWait(builder.build()));
+      Future<Void> startFuture = fork(() -> {
+         var context = builder.build();
+         if (purge) {
+            context = Mockito.spy(context);
+            Mockito.doReturn(true).when(context).canStoreDirectlyPurgeOnStartup();
+         }
+         store.startAndWait(context);
+      });
 
       // Wait until we are about to try to rebuild the index
       checkPoint.awaitStrict(Mocks.BEFORE_INVOCATION, 10, TimeUnit.SECONDS);
@@ -553,5 +568,210 @@ public class SoftIndexFileStoreTest extends BaseNonBlockingStoreTest {
       verify(index).load();
       verify(index).getMaxSeqId();
       verify(index, never()).getOrCalculateMaxSeqId();
+   }
+
+   @Test(dataProvider = "booleans")
+   public void testPurgeInvalidatesCheckpointBeforeClearing(boolean invalidationFails) throws Exception {
+      store.write(marshalledEntry(internalCacheEntry("purge-control", "keep", -1)));
+      Index original = TestingUtil.extractField(store.delegate(), "index");
+      File checkpoint = TestingUtil.extractField(original, "indexSizeFile");
+      store.stopAndWait();
+      assertTrue(checkpoint.isFile());
+      long dataBytes = SoftIndexFileStoreTestUtils.dataDirectorySize(tmpDirectory, "mock-cache");
+      assertTrue(dataBytes > 0);
+      Path blocker = checkpoint.toPath().resolve("blocker");
+      if (invalidationFails) {
+         Files.delete(checkpoint.toPath());
+         Files.createDirectory(checkpoint.toPath());
+         Files.writeString(blocker, "Prevent checkpoint invalidation");
+      }
+      Queue<FileProvider> providers = new ArrayDeque<>();
+      Supplier<Index> spies = () -> {
+         providers.add(Mocks.replaceFieldWithSpy(store.delegate(), "fileProvider"));
+         return Mocks.replaceFieldWithSpy(store.delegate(), "index");
+      };
+      if (invalidationFails) {
+         try {
+            Throwable failure = Exceptions.extractException(() -> performWhileStarting(spies, true));
+            assertNotNull(failure, "Checkpoint invalidation failure must abort startup");
+            Exceptions.assertRootCause(java.nio.file.DirectoryNotEmptyException.class, failure);
+            verify(providers.remove(), never()).clear();
+            assertEquals(dataBytes, SoftIndexFileStoreTestUtils.dataDirectorySize(tmpDirectory, "mock-cache"),
+                  "Failed checkpoint invalidation must leave data untouched");
+         } finally {
+            Files.deleteIfExists(blocker);
+            Files.delete(checkpoint.toPath());
+            // Shut down the partially started components, then discard that empty index before recovery.
+            store.stopAndWait();
+            Files.deleteIfExists(checkpoint.toPath());
+            startStore(store);
+         }
+         assertEquals("keep", store.loadEntry("purge-control").getValue());
+      } else {
+         Index index = performWhileStarting(spies, true);
+         FileProvider provider = providers.remove();
+         var order = Mockito.inOrder(index, provider);
+         order.verify(index).reset();
+         order.verify(provider).clear();
+         verify(index, never()).load();
+         assertFalse(checkpoint.exists());
+         assertNull(store.loadEntry("purge-control"));
+      }
+   }
+
+   public void testFailedCheckpointPublicationRebuilds() throws Exception {
+      store.write(marshalledEntry(internalCacheEntry("publication-control", "keep", -1)));
+      Index original = TestingUtil.extractField(store.delegate(), "index");
+      File checkpoint = TestingUtil.extractField(original, "indexSizeFile");
+      FileProvider dataProvider = TestingUtil.extractField(store.delegate(), "fileProvider");
+      Path temporary = checkpoint.toPath().resolveSibling("index-count.tmp");
+      // Fail opening the temporary checkpoint after the segment and stats writes have finished.
+      Files.createDirectory(temporary);
+      Path blocker = temporary.resolve("blocker");
+      Files.writeString(blocker, "Prevent checkpoint publication");
+      try {
+         Throwable failure = Exceptions.extractException(() -> store.stopAndWait());
+         assertNotNull(failure, "Failed temporary checkpoint creation must fail shutdown");
+         assertTrue(Exceptions.getRootCause(failure) instanceof IOException);
+         assertFalse(checkpoint.exists());
+         assertTrue(Files.isRegularFile(temporary.resolveSibling("index.stats")));
+      } finally {
+         dataProvider.stop();
+         Files.deleteIfExists(blocker);
+         Files.delete(temporary);
+         startStore(store);
+      }
+      assertEquals("keep", store.loadEntry("publication-control").getValue());
+   }
+
+   @Test(dataProvider = "booleans")
+   public void testEmptySnapshotCheckpoint(boolean legacySnapshot) throws Exception {
+      Index original = TestingUtil.extractField(store.delegate(), "index");
+      File checkpoint = TestingUtil.extractField(original, "indexSizeFile");
+      store.stopAndWait();
+      assertTrue(checkpoint.isFile());
+      if (legacySnapshot) {
+         // Old all-empty snapshots may have no segment header from which to discover the accounting version.
+         byte[] counts = Files.readAllBytes(checkpoint.toPath());
+         Files.write(checkpoint.toPath(), java.util.Arrays.copyOfRange(counts, Integer.BYTES, counts.length));
+         for (int i = 0; i < segmentCount; ++i) {
+            Files.write(checkpoint.toPath().resolveSibling("index." + i), new byte[0]);
+         }
+      }
+      Index index = performWhileStarting(() -> Mocks.replaceFieldWithSpy(store.delegate(), "index"));
+      verify(index).load();
+      if (legacySnapshot) {
+         verify(index).reset();
+      } else {
+         verify(index, never()).reset();
+      }
+      assertFalse(checkpoint.exists(), "Startup must consume the checkpoint even for an empty store");
+      assertNull(store.loadEntry("missing"));
+   }
+
+   public void testShutdownPublishesCheckpointAfterSegments() throws Exception {
+      store.write(marshalledEntry(internalCacheEntry("checkpoint-control", "keep", -1)));
+      Index index = TestingUtil.extractField(store.delegate(), "index");
+      File checkpoint = TestingUtil.extractField(index, "indexSizeFile");
+      CheckPoint checkPoint = new CheckPoint();
+      checkPoint.triggerForever(Mocks.AFTER_RELEASE);
+      Mocks.blockingFieldMock(checkPoint, FileProvider.class, index, Index.class, "indexFileProvider",
+            (stub, provider) -> stub.when(provider).stop());
+      Future<Void> stop = fork(() -> store.stopAndWait());
+      try {
+         checkPoint.awaitStrict(Mocks.BEFORE_INVOCATION, 10, TimeUnit.SECONDS);
+         assertFalse(checkpoint.exists(), "Completed segments must not publish the store-wide checkpoint");
+         for (int i = 0; i < segmentCount; ++i) {
+            try (RandomAccessFile segment = new RandomAccessFile(checkpoint.toPath().resolveSibling("index." + i).toFile(), "r")) {
+               assertEquals(0x512ACEF4, segment.readInt(), "Each segment should be ready before global publication");
+            }
+         }
+      } finally {
+         checkPoint.triggerForever(Mocks.BEFORE_RELEASE);
+         stop.get(10, TimeUnit.SECONDS);
+      }
+      assertTrue(checkpoint.isFile());
+      try (RandomAccessFile count = new RandomAccessFile(checkpoint, "r")) {
+         assertEquals(0x512ACEF4, count.readInt());
+      }
+      Path directory = checkpoint.toPath().getParent();
+      assertTrue(Files.isRegularFile(directory.resolve("index.stats")));
+      assertFalse(Files.exists(directory.resolve("index-count.tmp")));
+      Index restarted = performWhileStarting(() -> Mocks.replaceFieldWithSpy(store.delegate(), "index"));
+      verify(restarted).load();
+      verify(restarted, never()).reset();
+      assertFalse(checkpoint.exists());
+      assertEquals("keep", store.loadEntry("checkpoint-control").getValue());
+   }
+
+   public void testCleanRestartKeepsNecessaryTombstoneWithoutWalkingIndex() throws Exception {
+      String key = "necessary-tombstone";
+      int segment = store.getKeyPartitioner().getSegment(key);
+      store.write(marshalledEntry(internalCacheEntry(key, "old-value", -1)));
+      Index originalIndex = TestingUtil.extractField(store.delegate(), "index");
+      originalIndex.ensureRunOnLast(() -> { }).toCompletableFuture().get(10, TimeUnit.SECONDS);
+      byte[] serializedKey = Index.toIndexKey(getMarshaller().objectToBuffer(key));
+      int valueFile = originalIndex.getInfo(key, segment, serializedKey).file;
+      // Enough live entries to give both segment trees inner roots. Keep the old-value file mostly live.
+      for (int i = 0; i < 1024; ++i) {
+         store.write(marshalledEntry(internalCacheEntry("live-" + i, "keep", -1)));
+      }
+      store.delete(key);
+      // Keep the tombstone's file below the threshold even with the pinned baseline's accounting.
+      store.write(marshalledEntry(internalCacheEntry("tombstone-control", "p".repeat(256), -1)));
+      originalIndex.ensureRunOnLast(() -> { }).toCompletableFuture().get(10, TimeUnit.SECONDS);
+      Index.Segment[] indexedSegments = TestingUtil.extractField(originalIndex, "segments");
+      for (Index.Segment indexedSegment : indexedSegments) {
+         Object root = TestingUtil.extractField(indexedSegment.tree, "root");
+         assertEquals("InnerNode", root.getClass().getSimpleName(), "Every segment must have an inner root");
+      }
+      EntryInfo original = originalIndex.getInfo(key, segment, serializedKey);
+      assertNotNull(original);
+      assertTrue(original.offset < 0);
+      assertEquals(2, original.numRecords);
+      int tombstoneFile = original.file;
+      assertTrue(tombstoneFile != valueFile, "The tombstone must mask an older record in another file");
+      store.stopAndWait();
+
+      Queue<FileProvider> providers = new ArrayDeque<>();
+      Index index = performWhileStarting(() -> {
+         Index spy = Mocks.replaceFieldWithSpy(store.delegate(), "index");
+         providers.add(Mocks.replaceFieldWithSpy(spy, "dataFileProvider"));
+         return spy;
+      });
+      verify(index).load();
+      verify(index, never()).reset();
+      // An inner-root clean load should not fetch any data records just to restore scheduling information.
+      verify(providers.remove(), never()).getFile(anyInt());
+
+      Compactor compactor = TestingUtil.extractField(store.delegate(), "compactor");
+      Compactor.Stats stats = compactor.getFileStats().get(tombstoneFile);
+      assertNotNull(stats);
+      assertEquals(0, stats.getFree(), "The necessary tombstone must not be persisted as reclaimable");
+      assertFalse(stats.isScheduled());
+      EntryInfo restored = index.getInfo(key, segment, serializedKey);
+      assertNotNull(restored);
+      assertEquals(2, restored.numRecords);
+      assertTrue(restored.offset < 0);
+      assertNull(store.loadEntry(key), "A clean restart must not resurrect the old value");
+      assertEquals("keep", store.loadEntry("live-0").getValue());
+
+      // Once the old records are removed, the tombstone must become reclaimable too.
+      FileProvider fileProvider = TestingUtil.extractField(store.delegate(), "fileProvider");
+      assertFalse(fileProvider.isLogFile(valueFile), "The old value file must be eligible for forced compaction");
+      Compactor.Stats valueStats = compactor.getFileStats().get(valueFile);
+      assertNotNull(valueStats);
+      assertTrue(valueStats.isCompleted());
+      assertFalse(valueStats.isScheduled());
+      assertFalse(valueStats.markedForDeletion());
+      compactor.forceCompactionForAllNonLogFiles().toCompletableFuture().get(10, TimeUnit.SECONDS);
+      eventually(() -> {
+         EntryInfo latest = index.getInfo(key, segment, serializedKey);
+         if (latest == null) return true;
+         Compactor.Stats latestStats = compactor.getFileStats().get(latest.file);
+         return latest.numRecords == 1 && latestStats != null
+               && latestStats.getFree() >= EntryHeader.HEADER_SIZE_11_0 + serializedKey.length;
+      });
+      assertNull(store.loadEntry(key));
    }
 }
