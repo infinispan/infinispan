@@ -6,6 +6,8 @@ import java.net.http.HttpResponse;
 import java.security.PrivilegedActionException;
 import java.security.PrivilegedExceptionAction;
 import java.util.Base64;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -27,9 +29,13 @@ public class NegotiateAuthenticator extends HttpAuthenticator {
    private final String overrideHost;
 
    public NegotiateAuthenticator(HttpClient client, AuthenticationConfiguration configuration) {
+      this(client, configuration, GSSManager.getInstance());
+   }
+
+   NegotiateAuthenticator(HttpClient client, AuthenticationConfiguration configuration, GSSManager gssManager) {
       super(client, configuration);
       overrideHost = configuration.properties().getProperty("infinispan.negotiate.host-override");
-      this.gssManager = GSSManager.getInstance();
+      this.gssManager = gssManager;
       try {
          this.oid = new Oid(SPNEGO_OID);
       } catch (GSSException e) {
@@ -38,13 +44,18 @@ public class NegotiateAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
+   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
+      if (!context.tryAttempt(this, 1)) {
+         // Only a single SPNEGO exchange is supported, so do not retry the same challenge indefinitely
+         return CompletableFuture.completedFuture(Optional.empty());
+      }
       try {
          HttpRequest request = response.request();
          String host = overrideHost == null ? request.uri().getHost() : overrideHost;
          token.set(generateToken(EMPTY, host));
          HttpRequest.Builder newRequest = copyRequest(request, (n, v) -> true).header(WWW_AUTH_RESP, "Negotiate " + token.get());
-         return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler);
+         return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler).thenApply(Optional::of);
       } catch (GSSException e) {
          throw new AuthenticationException(e.getMessage(), e);
       }

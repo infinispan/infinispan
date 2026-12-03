@@ -3,9 +3,12 @@ package org.infinispan.client.rest.impl.jdk.auth;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
@@ -45,22 +48,37 @@ public class AutoDetectAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
+   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
       List<String> headers = response.headers().allValues(WWW_AUTH);
-      for (String header : headers) {
+      return authenticate(response, bodyHandler, headers.iterator(), context);
+   }
+
+   private <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, Iterator<String> headers, AuthenticationContext context) {
+      while (headers.hasNext()) {
+         String header = headers.next();
          int space = header.indexOf(' ');
          String mech = space >= 0 ? header.substring(0, space) : header;
          HttpAuthenticator authenticator = authenticatorMap.get(mech);
          if (authenticator != null) {
-            return authenticator.authenticate(response, bodyHandler)
-                  .thenApply(r -> {
-                     if (r.statusCode() != 401) {
-                        activeAuthenticator = authenticator;
-                     }
-                     return r;
-                  });
+            return authenticator.authenticate(response, bodyHandler, context).thenCompose(outcome -> {
+               if (outcome.isEmpty()) {
+                  // This authenticator could not (or must not) handle the challenge, try the next mechanism
+                  return authenticate(response, bodyHandler, headers, context);
+               }
+               HttpResponse<T> r = outcome.get();
+               if (r.statusCode() == 401 && headers.hasNext()) {
+                  // The server rejected this mechanism, try the next one offered in the same challenge
+                  return authenticate(response, bodyHandler, headers, context);
+               }
+               if (r.statusCode() != 401) {
+                  activeAuthenticator = authenticator;
+               }
+               return CompletableFuture.completedFuture(outcome);
+            });
          }
       }
-      return null;
+      return CompletableFuture.completedFuture(Optional.empty());
    }
 }

@@ -4,6 +4,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
@@ -27,14 +29,16 @@ public class BearerAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
+   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
       HttpRequest request = response.request();
       List<String> authorization = request.headers().allValues(WWW_AUTH_RESP);
-      if (!authorization.isEmpty() && authorization.get(0).startsWith("Bearer")) {
+      if ((!authorization.isEmpty() && authorization.get(0).startsWith("Bearer"))
+            || !context.tryAttempt(this, 1)) {
          // We have already attempted to authenticate, fail
-         return null;
+         return CompletableFuture.completedFuture(Optional.empty());
       }
       HttpRequest.Builder newRequest = copyRequest(request, (n, v) -> true).header(WWW_AUTH_RESP, authzValue);
-      return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler);
+      return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler).thenApply(Optional::of);
    }
 }

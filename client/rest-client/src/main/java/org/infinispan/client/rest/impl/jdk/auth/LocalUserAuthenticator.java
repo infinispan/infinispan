@@ -7,6 +7,8 @@ import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
@@ -29,8 +31,7 @@ public class LocalUserAuthenticator extends HttpAuthenticator {
    private static final long MAX_CHALLENGE_FILE_SIZE = 1024;
 
    // Guard against infinite retry loops
-   private volatile int retryCount = 0;
-   private static final int MAX_RETRIES = 3;
+   private static final int MAX_ATTEMPTS = 3;
 
    private volatile String cachedToken;
 
@@ -53,19 +54,19 @@ public class LocalUserAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
+   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
       // If the rejected request used a session token, invalidate it and restart
       HttpRequest originalRequest = response.request();
       String authHeader = originalRequest.headers().firstValue(WWW_AUTH_RESP).orElse(null);
       if (authHeader != null && authHeader.contains(SESSION_TOKEN_PREFIX)) {
          cachedToken = null;
-         retryCount = 0;
+         context.reset(this);
       }
 
-      if (retryCount >= MAX_RETRIES) {
-         return null;
+      if (!context.tryAttempt(this, MAX_ATTEMPTS)) {
+         return CompletableFuture.completedFuture(Optional.empty());
       }
-      retryCount++;
 
       List<String> wwwAuthHeaders = response.headers().allValues(WWW_AUTH);
       String localuserHeader = null;
@@ -77,7 +78,7 @@ public class LocalUserAuthenticator extends HttpAuthenticator {
       }
 
       if (localuserHeader == null) {
-         return null;
+         return CompletableFuture.completedFuture(Optional.empty());
       }
 
       String token = localuserHeader.substring(LOCALUSER_PREFIX.length()).trim();
@@ -110,10 +111,9 @@ public class LocalUserAuthenticator extends HttpAuthenticator {
       return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler)
             .thenApply(r -> {
                if (r.statusCode() != 401) {
-                  retryCount = 0;
                   r.headers().firstValue(SESSION_TOKEN_HEADER).ifPresent(t -> cachedToken = t);
                }
-               return r;
+               return Optional.of(r);
             });
    }
 

@@ -191,6 +191,7 @@ public class RestClientConfigurationBuilder implements RestClientConfigurationCh
       this.socketTimeout(typed.getLongProperty(RestClientConfigurationProperties.SO_TIMEOUT, socketTimeout, true));
       this.tcpNoDelay(typed.getBooleanProperty(RestClientConfigurationProperties.TCP_NO_DELAY, tcpNoDelay, true));
       this.tcpKeepAlive(typed.getBooleanProperty(RestClientConfigurationProperties.TCP_KEEP_ALIVE, tcpKeepAlive, true));
+      this.pingOnCreate(typed.getBooleanProperty(RestClientConfigurationProperties.PING_ON_CREATE, pingOnCreate, true));
       this.security.ssl().withProperties(properties);
       this.security.authentication().withProperties(properties);
 
