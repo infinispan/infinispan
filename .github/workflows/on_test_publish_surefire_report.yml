@@ -14,7 +14,36 @@ permissions:
   actions: read
 
 jobs:
+   get-info:
+      runs-on: ubuntu-latest
+      outputs:
+         tests-skipped: ${{ steps.test-status.outputs.tests-skipped }}
+         test-run-attempt: ${{ steps.test-status.outputs.test-run-attempt }}
+      steps:
+        # This workflow is triggered by workflow_run, so it runs from the default branch and
+        # this checkout is trusted code, never the pull request under test.
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+          with:
+            sparse-checkout: |
+              .github/
+            sparse-checkout-cone-mode: false
+            fetch-depth: 1
+
+        # Query the trusted Test workflow, not a PR-produced artifact, and query the exact
+        # attempt that triggered this run rather than the latest attempt.
+        - name: Determine whether tests were skipped
+          id: test-status
+          env:
+            GH_TOKEN: ${{ github.token }}
+            TEST_RUN_ID: ${{ github.event.workflow_run.id }}
+            TEST_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          # A failed query publishes reports instead of failing the job: failing here would
+          # skip every dependent report job and leave the Test checks pending.
+          run: bash "$GITHUB_WORKSPACE/.github/actions/detect-changes/test-report-skip-decision.sh"
+
    publish:
+      needs: get-info
+      if: needs.get-info.outputs.tests-skipped != 'true'
       name: Publish Surefire Report
       runs-on: ubuntu-latest
       steps:
@@ -146,6 +175,8 @@ jobs:
             targetUrl: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
    targets-test:
+    needs: get-info
+    if: needs.get-info.outputs.tests-skipped != 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -242,6 +273,8 @@ jobs:
           --method PATCH
 
    jstack-analysis:
+      needs: get-info
+      if: needs.get-info.outputs.tests-skipped != 'true'
       name: Analyze Thread Dumps
       runs-on: ubuntu-latest
       steps:
@@ -337,6 +370,8 @@ jobs:
             gh pr comment "$PR_URL" -F /tmp/jstack-comment.md
 
    rolling-upgrades-report:
+      needs: get-info
+      if: needs.get-info.outputs.tests-skipped != 'true'
       runs-on: ubuntu-latest
       strategy:
         fail-fast: false
