@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.OutputStream;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.util.Map;
 import java.util.Properties;
 
 import javax.net.ssl.HostnameVerifier;
@@ -81,6 +83,89 @@ public class CliSslContextTest {
    }
 
    @Test
+   public void testHostnameVerifierCanBeAppliedWithoutATruststore(@TempDir Path configPath) throws Exception {
+      RecordingContext context = new RecordingContext(configPath);
+
+      CLI.configureSslContext(context, null, null, null, null, null, ".*\\.example\\.com", false);
+
+      assertNotNull(context.sslContext);
+      HostnameVerifier verifier = context.sslContext.getHostnameVerifier();
+      assertInstanceOf(RegexHostnameVerifier.class, verifier);
+      assertTrue(verifier.verify("server.example.com", null));
+      assertFalse(verifier.verify("server.other.com", null));
+   }
+
+   @Test
+   public void testTrustAllWithHostnameVerifierUsesTheExplicitVerifier(@TempDir Path configPath) throws Exception {
+      RecordingContext context = new RecordingContext(configPath);
+
+      CLI.configureSslContext(context, null, null, null, null, null, ".*\\.example\\.com", true);
+
+      assertNotNull(context.sslContext);
+      assertInstanceOf(ZeroSecurityTrustManager.class, context.sslContext.getTrustManagers()[0]);
+      HostnameVerifier verifier = context.sslContext.getHostnameVerifier();
+      assertInstanceOf(RegexHostnameVerifier.class, verifier);
+      assertTrue(verifier.verify("server.example.com", null));
+      assertFalse(verifier.verify("server.other.com", null));
+   }
+
+   @Test
+   public void testBookmarkHostnameVerifierIsAppliedAtStartup(@TempDir Path configPath) throws Exception {
+      writeBookmark(configPath, "secure", Map.of(
+            "secure.url", "https://localhost:11222",
+            "secure.hostname-verifier", ".*\\.bookmark\\.com"));
+
+      RecordingContext context = new RecordingContext(configPath);
+      CLI command = new CLI();
+      command.setContext(context);
+      command.connect = "secure";
+
+      command.afterParse();
+
+      assertNotNull(context.sslContext);
+      HostnameVerifier verifier = context.sslContext.getHostnameVerifier();
+      assertInstanceOf(RegexHostnameVerifier.class, verifier);
+      assertTrue(verifier.verify("server.bookmark.com", null));
+      assertFalse(verifier.verify("server.other.com", null));
+   }
+
+   @Test
+   public void testGlobalHostnameVerifierOverridesBookmarkAtStartup(@TempDir Path configPath) throws Exception {
+      writeBookmark(configPath, "secure", Map.of(
+            "secure.url", "https://localhost:11222",
+            "secure.hostname-verifier", ".*\\.bookmark\\.com"));
+
+      RecordingContext context = new RecordingContext(configPath);
+      CLI command = new CLI();
+      command.setContext(context);
+      command.connect = "secure";
+      command.hostnameVerifier = ".*\\.explicit\\.com";
+
+      command.afterParse();
+
+      HostnameVerifier verifier = context.sslContext.getHostnameVerifier();
+      assertTrue(verifier.verify("server.explicit.com", null));
+      assertFalse(verifier.verify("server.bookmark.com", null));
+   }
+
+   @Test
+   public void testBookmarkTrustAllIsAppliedAtStartup(@TempDir Path configPath) throws Exception {
+      writeBookmark(configPath, "secure", Map.of(
+            "secure.url", "https://localhost:11222",
+            "secure.trustall", "true"));
+
+      RecordingContext context = new RecordingContext(configPath);
+      CLI command = new CLI();
+      command.setContext(context);
+      command.connect = "secure";
+
+      command.afterParse();
+
+      assertNotNull(context.sslContext);
+      assertInstanceOf(ZeroSecurityTrustManager.class, context.sslContext.getTrustManagers()[0]);
+   }
+
+   @Test
    public void testTruststoreCanBeSetFromAProperty(@TempDir Path configPath) throws Exception {
       Path truststore = createTruststore(configPath);
       RecordingContext context = new RecordingContext(configPath);
@@ -107,6 +192,14 @@ public class CliSslContextTest {
       assertThrows(Exception.class,
             () -> CLI.configureSslContext(context, null, null, configPath.resolve("missing.p12").toString(), null, null, null, false));
       assertNull(context.sslContext);
+   }
+
+   private static void writeBookmark(Path configPath, String name, Map<String, String> entries) throws Exception {
+      Properties bookmarks = new Properties();
+      bookmarks.putAll(entries);
+      try (Writer w = Files.newBufferedWriter(configPath.resolve(Bookmark.BOOKMARKS_FILE))) {
+         bookmarks.store(w, null);
+      }
    }
 
    private static Path createTruststore(Path configPath) throws Exception {

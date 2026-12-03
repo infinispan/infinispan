@@ -26,6 +26,7 @@ import org.infinispan.client.rest.configuration.RestClientConfiguration;
 import org.infinispan.client.rest.configuration.RestClientConfigurationBuilder;
 import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.testing.jupiter.tags.Cli;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +77,14 @@ public class ContextImplTest {
             new ByteArrayInputStream("secret\nwrong\nsecret\n".getBytes(StandardCharsets.UTF_8)));
 
       assertEquals("secret", context.readPassword("Password: ", "Confirm: "));
+   }
+
+   @Test
+   public void testReadPasswordWithoutShellFailsGracefully(@TempDir Path configPath) {
+      Assumptions.assumeTrue(System.console() == null);
+      ContextImpl context = new ContextImpl(properties(configPath));
+
+      assertThrows(IllegalStateException.class, () -> context.readPassword("Password: ", null));
    }
 
    @Test

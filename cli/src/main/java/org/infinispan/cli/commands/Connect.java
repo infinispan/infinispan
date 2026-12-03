@@ -84,7 +84,7 @@ public class Connect extends CliCommand {
             resolvedKeystorePassword = resolvedKeystorePassword != null ? resolvedKeystorePassword : bookmark.keystorePassword();
             resolvedTruststore = resolvedTruststore != null ? resolvedTruststore : bookmark.truststore();
             resolvedTruststorePassword = resolvedTruststorePassword != null ? resolvedTruststorePassword : bookmark.truststorePassword();
-            resolvedHostnameVerifier = resolvedHostnameVerifier != null ? resolvedHostnameVerifier : "";
+            resolvedHostnameVerifier = resolvedHostnameVerifier != null ? resolvedHostnameVerifier : bookmark.hostnameVerifier();
             if (!resolvedTrustAll) {
                resolvedTrustAll = bookmark.trustAll();
             }

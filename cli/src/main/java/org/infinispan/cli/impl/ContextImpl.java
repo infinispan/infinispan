@@ -22,6 +22,7 @@ import org.aesh.console.ReadlineConsole;
 import org.aesh.io.FileResource;
 import org.aesh.readline.prompt.Prompt;
 import org.aesh.terminal.utils.ANSI;
+import org.aesh.terminal.utils.Parser;
 import org.infinispan.cli.Context;
 import org.infinispan.cli.connection.Connection;
 import org.infinispan.cli.connection.ConnectionFactory;
@@ -313,20 +314,38 @@ public class ContextImpl implements Context, AeshContext, Closeable {
 
    @Override
    public String readPassword(String prompt, String confirmPrompt) throws InterruptedException {
-      String password = shell.readLine(new Prompt(prompt, '*'));
+      String password = readLine(new Prompt(prompt, '*'));
       if (password == null) {
          throw Messages.MSG.cannotReadInputNonInteractive();
       }
       if (confirmPrompt != null) {
          String confirm = null;
          while (confirm == null || !confirm.equals(password)) {
-            confirm = shell.readLine(new Prompt(confirmPrompt, '*'));
+            confirm = readLine(new Prompt(confirmPrompt, '*'));
             if (confirm == null) {
                throw Messages.MSG.cannotReadInputNonInteractive();
             }
          }
       }
       return password;
+   }
+
+   private String readLine(Prompt prompt) throws InterruptedException {
+      if (shell != null) {
+         return shell.readLine(prompt);
+      }
+      // A context without a shell can still prompt when the process owns a console (e.g. Kubernetes mode)
+      java.io.Console console = System.console();
+      if (console == null) {
+         throw Messages.MSG.cannotReadInputNonInteractive();
+      }
+      console.writer().print(Parser.fromCodePoints(prompt.getANSI()));
+      console.writer().flush();
+      if (prompt.isMasking()) {
+         char[] password = console.readPassword();
+         return password == null ? null : new String(password);
+      }
+      return console.readLine();
    }
 
    private void showError(Shell shell, Throwable t) {
