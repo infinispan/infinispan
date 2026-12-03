@@ -1,0 +1,25 @@
+[id='cli-bookmarks_{context}']
+= Connection Bookmarks
+
+A _bookmark_ is a named set of connection settings that you can reuse instead of specifying a URL, credentials, and SSL/TLS settings every time you connect to a {brandname} server.
+
+Bookmarks can store the following connection settings:
+
+* The server URL.
+* The username and password for authentication.
+* Truststore and keystore paths and their passwords.
+* Whether to trust all server certificates and an optional hostname verifier.
+
+The CLI stores bookmark properties in the `bookmarks.properties` file in the CLI storage directory.
+The CLI stores bookmark passwords in the `bookmarks.pfx` PKCS12 credential store, which is protected by a master password.
+The first time you save a bookmark with a password, the CLI prompts you to create and confirm the master password.
+When you use a bookmark whose credential store is protected by a master password, the CLI prompts you for that password.
+
+You can create an empty master password so that the CLI opens the credential store without prompting.
+The CLI creates the credential store with owner-only read and write permissions on POSIX systems.
+
+The special bookmark name `-` always resolves to `http://localhost:11222` and uses local authentication.
+The `-` bookmark does not appear in [command]`bookmark ls` and you cannot modify or remove it.
+
+You can use bookmark names with the global `-c` option or with the [command]`connect` command instead of URLs.
+You can also set the `autoconnect-url` configuration property to a bookmark name.

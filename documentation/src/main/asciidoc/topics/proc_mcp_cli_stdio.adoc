@@ -19,24 +19,24 @@ This is the recommended way to connect local MCP clients, such as link:https://c
 == CLI command
 
 The `mcp` command starts the stdio transport bridge.
-You can specify the server connection as a URL, a bookmark name, or the special value `local` which connects to `http://localhost:11222` without authentication.
+You can specify the server connection as a URL, a bookmark name, or the internal bookmark `-` which connects to `http://localhost:11222` without authentication.
 
 .Syntax
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-infinispan-cli mcp <server-url|bookmark|local>
+infinispan-cli mcp <server-url|bookmark-name|->
 ----
 
 .Connecting to a local server without authentication
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-bin/infinispan-cli mcp local
+bin/infinispan-cli mcp -
 ----
 
 .Connecting to a server with a URL
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-bin/infinispan-cli mcp http://myuser:mypassword@myserver:11222
+bin/infinispan-cli mcp http://myserver:11222
 ----
 
 .Connecting using a saved bookmark
@@ -60,7 +60,7 @@ Create a `.mcp.json` file in your project directory:
   "mcpServers": {
     "infinispan": {
       "command": "/path/to/infinispan-server/bin/infinispan-cli",
-      "args": ["mcp", "local"]
+      "args": ["mcp", "-"]
     }
   }
 }
@@ -76,7 +76,7 @@ Add the following to your Claude Desktop configuration file (`claude_desktop_con
   "mcpServers": {
     "infinispan": {
       "command": "/path/to/infinispan-server/bin/infinispan-cli",
-      "args": ["mcp", "local"]
+      "args": ["mcp", "-"]
     }
   }
 }
@@ -92,7 +92,7 @@ Add the following to your Cursor MCP configuration (`.cursor/mcp.json`):
   "mcpServers": {
     "infinispan": {
       "command": "/path/to/infinispan-server/bin/infinispan-cli",
-      "args": ["mcp", "local"]
+      "args": ["mcp", "-"]
     }
   }
 }
@@ -105,18 +105,20 @@ Configure the client to launch the CLI with the `mcp` command and the appropriat
 
 == Connecting to secured servers
 
-When connecting to a server that requires authentication, provide credentials in the connection URL:
+[WARNING]
+====
+Do not include passwords or other secrets in connection URLs or MCP client configuration files.
+These values can be captured in logs, process listings, and configuration backups.
+====
+
+When connecting to a server that requires authentication, create a bookmark with the `bookmark set` CLI command and reference it by name.
+Export the `ISPN_USERNAME` and `ISPN_PASSWORD` environment variables so that the credentials are not passed as command-line arguments:
 
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-bin/infinispan-cli mcp http://admin:password@myserver:11222
-----
-
-Alternatively, create a bookmark with the `bookmark set` CLI command and reference it by name:
-
-[source,bash,options="nowrap",subs="attributes+"]
-----
-bin/infinispan-cli bookmark set myserver --url http://myserver:11222 --username admin --password password
+export ISPN_USERNAME=<username>
+export ISPN_PASSWORD=<password>
+bin/infinispan-cli bookmark set myserver --url http://myserver:11222
 bin/infinispan-cli mcp myserver
 ----
 

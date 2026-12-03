@@ -7,16 +7,25 @@ Create files that contain a set of operations and then pass them to the {brandna
 . Create a file that contains a set of operations.
 +
 For example, create a file named `batch` that creates a cache named `mybatch`, adds two entries to the cache, and disconnects from the CLI.
+Use environment variable references instead of putting credentials directly in the file.
 +
 [source,shell,options="nowrap",subs="attributes+"]
 ----
-connect --username=<username> --password=<password> <hostname>:11222
+connect --username=${env.ISPN_USERNAME} --password=${env.ISPN_PASSWORD} <hostname>:11222
 create cache --template=org.infinispan.DIST_SYNC mybatch
 put --cache=mybatch hello world
 put --cache=mybatch hola mundo
 ls caches/mybatch
 disconnect
 ----
++
+[WARNING]
+====
+Do not put passwords or other secrets directly in batch files.
+Batch files can be captured in logs, backups, or version control.
+Reference environment variables as in the example instead.
+For more information, see <<cli-providing-credentials_getting-started>>.
+====
 +
 [TIP]
 ====

@@ -2,6 +2,7 @@
 //Please review authoring guidelines in the Contributors Guide.
 
 include::{stories}/assembly_cli_starting.adoc[leveloffset=+1]
+include::{stories}/assembly_cli_bookmarks.adoc[leveloffset=+1]
 include::{stories}/assembly_cli_cache_operations.adoc[leveloffset=+1]
 include::{stories}/assembly_cli_batch.adoc[leveloffset=+1]
 include::{stories}/assembly_cli_config.adoc[leveloffset=+1]
