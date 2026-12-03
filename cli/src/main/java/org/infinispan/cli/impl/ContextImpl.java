@@ -152,8 +152,13 @@ public class ContextImpl implements Context, AeshContext, Closeable {
    }
 
    @Override
+   public boolean hasConnection() {
+      return connection != NoConnection.INSTANCE;
+   }
+
+   @Override
    public boolean isConnected() {
-      return connection().isConnected();
+      return connection.isConnected();
    }
 
    private void connect() {
@@ -165,26 +170,29 @@ public class ContextImpl implements Context, AeshContext, Closeable {
             Util.close(connection);
             String username = connection.getUsername();
             String password = null;
-            if (shell != null && shell.connection().reading()) {
+            java.io.Console sysConsole = System.console();
+            if (shell != null && shell.connection() != null && shell.connection().reading()) {
                if (username == null) {
                   username = shell.readLine(Messages.MSG.username());
                }
                password = username.isEmpty() ? "" : shell.readLine(new Prompt(Messages.MSG.password(), '*'));
-            } else {
-               java.io.Console sysConsole = System.console();
-               if (sysConsole != null) {
-                  if (username == null) {
-                     username = sysConsole.readLine(Messages.MSG.username());
-                  }
-                  password = username.isEmpty() ? "" : new String(sysConsole.readPassword(Messages.MSG.password()));
+            } else if (sysConsole != null) {
+               if (username == null) {
+                  username = sysConsole.readLine(Messages.MSG.username());
                }
+               password = username.isEmpty() ? "" : new String(sysConsole.readPassword(Messages.MSG.password()));
+            } else {
+               // There is no way to ask the user for credentials, so report the original failure
+               throw accessDenied;
             }
             connection.connect(username, password);
          } catch (Exception e) {
             disconnect();
             showError(shell, e);
          }
-      } catch (IOException e) {
+      } catch (Exception e) {
+         // Connection failures are not always reported as IOExceptions, e.g. the JDK REST client fails to
+         // create the client when the server is unreachable
          disconnect();
          showError(shell, e);
       }
