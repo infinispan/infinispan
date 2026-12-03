@@ -40,3 +40,10 @@ include::cmd_examples/cli_win.adoc[]
 ----
 [disconnected]> connect 127.0.0.1:11322
 ----
+
+[WARNING]
+====
+Do not pass passwords or other secrets as command-line arguments.
+Enter credentials at the prompts instead.
+For more information, see <<cli-providing-credentials_getting-started>>.
+====

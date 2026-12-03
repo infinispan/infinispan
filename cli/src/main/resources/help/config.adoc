@@ -22,6 +22,14 @@ DESCRIPTION
 -----------
 Manage (list, set, get) CLI configuration properties and provide configuration conversion between the different formats (XML, JSON, YAML)
 
+WARNING: Do not pass passwords or other secrets as command-line arguments.
+Command-line arguments can be captured in shell history, process listings, and
+logs.
+The CLI stores configuration properties, including TLS passwords, in the
+`cli.properties` file.
+Protect the CLI storage directory and consider using a bookmark instead of
+storing TLS passwords in CLI configuration.
+
 
 COMMAND SYNOPSIS
 ----------------
@@ -107,7 +115,7 @@ Trusts all server certificates.
 `config set truststore /home/user/my-trust-store.jks` +
 Specifies the path of a keystore named "my-trust-store.jks".
 
-`config set truststore-password secret` +
+`config set truststore-password <truststore-password>` +
 Sets the keystore password, if required.
 
 `config convert -f yaml -o infinispan.yaml infinispan.xml` +

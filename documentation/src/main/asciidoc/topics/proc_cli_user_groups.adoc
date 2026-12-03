@@ -21,12 +21,14 @@ Each group is a special type of user that also requires a username and password.
 . Create a CLI connection to {brandname}.
 . Use the [command]`user create` command to create a group.
 .. Specify a group name with the `--groups` argument.
-.. Set a username and password for the group.
+.. Set a username for the group.
 +
 [source,shell,options="nowrap",subs="attributes+"]
 ----
-user create --groups=developers developers -p changeme
+user create --groups=developers developers
 ----
++
+The CLI prompts you to enter and confirm a password for the group.
 
 . List groups.
 +

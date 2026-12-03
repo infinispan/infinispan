@@ -29,17 +29,23 @@ bin/cli.sh ...
 +
 For example, set the `autoconnect-url` property so that the CLI automatically connects to that URL.
 +
-[NOTE]
+[WARNING]
 ====
-For remote connections, specify the URL and provide credentials:
-
-* `http[s]://<username>:<password>@<hostname>:<port>` for basic authentication.
-* `http[s]://<token>@<hostname>:<port>` for OAuth authentication.
+Do not include credentials in the `autoconnect-url` value.
+The CLI stores configuration properties in the `cli.properties` file, so credentials would be stored in plain text.
+If the server requires authentication, set `autoconnect-url` to a bookmark name so that the credentials are stored in the bookmark credential store.
 ====
 +
 [source,shell,options="nowrap",subs="attributes+"]
 ----
-bin/cli.sh config set autoconnect-url http://<username>:<password>@<hostname>:11222
+bin/cli.sh config set autoconnect-url https://<hostname>:11222
+----
++
+You can also set `autoconnect-url` to a bookmark name so that the CLI connects to the server that the bookmark stores.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh config set autoconnect-url prod
 ----
 +
 . Verify configuration properties with the [command]`config get` command.

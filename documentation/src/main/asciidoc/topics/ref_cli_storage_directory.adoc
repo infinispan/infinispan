@@ -21,3 +21,5 @@ This directory contains the following files:
 `cli.properties`:: Stores values for CLI configuration properties.
 `aliases`:: Stores command aliases.
 `history`:: Stores CLI history.
+`bookmarks.properties`:: Stores bookmark connection properties.
+`bookmarks.pfx`:: Stores bookmark credentials in a PKCS12 credential store that is protected by a master password.

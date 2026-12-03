@@ -24,6 +24,16 @@ Create an `admin` user the first time you add credentials to gain full `ADMIN` p
 include::cmd_examples/user_tool_nix.adoc[]
 ----
 +
+The CLI prompts you to enter and confirm a password for the user.
+You can also set the `ISPN_USERNAME` and `ISPN_PASSWORD` environment variables instead of entering the values interactively.
++
+[WARNING]
+====
+Do not pass passwords as command-line arguments.
+Command-line arguments can be captured in shell history, process listings, and logs.
+For more information, see <<cli-providing-credentials_getting-started>>.
+====
++
 [TIP]
 ====
 Run [command]`help user` from a CLI session to get complete command details.
