@@ -75,6 +75,18 @@ public class RestConnectorTest {
 
 
    @Test
+   public void testLocalConnectionEnablesAuthentication() {
+      RestConnector connector = new RestConnector();
+      RestConnection connection = (RestConnection) connector.getConnection(new ContextImpl(new Properties()), "-", null);
+      RestClientConfigurationBuilder builder = connection.getBuilder();
+      RestClientConfiguration configuration = builder.build();
+      assertEquals(11222, configuration.servers().get(0).port());
+      assertEquals("localhost", configuration.servers().get(0).host());
+      // Authentication must be enabled (without credentials) so that the local realm can authenticate the user
+      assertTrue(configuration.security().authentication().enabled());
+   }
+
+   @Test
    public void testEmptyUrl() {
       RestConnector connector = new RestConnector();
       RestConnection connection = (RestConnection) connector.getConnection(new ContextImpl(new Properties()), "", null);
