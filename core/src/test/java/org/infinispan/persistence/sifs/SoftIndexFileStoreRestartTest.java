@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.any;
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Future;
@@ -306,14 +307,21 @@ public class SoftIndexFileStoreRestartTest extends BaseDistStoreTest<Integer, St
       cache(0, cacheName).remove("removed-key");
       int size = 0;
       ConcurrentMap<Integer, Compactor.Stats> stats;
-      // Insert until compactor has filled a file - which we can force compaction on below
-      while ((stats = compactor.getFileStats()).isEmpty()) {
+      // Insert until compactor has filled a file - which we can force compaction on below. A file can already be
+      // present in the stats while it is still the log file being appended to, and forceCompactionForAllNonLogFiles
+      // skips log files, so wait for one to be completed rather than for the map to be non-empty.
+      while ((stats = compactor.getFileStats()).values().stream().noneMatch(Compactor.Stats::isCompleted)) {
          cache(0, cacheName).remove("key-" + size);
          cache(0, cacheName).put("key-" + size, "value-" + size);
          size++;
       }
 
-      Integer fileId = stats.keySet().iterator().next();
+      ConcurrentMap<Integer, Compactor.Stats> completed = compactor.getFileStats();
+      Integer fileId = completed.entrySet().stream()
+            .filter(entry -> entry.getValue().isCompleted())
+            .map(Map.Entry::getKey)
+            .findFirst()
+            .orElseThrow(() -> new IllegalStateException("No completed file to compact: " + completed));
 
       CompletionStage<Void> compactorStage = compactor.forceCompactionForAllNonLogFiles();
 

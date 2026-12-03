@@ -1,13 +1,15 @@
 package org.infinispan.persistence.sifs;
 
-import java.io.EOFException;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,10 +54,11 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
  */
 class Index {
    private static final Log log = Log.getLog(Index.class);
-   private static final int GRACEFULLY = 0x512ACEF3;
+   private static final int GRACEFULLY = 0x512ACEF4;
    private static final int DIRTY = 0xD112770C;
    // magic(4) + segmentMax(4) + rootOffset(8) + rootOccupied(2) + freeBlocksOffset(8)
    private static final int INDEX_FILE_HEADER_SIZE = 26;
+   private static final int STATS_RECORD_SIZE = 20;
 
    private final NonBlockingManager nonBlockingManager;
    private final FileProvider dataFileProvider;
@@ -156,6 +159,8 @@ class Index {
       int cacheSegments = sizePerSegment.length();
       boolean validCount = false;
       try (RandomAccessFile indexCount = new RandomAccessFile(indexSizeFile, "r")) {
+         // The store-wide checkpoint also versions empty snapshots, which may have no segment header to inspect.
+         if (indexCount.readInt() != GRACEFULLY) return false;
          int cacheSegmentsCount = UnsignedNumeric.readUnsignedInt(indexCount);
          if (cacheSegmentsCount == cacheSegments) {
             for (int i = 0; i < sizePerSegment.length(); ++i) {
@@ -167,22 +172,26 @@ class Index {
                sizePerSegment.set(i, value);
             }
 
-            try {
-               maxSeqId = UnsignedNumeric.readUnsignedLong(indexCount);
-            } catch (EOFException e) {
-               log.tracef("Index didn't contain sequence id, will need to calculate, still retaining index");
-            }
-            validCount = true;
+            maxSeqId = UnsignedNumeric.readUnsignedLong(indexCount);
+            validCount = maxSeqId >= 0 && indexCount.getFilePointer() == indexCount.length();
          } else {
             log.tracef("Previous index file cache segments %d doesn't match configured cache segments %d", cacheSegmentsCount, cacheSegments);
          }
       } catch (IOException e) {
          log.tracef("Encountered IOException %s while reading index count file, assuming index dirty", e.getMessage());
+      } finally {
+         invalidateCheckpoint();
       }
-
-      // Delete this so the file doesn't exist and will be written at stop. If the file isn't present it is considered dirty
-      indexSizeFile.delete();
       return validCount;
+   }
+
+   private void invalidateCheckpoint() {
+      try {
+         Files.deleteIfExists(indexSizeFile.toPath());
+      } catch (IOException e) {
+         // Do not allow writes or a rebuild while a previous clean checkpoint remains valid.
+         throw CompletableFutures.asCompletionException(e);
+      }
    }
 
    public static byte[] toIndexKey(org.infinispan.commons.io.ByteBuffer buffer) {
@@ -217,12 +226,10 @@ class Index {
    }
 
    private boolean attemptLoad() {
-      if (!checkForExistingIndexSizeFile()) {
-         return false;
-      }
+      if (!checkForExistingIndexSizeFile()) return false;
       try {
          File statsFile = new File(indexDir.toFile(), "index.stats");
-         if (!statsFile.exists()) {
+         if (!statsFile.isFile() || Files.size(statsFile.toPath()) % STATS_RECORD_SIZE != 0) {
             return false;
          }
          try (FileChannel statsChannel = new RandomAccessFile(statsFile, "rw").getChannel()) {
@@ -235,6 +242,7 @@ class Index {
                int length = buffer.getInt();
                int free = buffer.getInt();
                long expirationTime = buffer.getLong();
+               if (length < 0 || free < 0 || free > length) return false;
                if (!compactor.addFreeFile(id, length, free, expirationTime, false)) {
                   log.tracef("Unable to add free file: %s ", id);
                   return false;
@@ -248,7 +256,7 @@ class Index {
          statsFile.delete();
 
          for (Segment segment : segments) {
-            if (!segment.load()) return false;
+            if (segment != emptySegment && !segment.load()) return false;
          }
          return true;
       } catch (IOException e) {
@@ -258,6 +266,7 @@ class Index {
    }
 
    public void reset() throws IOException {
+      invalidateCheckpoint();
       for (Segment segment : segments) {
          segment.reset();
       }
@@ -424,6 +433,7 @@ class Index {
    }
 
    public CompletionStage<Void> stop(long maxSeqId) throws InterruptedException {
+      invalidateCheckpoint();
       AggregateCompletionStage<Void> aggregateCompletionStage;
       long stamp = lock.readLock();
       try {
@@ -441,20 +451,10 @@ class Index {
          lock.unlockRead(stamp);
       }
 
-      // After all SIFS segments are complete we write the size
+      // Segment clean headers alone do not commit a snapshot: publish index-count only after the global stats.
       return aggregateCompletionStage.freeze().thenRun(() -> {
          indexFileProvider.stop();
          try {
-            // Create the file first as it should not be present as we deleted during startup
-            indexSizeFile.createNewFile();
-            try (FileOutputStream indexCountStream = new FileOutputStream(indexSizeFile)) {
-               UnsignedNumeric.writeUnsignedInt(indexCountStream, this.sizePerSegment.length());
-               for (int i = 0; i < sizePerSegment.length(); ++i) {
-                  UnsignedNumeric.writeUnsignedLong(indexCountStream, sizePerSegment.get(i));
-               }
-               UnsignedNumeric.writeUnsignedLong(indexCountStream, maxSeqId);
-            }
-
             ConcurrentMap<Integer, Compactor.Stats> map = compactor.getFileStats();
             File statsFile = new File(indexDir.toFile(), "index.stats");
 
@@ -479,7 +479,26 @@ class Index {
                }
 
                // Force the stats written since some tests may read it after shutting down
-               statsChannel.force(false);
+               statsChannel.force(true);
+            }
+            Path checkpoint = indexDir.resolve("index-count.tmp");
+            try (FileOutputStream indexCountStream = new FileOutputStream(checkpoint.toFile())) {
+               ByteBuffer magic = ByteBuffer.allocate(Integer.BYTES).putInt(GRACEFULLY);
+               magic.flip();
+               write(indexCountStream.getChannel(), magic);
+               UnsignedNumeric.writeUnsignedInt(indexCountStream, this.sizePerSegment.length());
+               for (int i = 0; i < sizePerSegment.length(); ++i) {
+                  UnsignedNumeric.writeUnsignedLong(indexCountStream, sizePerSegment.get(i));
+               }
+               UnsignedNumeric.writeUnsignedLong(indexCountStream, maxSeqId);
+               indexCountStream.getChannel().force(true);
+            }
+            try {
+               Files.move(checkpoint, indexSizeFile.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+               // Keep the snapshot uncommitted: the next start can safely rebuild from the data files.
+               log.debug("Atomic checkpoint publication is unavailable; the index will be rebuilt on restart", e);
+               Files.deleteIfExists(checkpoint);
             }
          } catch (IOException e) {
             throw CompletableFutures.asCompletionException(e);
@@ -715,7 +734,8 @@ class Index {
                                        if (handle != null) {
                                           int readOffset = info.offset < 0 ? ~info.offset : info.offset;
                                           EntryHeader header = EntryRecord.readEntryHeader(handle, readOffset);
-                                          if (header != null) {
+                                          // Standalone tombstones are already free; necessary tombstones are not.
+                                          if (header != null && (info.offset >= 0 || info.numRecords > 1)) {
                                              compactor.freeIfPresent(info.file, header.totalLength());
                                           }
                                        }
@@ -943,8 +963,13 @@ class Index {
                return;
             }
             int numRecords = existing.numRecords + 1;
-            int oldTotalLength = loadTotalLength(existing);
-            index.compactor.free(existing.file, oldTotalLength);
+            // A standalone tombstone was already free. A necessary tombstone becomes garbage when superseded.
+            if (existing.offset >= 0 || existing.numRecords > 1) {
+               index.compactor.free(existing.file, loadTotalLength(existing));
+            }
+            // An incoming tombstone that supersedes an indexed record is not free while numRecords > 1: the compactor
+            // keeps a tombstone that still masks older records (drop=false). handleDropped() counts it once the last
+            // masked record is dropped.
             tree.put(indexKey, new IndexEntry(file, offset, numRecords));
             index.nonBlockingManager.complete(request, true);
             if (offset >= 0 && existing.offset < 0) {
@@ -957,6 +982,13 @@ class Index {
             index.nonBlockingManager.complete(request, false);
             if (offset >= 0) {
                index.sizePerSegment.incrementAndGet(cacheSegment);
+            } else {
+               // Removing a key the store never held writes a tombstone that has no value to move, so its bytes are
+               // garbage as soon as they land. Without counting them as free the file never reaches the compaction
+               // threshold and is retained forever, together with an index entry for every removed key.
+               // The Stats entry this creates has no total yet; the compactor treats a not-completed file as
+               // ineligible to schedule and completeFile() fills the total in, so this is safe from the write path.
+               index.compactor.free(file, request.getSize());
             }
          }
       }
@@ -972,7 +1004,15 @@ class Index {
                && existing.file == request.getPrevFile()
                && existing.offset == request.getPrevOffset()) {
             int oldTotalLength = loadTotalLength(existing);
-            index.compactor.free(existing.file, oldTotalLength);
+            // Moving makes the source record garbage unless it was an already-free standalone tombstone.
+            if (existing.offset >= 0 || existing.numRecords > 1) {
+               index.compactor.free(existing.file, oldTotalLength);
+            }
+            // A moved copy with numRecords == 1 is a standalone tombstone needing its own bytes counted; a copy with
+            // numRecords > 1 still masks older records here and is left uncounted so it is not rescheduled.
+            if (offset < 0 && existing.numRecords == 1) {
+               index.compactor.free(file, size);
+            }
             tree.put(indexKey, new IndexEntry(file, offset, existing.numRecords));
             if (offset < 0 && request.getPrevOffset() >= 0) {
                index.sizePerSegment.decrementAndGet(cacheSegment);
@@ -1001,10 +1041,17 @@ class Index {
          int numRecords = existing.numRecords - 1;
          if (numRecords > 0) {
             tree.put(indexKey, new IndexEntry(existing.file, existing.offset, numRecords));
+            if (numRecords == 1 && existing.offset < 0) {
+               // No older record remains: the latest tombstone can finally be reclaimed as well.
+               index.compactor.free(existing.file, loadTotalLength(existing));
+            }
          } else {
             tree.remove(indexKey);
-            int oldTotalLength = loadTotalLength(existing);
-            index.compactor.free(existing.file, oldTotalLength);
+            // A standalone tombstone was already counted when it became reclaimable.
+            if (existing.offset >= 0) {
+               int oldTotalLength = loadTotalLength(existing);
+               index.compactor.free(existing.file, oldTotalLength);
+            }
          }
          if (request.getPrevFile() == existing.file && request.getPrevOffset() == existing.offset) {
             index.sizePerSegment.decrementAndGet(cacheSegment);
@@ -1018,7 +1065,13 @@ class Index {
 
          IndexEntry existing = tree.get(indexKey);
          if (existing != null) {
+            if (existing.offset < 0 && existing.numRecords == 1) {
+               // Rebuild may find the newest tombstone first. An older record makes it necessary after all.
+               index.compactor.free(existing.file, -loadTotalLength(existing));
+            }
             tree.put(indexKey, new IndexEntry(existing.file, existing.offset, existing.numRecords + 1));
+            // FOUND_OLD only fires while rebuilding the index from scratch, before anything has been accounted,
+            // so a superseded record here has never been counted. Free it whatever its kind.
             index.compactor.free(file, size);
          } else {
             tree.put(indexKey, new IndexEntry(file, request.getOffset(), 1));
@@ -1050,11 +1103,12 @@ class Index {
                header.flip();
                write(handle, header, 4);
 
-               // Write magic last so a crash leaves the file marked dirty
+               // This segment is ready; the store-wide checkpoint is published only after all segments and stats.
                header.clear();
                header.limit(4);
                header.putInt(0, GRACEFULLY);
                write(handle, header, 0);
+               handle.force(true);
             }
 
             complete(null);

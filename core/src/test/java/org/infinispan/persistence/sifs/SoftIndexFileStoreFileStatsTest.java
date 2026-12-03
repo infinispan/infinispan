@@ -231,6 +231,7 @@ public class SoftIndexFileStoreFileStatsTest extends SingleCacheManagerTest {
          myCompactionObserver.waitForCompletion();
          assertEquals(1, queue.size());
 
+         // The original log record is free. Its replacement tombstone still masks it and is not reclaimable yet.
          assertEquals(1, statsMap.size());
 
          Compactor.Stats stat = statsMap.values().iterator().next();
