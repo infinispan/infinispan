@@ -77,6 +77,10 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), context);
    }
 
+   public ContextAwareCommandInvocation invocation(Context context) {
+      return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), context);
+   }
+
    public ContextAwareCommandInvocation invocation(Connection connection, Properties properties) {
       StubContext ctx = new StubContext(configPath, connection, properties);
       return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), ctx);
@@ -201,6 +205,11 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
 
       @Override
+      public boolean hasConnection() {
+         return connection != null;
+      }
+
+      @Override
       public boolean isConnected() {
          return connection.isConnected();
       }
@@ -310,11 +319,11 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
    }
 
-   static class StubConnection implements Connection {
+   public static class StubConnection implements Connection {
       private final String uri;
       private final String username;
 
-      StubConnection(String uri, String username) {
+      public StubConnection(String uri, String username) {
          this.uri = uri;
          this.username = username;
       }

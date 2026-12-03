@@ -46,20 +46,29 @@ public interface Context extends AeshContext {
    void setRegistry(CommandRegistry<? extends CommandInvocation> registry);
 
    /**
-    * Sets
+    * Configures a connection to the specified server. The connection is not established until it is first used.
     */
    void setConnection(String connectionString);
 
    /**
-    * Connect to a server using the supplied username and password
+    * Configures a connection to the specified server using the supplied credentials. The connection is not established
+    * until it is first used.
     */
    void setConnection(String connectionString, String username, String password);
 
    /**
-    * Returns the current {@link Connection}, establishing it if needed
+    * Returns the current {@link Connection}, establishing it if needed.
     */
    Connection connection();
 
+   /**
+    * Returns whether a connection has been configured, either already established or pending.
+    */
+   boolean hasConnection();
+
+   /**
+    * Returns whether the connection is currently established. This method never attempts to connect.
+    */
    boolean isConnected();
 
    /**
