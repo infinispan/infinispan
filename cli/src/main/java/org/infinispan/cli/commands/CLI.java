@@ -279,12 +279,19 @@ public class CLI extends CliCommand {
       context = invocation.getContext();
       oe = onError != null ? OnErrorCompleter.OnError.valueOf(onError) : OnErrorCompleter.OnError.FAIL_FAST;
       boolean failAtEnd = false;
+      boolean connectionConfigured = context.hasConnection();
+      boolean connected = true;
       try {
          context.connection(); // connects in case of a pending connection
+         connected = context.isConnected();
       } catch (Exception e) {
          // if an error occurs, leave in disconnected state
          context.disconnect();
          invocation.errorln(e.getMessage());
+         connected = false;
+      }
+      if (connectionConfigured && !connected) {
+         // The failure has already been reported while establishing the connection
          if (oe == OnErrorCompleter.OnError.FAIL_FAST) {
             return CommandResult.FAILURE;
          } else if (oe == OnErrorCompleter.OnError.FAIL_AT_END) {
