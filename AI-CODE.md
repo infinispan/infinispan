@@ -32,6 +32,15 @@
 * **Run a single test method:** `mvn verify -pl core -Dtest=SomeTest#testMethod`
 * **Format code before committing:** `mvn spotless:apply`
 
+## CI Change Detection
+
+The Build workflow uses `.github/actions/detect-changes` to classify changes as `full`, `docs-only`, or `skip`; the Test workflow reuses the action for trusted pull-request validation.
+Maintain the shared glob lists in `.github/actions/detect-changes/detect-changes.sh` when changing file exclusions.
+Build publishes the classification as the `build-type` artifact for push builds in the Test workflow.
+For pull requests, Test recomputes the classification from the trusted default branch and GitHub file metadata, requiring exactly one associated pull request whose head repository, ref, SHA and base match the triggering run.
+Required checks must still report a result when work is skipped, but a skip is only published after a successful source run.
+Run the detector regression tests with `bash .github/actions/detect-changes/test-detect-changes.sh`, and the report-side tests with `bash .github/actions/detect-changes/test-report-scripts.sh`. `bash .github/actions/detect-changes/test-report-mutations.sh` reverts each report-side fix in a copy of the tree and asserts the fixtures go red, so a fixture that passes either way is caught.
+
 ## Architecture
 When you need to understand the internal architecture (interceptor chain, component lifecycle, clustering, persistence, marshalling, etc.), read the documentation in `documentation/src/main/asciidoc/titles/architecture/` — start with `stories/assembly_architecture.adoc` for the topic index.
 

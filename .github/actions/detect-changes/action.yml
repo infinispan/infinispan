@@ -1,0 +1,28 @@
+name: Detect Changes
+description: Classify changes as full, docs-only, or skip using local history or trusted PR file metadata
+inputs:
+  pull-request-number:
+    description: PR to classify through the API in a trusted workflow_run checkout
+    default: ''
+outputs:
+  build-type:
+    description: Build required for the changed files (full, docs-only, or skip)
+    value: ${{ steps.check.outputs.build-type }}
+runs:
+  using: composite
+  steps:
+    - name: Determine build type
+      id: check
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        SOURCE_EVENT: ${{ github.event.workflow_run.event }}
+        SOURCE_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        SOURCE_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        SOURCE_HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        SOURCE_ASSOCIATED_PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        PR_NUMBER: ${{ inputs.pull-request-number }}
+      run: bash "$GITHUB_ACTION_PATH/detect-changes.sh"
