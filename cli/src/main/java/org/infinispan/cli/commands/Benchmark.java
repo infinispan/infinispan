@@ -11,6 +11,7 @@ import org.aesh.command.CommandException;
 import org.aesh.command.CommandResult;
 import org.aesh.command.option.Argument;
 import org.aesh.command.option.Option;
+import org.infinispan.cli.Context;
 import org.infinispan.cli.benchmark.BenchmarkMode;
 import org.infinispan.cli.benchmark.BenchmarkRunner;
 import org.infinispan.cli.benchmark.BenchmarkTask;
@@ -23,7 +24,10 @@ import org.infinispan.cli.completers.BenchmarkVerbosityModeCompleter;
 import org.infinispan.cli.completers.BookmarkCompleter;
 import org.infinispan.cli.completers.CacheCompleter;
 import org.infinispan.cli.completers.TimeUnitCompleter;
+import org.infinispan.cli.connection.Connection;
+import org.infinispan.cli.connection.rest.RestConnection;
 import org.infinispan.cli.impl.ContextAwareCommandInvocation;
+import org.infinispan.client.rest.configuration.RestClientConfiguration;
 import org.kohsuke.MetaInfServices;
 
 /**
@@ -73,15 +77,26 @@ public class Benchmark extends CliCommand {
 
    @Override
    public CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
+      Context context = invocation.getContext();
+      RestClientConfiguration connectionConfiguration = null;
       if (this.uri == null) {
-         if (invocation.getContext().isConnected()) {
-            this.uri = invocation.getContext().connection().getURI();
-         } else {
+         if (!context.hasConnection()) {
             throw new IllegalArgumentException("You must specify a URI");
+         }
+         // connection() establishes a connection which has been configured but not used yet
+         Connection connection = context.connection();
+         if (!connection.isConnected()) {
+            // The connection failure has already been reported
+            return CommandResult.FAILURE;
+         }
+         this.uri = connection.getURI();
+         if (connection instanceof RestConnection restConnection) {
+            // Reuse the authentication and TLS settings of the established connection
+            connectionConfiguration = restConnection.getConfiguration();
          }
       }
       if (!this.uri.contains("://")) {
-         Bookmark.ResolvedBookmark bookmark = Bookmark.resolve(invocation, this.uri);
+         Bookmark.ResolvedBookmark bookmark = Bookmark.resolve(context, this.uri);
          if (bookmark == null) {
             throw new IllegalArgumentException("Bookmark '" + this.uri + "' not found and argument is not a valid URI");
          }
@@ -98,8 +113,14 @@ public class Benchmark extends CliCommand {
             break;
          case "http":
          case "https":
-            getFactory = () -> HttpBenchmark.get(this.uri, cache, keySize, valueSize, keySetSize);
-            putFactory = () -> HttpBenchmark.put(this.uri, cache, keySize, valueSize, keySetSize);
+            if (connectionConfiguration != null) {
+               RestClientConfiguration configuration = connectionConfiguration;
+               getFactory = () -> HttpBenchmark.get(configuration, cache, keySize, valueSize, keySetSize);
+               putFactory = () -> HttpBenchmark.put(configuration, cache, keySize, valueSize, keySetSize);
+            } else {
+               getFactory = () -> HttpBenchmark.get(this.uri, cache, keySize, valueSize, keySetSize);
+               putFactory = () -> HttpBenchmark.put(this.uri, cache, keySize, valueSize, keySetSize);
+            }
             break;
          case "redis":
          case "rediss":

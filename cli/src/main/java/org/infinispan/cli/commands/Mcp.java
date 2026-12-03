@@ -73,7 +73,7 @@ public class Mcp extends CliCommand {
       RestClient client = null;
       try {
          // Try to resolve as a bookmark first
-         if (!connectionString.contains("://") && !"-".equals(connectionString)) {
+         if (!connectionString.contains("://")) {
             Bookmark.ResolvedBookmark bookmark = Bookmark.resolveNonInteractive(
                   context.configPath(), connectionString);
             if (bookmark != null) {

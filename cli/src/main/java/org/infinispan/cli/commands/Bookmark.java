@@ -43,6 +43,14 @@ public class Bookmark extends CliCommand {
    static final String CREDENTIAL_STORE_FILE = "bookmarks.pfx";
    private static final Set<String> SECRET_KEYS = Set.of("password", "truststore-password", "keystore-password");
 
+   /**
+    * The name of the internal bookmark which resolves to the default server.
+    */
+   public static final String INTERNAL_BOOKMARK = "-";
+   private static final String INTERNAL_BOOKMARK_URL = "http://localhost:11222";
+   private static final ResolvedBookmark INTERNAL_BOOKMARK_VALUE = new ResolvedBookmark(
+         INTERNAL_BOOKMARK_URL, null, null, null, null, null, null, false, null);
+
    @Override
    public CommandResult exec(ContextAwareCommandInvocation invocation) {
       invocation.println(invocation.getHelpInfo());
@@ -84,6 +92,10 @@ public class Bookmark extends CliCommand {
 
       @Override
       public CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
+         if (INTERNAL_BOOKMARK.equals(name)) {
+            throw Messages.MSG.internalBookmark(name);
+         }
+         Context context = invocation.getContext();
          // Aesh sets unspecified options to empty string, normalize to null
          url = emptyToNull(url);
          username = emptyToNull(username);
@@ -95,15 +107,14 @@ public class Bookmark extends CliCommand {
          hostnameVerifier = emptyToNull(hostnameVerifier);
 
          // Infer values from the current connection if not explicitly provided
-         if (invocation.getContext().isConnected()) {
-            Connection connection = invocation.getContext().connection();
+         Connection connection = invocation.getContext().connection();
+         if (connection.isConnected()) {
             if (url == null) {
                url = connection.getURI();
             }
             if (username == null) {
                username = connection.getUsername();
             }
-            Context context = invocation.getContext();
             if (truststore == null) {
                truststore = context.getProperty(Context.Property.TRUSTSTORE);
             }
@@ -119,7 +130,7 @@ public class Bookmark extends CliCommand {
          }
 
          // For new bookmarks, a URL is required. For existing ones, keep the current URL.
-         Properties existing = loadBookmarks(invocation);
+         Properties existing = loadBookmarks(context);
          if (url == null) {
             url = existing.getProperty(name + ".url");
          }
@@ -163,7 +174,7 @@ public class Bookmark extends CliCommand {
             url = cleanUrl.toString();
          }
 
-         Properties bookmarks = loadBookmarks(invocation);
+         Properties bookmarks = loadBookmarks(context);
          setIfPresent(bookmarks, name, "url", url);
          setIfPresent(bookmarks, name, "username", username);
          setIfPresent(bookmarks, name, "truststore", truststore);
@@ -178,7 +189,7 @@ public class Bookmark extends CliCommand {
          boolean hasSecrets = password != null || truststorePassword != null || keystorePassword != null;
          if (hasSecrets) {
             try {
-               KeyStoreCredentialStore store = openCredentialStoreWithFallback(invocation, true);
+               KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, true);
                storeSecret(store, name, "password", password);
                storeSecret(store, name, "truststore-password", truststorePassword);
                storeSecret(store, name, "keystore-password", keystorePassword);
@@ -209,7 +220,11 @@ public class Bookmark extends CliCommand {
 
       @Override
       public CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
-         Properties bookmarks = loadBookmarks(invocation);
+         if (INTERNAL_BOOKMARK.equals(name)) {
+            throw Messages.MSG.internalBookmark(name);
+         }
+         Context context = invocation.getContext();
+         Properties bookmarks = loadBookmarks(context);
          String prefix = name + ".";
          List<String> toRemove = bookmarks.stringPropertyNames().stream()
                .filter(k -> k.startsWith(prefix)).toList();
@@ -225,7 +240,7 @@ public class Bookmark extends CliCommand {
          Path storePath = invocation.getContext().configPath().resolve(CREDENTIAL_STORE_FILE);
          if (Files.exists(storePath)) {
             try {
-               KeyStoreCredentialStore store = openCredentialStoreWithFallback(invocation, false);
+               KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, false);
                for (String secretKey : SECRET_KEYS) {
                   String alias = credentialAlias(name, secretKey);
                   if (store.exists(alias, PasswordCredential.class)) {
@@ -248,7 +263,8 @@ public class Bookmark extends CliCommand {
 
       @Override
       public CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
-         Properties bookmarks = loadBookmarks(invocation);
+         Context context = invocation.getContext();
+         Properties bookmarks = loadBookmarks(context);
          Set<String> names = new TreeSet<>();
          for (String key : bookmarks.stringPropertyNames()) {
             int dot = key.indexOf('.');
@@ -281,7 +297,8 @@ public class Bookmark extends CliCommand {
 
       @Override
       public CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
-         Properties bookmarks = loadBookmarks(invocation);
+         Context context = invocation.getContext();
+         Properties bookmarks = loadBookmarks(context);
          String prefix = name + ".";
          boolean found = false;
          for (String key : new TreeSet<>(bookmarks.stringPropertyNames())) {
@@ -293,10 +310,10 @@ public class Bookmark extends CliCommand {
          }
 
          // Show which secrets are stored (without revealing values)
-         Path storePath = invocation.getContext().configPath().resolve(CREDENTIAL_STORE_FILE);
+         Path storePath = context.configPath().resolve(CREDENTIAL_STORE_FILE);
          if (Files.exists(storePath)) {
             try {
-               KeyStoreCredentialStore store = openCredentialStoreWithFallback(invocation, false);
+               KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, false);
                for (String secretKey : SECRET_KEYS) {
                   if (store.exists(credentialAlias(name, secretKey), PasswordCredential.class)) {
                      invocation.println(secretKey + " = ********");
@@ -316,8 +333,8 @@ public class Bookmark extends CliCommand {
       }
    }
 
-   static Properties loadBookmarks(ContextAwareCommandInvocation invocation) throws CommandException {
-      Path configPath = invocation.getContext().configPath();
+   static Properties loadBookmarks(Context context) {
+      Path configPath = context.configPath();
       Path bookmarksFile = configPath.resolve(BOOKMARKS_FILE);
       Properties props = new Properties();
       if (Files.exists(bookmarksFile)) {
@@ -330,7 +347,7 @@ public class Bookmark extends CliCommand {
       return props;
    }
 
-   static void saveBookmarks(ContextAwareCommandInvocation invocation, Properties bookmarks) throws CommandException {
+   static void saveBookmarks(ContextAwareCommandInvocation invocation, Properties bookmarks) {
       Path configPath = invocation.getContext().configPath();
       Path bookmarksFile = configPath.resolve(BOOKMARKS_FILE);
       try {
@@ -347,23 +364,27 @@ public class Bookmark extends CliCommand {
       return "bookmark." + bookmarkName + "." + secretKey;
    }
 
-   static KeyStoreCredentialStore openCredentialStore(ContextAwareCommandInvocation invocation, boolean create, char[] masterPassword)
+   static KeyStoreCredentialStore openCredentialStore(Context context, boolean create, char[] masterPassword)
          throws CredentialStoreException {
-      Path storePath = invocation.getContext().configPath().resolve(CREDENTIAL_STORE_FILE);
+      Path storePath = context.configPath().resolve(CREDENTIAL_STORE_FILE);
       return Credentials.getKeyStoreCredentialStore(storePath, Credentials.STORE_TYPE, create, masterPassword);
    }
 
    /**
     * Attempts to open the credential store with an empty password first.
-    * If that fails, prompts the user for the master password.
+    * If that fails, prompts the user for the master password, asking the user
+    * to create and confirm one if the credential store does not exist yet.
     */
-   static KeyStoreCredentialStore openCredentialStoreWithFallback(ContextAwareCommandInvocation invocation, boolean create)
-         throws CredentialStoreException, CommandException {
+   static KeyStoreCredentialStore openCredentialStoreWithFallback(Context context, boolean create)
+         throws CredentialStoreException {
       try {
-         return openCredentialStore(invocation, false, new char[0]);
+         return openCredentialStore(context, false, new char[0]);
       } catch (CredentialStoreException e) {
-         char[] masterPassword = getMasterPassword(invocation);
-         return openCredentialStore(invocation, create, masterPassword);
+         Path storePath = context.configPath().resolve(CREDENTIAL_STORE_FILE);
+         char[] masterPassword = create && !Files.exists(storePath)
+               ? createMasterPassword(context)
+               : getMasterPassword(context);
+         return openCredentialStore(context, create, masterPassword);
       }
    }
 
@@ -378,12 +399,21 @@ public class Bookmark extends CliCommand {
       }
    }
 
-   static char[] getMasterPassword(ContextAwareCommandInvocation invocation) throws CommandException {
+   static char[] getMasterPassword(Context context) {
+      return readMasterPassword(context, Messages.MSG.bookmarkMasterPassword(), null);
+   }
+
+   static char[] createMasterPassword(Context context) {
+      return readMasterPassword(context, Messages.MSG.bookmarkMasterPasswordCreate(),
+            Messages.MSG.bookmarkMasterPasswordConfirm());
+   }
+
+   private static char[] readMasterPassword(Context context, String prompt, String confirmPrompt) {
       try {
-         return invocation.getPasswordInteractively(Messages.MSG.bookmarkMasterPassword(), null).toCharArray();
+         return context.readPassword(prompt, confirmPrompt).toCharArray();
       } catch (InterruptedException e) {
          Thread.currentThread().interrupt();
-         throw new CommandException("Interrupted while reading master password", e);
+         throw new IllegalStateException("Interrupted while reading master password", e);
       }
    }
 
@@ -412,8 +442,11 @@ public class Bookmark extends CliCommand {
     * Resolves a bookmark by name, loading properties and secrets.
     * Returns null if the bookmark does not exist.
     */
-   public static ResolvedBookmark resolve(ContextAwareCommandInvocation invocation, String bookmarkName) throws CommandException {
-      Properties bookmarks = loadBookmarks(invocation);
+   public static ResolvedBookmark resolve(Context context, String bookmarkName) {
+      if (INTERNAL_BOOKMARK.equals(bookmarkName)) {
+         return INTERNAL_BOOKMARK_VALUE;
+      }
+      Properties bookmarks = loadBookmarks(context);
       String url = bookmarks.getProperty(bookmarkName + ".url");
       if (url == null) {
          return null;
@@ -427,10 +460,10 @@ public class Bookmark extends CliCommand {
       String password = null;
       String truststorePassword = null;
       String keystorePassword = null;
-      Path storePath = invocation.getContext().configPath().resolve(CREDENTIAL_STORE_FILE);
+      Path storePath = context.configPath().resolve(CREDENTIAL_STORE_FILE);
       if (Files.exists(storePath)) {
          try {
-            KeyStoreCredentialStore store = openCredentialStoreWithFallback(invocation, false);
+            KeyStoreCredentialStore store = openCredentialStoreWithFallback(context, false);
             password = retrieveSecret(store, bookmarkName, "password");
             truststorePassword = retrieveSecret(store, bookmarkName, "truststore-password");
             keystorePassword = retrieveSecret(store, bookmarkName, "keystore-password");
@@ -459,6 +492,9 @@ public class Bookmark extends CliCommand {
     * that is not available.
     */
    public static ResolvedBookmark resolveNonInteractive(Path configPath, String bookmarkName) throws CredentialStoreException, IOException {
+      if (INTERNAL_BOOKMARK.equals(bookmarkName)) {
+         return INTERNAL_BOOKMARK_VALUE;
+      }
       Path bookmarksFile = configPath.resolve(BOOKMARKS_FILE);
       Properties bookmarks = new Properties();
       if (Files.exists(bookmarksFile)) {

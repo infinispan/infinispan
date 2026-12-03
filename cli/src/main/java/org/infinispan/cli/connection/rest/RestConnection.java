@@ -39,6 +39,7 @@ import org.infinispan.client.rest.RestClient;
 import org.infinispan.client.rest.RestResponse;
 import org.infinispan.client.rest.RestTaskClient.ResultType;
 import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
+import org.infinispan.client.rest.configuration.RestClientConfiguration;
 import org.infinispan.client.rest.configuration.RestClientConfigurationBuilder;
 import org.infinispan.client.rest.configuration.ServerConfiguration;
 import org.infinispan.commons.dataconversion.MediaType;
@@ -100,7 +101,7 @@ public class RestConnection implements Connection, Closeable {
 
    @Override
    public void connect(String username, String password) throws IOException {
-      builder.security().authentication().enable().username(username).password(password);
+      credentials(username, password);
       client = RestClient.forConfiguration(builder.build());
       connectInternal();
    }
@@ -113,6 +114,11 @@ public class RestConnection implements Connection, Closeable {
       activeResource = Resource.getRootResource(this).getChild(ContainersResource.NAME, containerName);
       connected = true;
       refreshServerInfo();
+   }
+
+   @Override
+   public void credentials(String username, String password) {
+      builder.security().authentication().enable().username(username).password(password);
    }
 
    private RestResponse fetch(Supplier<CompletionStage<RestResponse>> responseFutureSupplier) throws IOException {
@@ -473,6 +479,13 @@ public class RestConnection implements Connection, Closeable {
 
    RestClientConfigurationBuilder getBuilder() {
       return builder;
+   }
+
+   /**
+    * Returns the configuration used by this connection, including its authentication and TLS settings.
+    */
+   public RestClientConfiguration getConfiguration() {
+      return builder.build();
    }
 
    public String toString() {
