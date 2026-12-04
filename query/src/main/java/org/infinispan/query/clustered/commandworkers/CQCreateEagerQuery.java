@@ -119,9 +119,9 @@ final class CQCreateEagerQuery extends CQWorker {
 
       return blockingManager.supplyBlocking(() -> fetchHits(query), "CQCreateEagerQuery#collectAggregations")
             .thenApply(queryResult -> {
-               Map<?, Long> aggregation = queryResult.aggregation(AggregationKey.of(INFINISPAN_AGGREGATION_KEY_NAME));
+               Map<?, ?> aggregation = queryResult.aggregation(AggregationKey.of(INFINISPAN_AGGREGATION_KEY_NAME));
                ArrayList<Object[]> hits = new ArrayList<>(aggregation.size());
-               for (Map.Entry<?, Long> groupAggregation : aggregation.entrySet()) {
+               for (Map.Entry<?, ?> groupAggregation : aggregation.entrySet()) {
                   if (displayGroupFirst) {
                      hits.add(new Object[]{groupAggregation.getKey(), groupAggregation.getValue()});
                   } else {

@@ -54,7 +54,7 @@ public final class QueryAnalyzer<TypeMetadata> {
 
             boolean aggregationTargetsAProperty = propertyHelper.hasProperty(parsingResult.getTargetEntityMetadata(), aggregation.asArrayPath());
             if (aggregationTargetsAProperty && !(aggregation instanceof CacheValueAggregationPropertyPath)) {
-               if (!metadata.isSearchable(aggregation.asArrayPath())) {
+               if (!metadata.isAggregable(aggregation.asArrayPath())) {
                   return false;
                }
             }

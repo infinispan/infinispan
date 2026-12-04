@@ -203,24 +203,28 @@ public class IndexedQueryImpl<E> implements IndexedQuery<E> {
       SearchResult<E> searchResult = searchQuery.fetch(0, 0); // we don't need to fetch any values except the aggregations
       if (queryStatistics.isEnabled()) recordQuery(System.nanoTime() - start);
 
-      Map<Comparable<?>, Long> aggregationResult = searchResult
+      Map<Comparable<?>, ?> aggregationResult = searchResult
             .aggregation(AggregationKey.of(INFINISPAN_AGGREGATION_KEY_NAME));
       Sort sort = searchQueryBuilder.getLuceneSort();
-      Map<Comparable<?>, Long> aggregation;
+      Map<Comparable<?>, ?> aggregation;
       if (sort.getSort().length == 1) {
-         aggregation = sort.getSort()[0].getReverse() ? new TreeMap<>(Collections.reverseOrder()) : new TreeMap<>();
-         aggregation.putAll(aggregationResult);
+         Map<Comparable<?>, Object> sortedAggregation = sort.getSort()[0].getReverse() ?
+               new TreeMap<>(Collections.reverseOrder()) : new TreeMap<>();
+         aggregationResult.forEach(sortedAggregation::put);
+         aggregation = sortedAggregation;
       } else {
          aggregation = aggregationResult;
       }
 
       ArrayList<Object[]> result = new ArrayList<>(aggregation.size());
-      boolean displayGroupFirst = searchQueryBuilder.aggregation().displayGroupFirst();
-      for (Map.Entry<?, Long> groupAggregation : aggregation.entrySet()) {
+      InfinispanAggregation<?, ?> infinispanAggregation = searchQueryBuilder.aggregation();
+      boolean displayGroupFirst = infinispanAggregation.displayGroupFirst();
+      for (Map.Entry<?, ?> groupAggregation : aggregation.entrySet()) {
+         Object value = infinispanAggregation.value(groupAggregation.getValue());
          if (displayGroupFirst) {
-            result.add(new Object[]{groupAggregation.getKey(), groupAggregation.getValue()});
+            result.add(new Object[]{groupAggregation.getKey(), value});
          } else {
-            result.add(new Object[]{groupAggregation.getValue(), groupAggregation.getKey()});
+            result.add(new Object[]{value, groupAggregation.getKey()});
          }
       }
       return new QueryResultImpl<>(

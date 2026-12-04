@@ -11,17 +11,19 @@ import java.util.stream.Collectors;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.infinispan.commons.util.CloseableIterator;
+import org.infinispan.query.impl.InfinispanAggregation;
 import org.infinispan.remoting.transport.Address;
 
 public class AggregationDistributedIterator implements CloseableIterator<Object[]> {
 
    private final Iterator<Object[]> delegate;
 
-   public AggregationDistributedIterator(Map<Address, NodeTopDocs> topDocsResponses, boolean displayGroupFirst, Sort sort) {
-      delegate = merge(topDocsResponses, displayGroupFirst, sort).iterator();
+   public AggregationDistributedIterator(Map<Address, NodeTopDocs> topDocsResponses, InfinispanAggregation<?, ?> aggregation, Sort sort) {
+      delegate = merge(topDocsResponses, aggregation, sort).iterator();
    }
 
-   private List<Object[]> merge(Map<Address, NodeTopDocs> topDocsResponses, boolean displayGroupFirst, Sort sort) {
+   private List<Object[]> merge(Map<Address, NodeTopDocs> topDocsResponses, InfinispanAggregation<?, ?> aggregation, Sort sort) {
+      boolean displayGroupFirst = aggregation.displayGroupFirst();
       boolean sorted = false;
       boolean reverse = false;
       if (sort != null) {
@@ -32,7 +34,7 @@ public class AggregationDistributedIterator implements CloseableIterator<Object[
          }
       }
 
-      Map<Comparable<?>, Long> aggregations = (!sorted) ? new HashMap<>() : (reverse) ?
+      Map<Comparable<?>, Object> aggregations = (!sorted) ? new HashMap<>() : (reverse) ?
             new TreeMap<>(Collections.reverseOrder()) : new TreeMap<>();
       for (NodeTopDocs nodeTopDocs : topDocsResponses.values()) {
          Object[] projections = nodeTopDocs.projections;
@@ -43,17 +45,17 @@ public class AggregationDistributedIterator implements CloseableIterator<Object[
             }
 
             Comparable<?> group = (Comparable<?>) ((displayGroupFirst) ? items[0] : items[1]);
-            Long value = (displayGroupFirst) ? (Long) items[1] : (Long) items[0];
-            aggregations.merge(group, value, Long::sum);
+            Object value = (displayGroupFirst) ? items[1] : items[0];
+            aggregations.merge(group, value, aggregation::merge);
          }
       }
 
       return aggregations.entrySet().stream()
             .map(entry -> {
                if (displayGroupFirst) {
-                  return new Object[] {entry.getKey(), entry.getValue()};
+                  return new Object[] {entry.getKey(), aggregation.value(entry.getValue())};
                } else {
-                  return new Object[] {entry.getValue(), entry.getKey()};
+                  return new Object[] {aggregation.value(entry.getValue()), entry.getKey()};
                }
             }).collect(Collectors.toList());
    }
