@@ -131,6 +131,9 @@ public interface Log extends BasicLogger {
    @Message(value = "The property path '%s' cannot be projected because it is multi-valued", id = 14027)
    ParsingException multivaluedPropertyCannotBeProjected(String propertyPath);
 
+   @Message(value = "score() and version() cannot be combined with expression projections", id = 14071)
+   ParsingException scoreOrVersionCannotBeCombinedWithExpressionProjections();
+
 //   @LogMessage(level = WARN)
 //   @Message(value = "Autodetected a new indexed entity type in cache %s: %s. Autodetection support will be removed in Infinispan 10.0.", id = 14028)
 //   void detectedUnknownIndexedEntity(String cacheName, String className);
