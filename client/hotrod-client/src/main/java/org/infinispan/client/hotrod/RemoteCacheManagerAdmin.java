@@ -16,6 +16,19 @@ import org.infinispan.commons.configuration.BasicConfiguration;
 public interface RemoteCacheManagerAdmin extends CacheContainerAdmin<RemoteCacheManagerAdmin, BasicConfiguration> {
 
    /**
+    * Applies a timeout to the administrative operations performed through the returned instance, overriding
+    * {@link org.infinispan.client.hotrod.configuration.Configuration#longRunningOperationTimeout()}.
+    *
+    * @param timeout  the timeout to apply, must be greater than zero.
+    * @param timeUnit the unit of {@code timeout}.
+    * @return a RemoteCacheManagerAdmin instance applying the given timeout.
+    * @since 16.4
+    */
+   default RemoteCacheManagerAdmin withTimeout(long timeout, TimeUnit timeUnit) {
+      throw new UnsupportedOperationException();
+   }
+
+   /**
     * Creates a cache on the remote server cluster using the specified template name.
     *
     * @param name the name of the cache to create
