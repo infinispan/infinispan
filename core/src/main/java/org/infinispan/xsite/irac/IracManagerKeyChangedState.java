@@ -9,6 +9,8 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReferenceFieldUpdater;
 
 import org.infinispan.commands.RequestUUID;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
+import org.infinispan.metadata.impl.IracMetadata;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 
@@ -28,6 +30,9 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
 
    final IracManagerKeyInfo keyInfo;
    private final boolean expiration;
+   private final IracEntryVersion version;
+   private final IracMetadata entryMetadata;
+   private final long expirationTime;
 
    @GuardedBy("backupMissing")
    private final BitSet backupMissing;
@@ -35,8 +40,34 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
    private volatile Status status = Status.READY;
 
    public IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration, int numberOfBackups) {
+      this(segment, key, owner, expiration, numberOfBackups, null);
+   }
+
+   public IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration, int numberOfBackups,
+                                     IracEntryVersion version) {
+      this(segment, key, owner, expiration, numberOfBackups, version, null, -1);
+   }
+
+   /**
+    * Creates the state received from the previous owner of the key.
+    *
+    * @param entryMetadata  The {@link IracMetadata} of the entry, if it has a lifespan, or {@code null}.
+    * @param expirationTime The wall clock time when the entry expires, or a negative value if unknown.
+    */
+   IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, int numberOfBackups,
+                              IracMetadata entryMetadata, long expirationTime) {
+      this(segment, key, owner, false, numberOfBackups, entryMetadata == null ? null : entryMetadata.getVersion(),
+            entryMetadata, expirationTime);
+   }
+
+   private IracManagerKeyChangedState(int segment, Object key, RequestUUID owner, boolean expiration,
+                                      int numberOfBackups, IracEntryVersion version, IracMetadata entryMetadata,
+                                      long expirationTime) {
       this.keyInfo = new IracManagerKeyInfo(segment, key, owner);
       this.expiration = expiration;
+      this.version = version;
+      this.entryMetadata = entryMetadata;
+      this.expirationTime = entryMetadata == null ? -1 : expirationTime;
       BitSet backupMissing = new BitSet(numberOfBackups);
       backupMissing.set(0, numberOfBackups);
       this.backupMissing = backupMissing;
@@ -70,6 +101,21 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
    @Override
    public boolean isStateTransfer() {
       return false;
+   }
+
+   @Override
+   public IracEntryVersion getVersion() {
+      return version;
+   }
+
+   @Override
+   public IracMetadata getEntryMetadata() {
+      return entryMetadata;
+   }
+
+   @Override
+   public long getExpirationTime() {
+      return expirationTime;
    }
 
    @Override
@@ -128,6 +174,8 @@ class IracManagerKeyChangedState implements IracManagerKeyState {
             ", key=" + toStr(keyInfo.getKey()) +
             ", owner=" + keyInfo.getOwner() +
             ", expiration=" + expiration +
+            ", version=" + version +
+            ", expirationTime=" + expirationTime +
             ", isStateTransfer=" + isStateTransfer() +
             ", status=" + status +
             '}';

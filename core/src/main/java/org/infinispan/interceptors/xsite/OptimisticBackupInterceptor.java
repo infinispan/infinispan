@@ -121,7 +121,6 @@ public class OptimisticBackupInterceptor extends BaseBackupInterceptor {
 
    private void trackKeysForAsyncBackups(CommitCommand command) {
       RequestUUID requestUUID = command.getGlobalTransaction().getRequestUUID();
-      keysFromMods(getModificationsFrom(command))
-            .forEach(key -> iracManager.trackUpdatedKey(key.getSegment(), key.getKey(), requestUUID));
+      trackKeysFromMods(getModificationsFrom(command), requestUUID);
    }
 }

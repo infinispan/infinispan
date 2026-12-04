@@ -16,6 +16,7 @@ import org.infinispan.commons.time.TimeService;
 import org.infinispan.configuration.cache.BackupConfiguration;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
 import org.infinispan.container.impl.InternalDataContainer;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
 import org.infinispan.factories.scopes.Scope;
 import org.infinispan.factories.scopes.Scopes;
 import org.infinispan.test.TestingUtil;
@@ -224,15 +225,15 @@ public class IracMaxIdleTest extends AbstractMultipleSitesTest {
       }
 
       @Override
-      public void trackUpdatedKey(int segment, Object key, RequestUUID owner) {
+      public void trackUpdatedKey(int segment, Object key, RequestUUID owner, IracEntryVersion version) {
          if (enabled) {
             var existing = pendingKeys.get(key);
             if (existing != null && existing.isExpiration()) {
                actual.trackExpiredKey(existing.getSegment(), existing.getKey(), existing.getOwner());
             }
-            pendingKeys.put(key, new PendingKeyRequest(key, owner, segment, false));
+            pendingKeys.put(key, new PendingKeyRequest(key, owner, segment, false, version));
          } else {
-            super.trackUpdatedKey(segment, key, owner);
+            super.trackUpdatedKey(segment, key, owner, version);
          }
       }
    }

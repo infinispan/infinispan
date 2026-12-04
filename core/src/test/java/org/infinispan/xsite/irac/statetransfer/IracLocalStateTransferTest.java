@@ -468,8 +468,9 @@ public class IracLocalStateTransferTest extends AbstractXSiteTest {
       }
 
       @Override
-      public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone) {
-         super.receiveState(segment, key, owner, tombstone);
+      public void receiveState(int segment, Object key, RequestUUID owner, IracMetadata tombstone,
+                               IracMetadata entryMetadata, long remainingLifespan) {
+         super.receiveState(segment, key, owner, tombstone, entryMetadata, remainingLifespan);
          stateReceived.complete(null);
       }
 

@@ -1,6 +1,8 @@
 package org.infinispan.xsite.irac;
 
 import org.infinispan.commands.RequestUUID;
+import org.infinispan.container.versioning.irac.IracEntryVersion;
+import org.infinispan.metadata.impl.IracMetadata;
 
 /**
  * Keeps a key state for {@link IracManager}.
@@ -40,6 +42,30 @@ interface IracManagerKeyState {
     * @return {@code true} if it is an expiration update.
     */
    boolean isExpiration();
+
+   /**
+    * @return The {@link IracEntryVersion} written by the update, or {@code null} if unknown.
+    */
+   default IracEntryVersion getVersion() {
+      return null;
+   }
+
+   /**
+    * @return The {@link IracMetadata} of the entry received from the previous owner, if the entry has a lifespan, or
+    * {@code null} otherwise.
+    */
+   default IracMetadata getEntryMetadata() {
+      return null;
+   }
+
+   /**
+    * @return The wall clock time, in milliseconds, when the entry received from the previous owner expires, or a
+    * negative value if unknown.
+    * @see #getEntryMetadata()
+    */
+   default long getExpirationTime() {
+      return -1;
+   }
 
    /**
     * @return {@code true} if it is a state transfer update.
