@@ -125,6 +125,66 @@ else
   fail 'native check reporting is not gated on the classification'
 fi
 
+# --- the skip job must check out the helper scripts it runs ---
+# skip-test-reports runs `bash .github/actions/detect-changes/post-check-runs.sh`, but its
+# steps run on a fresh runner: the get-info job's checkout does not carry over. Without a
+# checkout of its own the step fails with exit 127 before any required check is posted,
+# which is exactly the failure PR 18694 exposed. The workflow is asserted directly because
+# this is a property of the job's step ordering, not of any script.
+skipjob=$(awk '/^  skip-test-reports:/{f=1} f{print} f&&/^  ci-build-test-pr:/{exit}' "$WORKFLOW")
+
+# Extract one step block from the job text: from a "- uses:" or "- name:" line up to the
+# next one, so assertions reason about a single step instead of the whole job block.
+step_block() {
+  # step_block <start-regex>; prints the first matching step, or nothing
+  awk -v re="$1" '
+    /^      - (uses|name):/ {
+      if (emit) { printf "%s", buf; exit }
+      buf=$0 "\n"; emit=(buf ~ re); next
+    }
+    buf != "" { buf = buf $0 "\n" }
+    END { if (emit && buf != "") printf "%s", buf }
+  ' <<< "$skipjob"
+}
+
+checkout=$(step_block 'uses: actions/checkout@')
+if [[ -n $checkout ]]; then
+  pass 'the skip job checks out the repository before running the report steps'
+else
+  fail 'the skip job runs post-check-runs.sh without a checkout, so the script is absent'
+fi
+
+# A checkout that is present but conditionally disabled is as absent as none: a step
+# guarded by `if: false` (or any condition that cannot hold on this job) passes a plain
+# text search while never running, so the step itself must be unconditional.
+if [[ -n $checkout ]] && ! grep -qE '^\s+if:' <<< "$checkout"; then
+  pass 'the skip job checkout is not conditionally disabled'
+else
+  fail 'the skip job checkout is guarded by an if:, so it can be skipped at run time'
+fi
+
+# The checkout must precede the first report step, not merely exist in the job.
+checkout_line=$(grep -nF 'uses: actions/checkout@' <<< "$skipjob" | head -1 | cut -d: -f1)
+report_line=$(grep -nF 'bash .github/actions/detect-changes/post-check-runs.sh' <<< "$skipjob" | head -1 | cut -d: -f1)
+if [[ -n ${checkout_line:-} && -n ${report_line:-} && $checkout_line -lt $report_line ]]; then
+  pass 'the skip job checkout precedes the first post-check-runs invocation'
+else
+  fail 'the skip job does not check out before invoking post-check-runs.sh'
+fi
+
+# Only .github/ is needed; a sparse checkout keeps the job light. Assert the actual
+# sparse-checkout value of the checkout step (not the surrounding comments, which also
+# mention .github/) includes the directory holding the helper scripts.
+if grep -qF 'sparse-checkout:' <<< "$checkout"; then
+  # The value lines sit two spaces deeper than the `sparse-checkout:` key, so the
+  # block ends at the first line indented no deeper than the key itself.
+  if awk '/sparse-checkout:/{f=1; next} f && !/^            /{exit} f{print}' <<< "$checkout" | grep -qF '.github/'; then
+    pass 'the skip job sparse checkout includes .github/'
+  else
+    fail 'the skip job sparse checkout does not include .github/'
+  fi
+fi
+
 # POST /check-runs needs checks: write. The Test workflow is the only one that posts
 # required checks from post-check-runs.sh, so a missing permission would make the whole
 # docs-only path fail and leave the required checks absent.

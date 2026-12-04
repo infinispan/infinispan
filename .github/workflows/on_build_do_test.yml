@@ -87,6 +87,17 @@ jobs:
     name: Skip Test Reports
     runs-on: ubuntu-latest
     steps:
+      # The report steps below invoke the detect-changes helper scripts from the
+      # default branch, so this job needs its own checkout: the get-info job's checkout
+      # ran on a different runner, and without it the script does not exist here
+      # ("No such file or directory", exit 127). Only .github/ is needed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: |
+            .github/
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
         id: app-token
         with:
