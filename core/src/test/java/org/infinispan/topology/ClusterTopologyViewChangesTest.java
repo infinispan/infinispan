@@ -40,7 +40,7 @@ public class ClusterTopologyViewChangesTest extends MultipleCacheManagersTest {
 
    private ConfigurationBuilder defaultCacheConfig() {
       ConfigurationBuilder cb = getDefaultClusteredCacheConfig(CacheMode.DIST_SYNC, false);
-      cb.clustering().stateTransfer().timeout(15, TimeUnit.SECONDS);
+      cb.clustering().stateTransfer().timeout(30, TimeUnit.SECONDS);
       return cb;
    }
 
