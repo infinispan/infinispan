@@ -370,6 +370,11 @@ public abstract class AbstractDelegatingAdvancedCache<K, V> extends AbstractDele
    }
 
    @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      return cache.putForExternalReadAsync(key, value, metadata);
+   }
+
+   @Override
    public V compute(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction, Metadata metadata) {
       return cache.compute(key, remappingFunction, metadata);
    }

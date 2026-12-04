@@ -2,6 +2,8 @@ package org.infinispan.api.mvcc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.concurrent.TimeUnit;
+
 import org.infinispan.Cache;
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
@@ -37,6 +39,17 @@ public class PutForExternalReadInvTest extends MultipleCacheManagersTest {
       assertEquals("v1", c0.get(1));
       c1.putForExternalRead(1, "v1");
       assertEquals("v1", c1.get(1));
+   }
+
+   public void testReadOwnWritesAsync() throws Exception {
+      Cache<Integer, String> c0 = cache(0);
+      Cache<Integer, String> c1 = cache(1);
+      c0.putForExternalReadAsync(2, "v2").get(10, TimeUnit.SECONDS);
+      assertEquals("v2", c0.get(2));
+      c1.putForExternalReadAsync(2, "v2").get(10, TimeUnit.SECONDS);
+      assertEquals("v2", c1.get(2));
+      // the PFER on c1 does not invalidate the entry on c0
+      assertEquals("v2", c0.get(2));
    }
 
 }

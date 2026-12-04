@@ -298,6 +298,58 @@ public class PutForExternalReadTest extends MultipleCacheManagersTest {
             && (tt2.getLocalTxCount() == 0));
    }
 
+   public void testAsyncNoOpWhenKeyPresent() throws Exception {
+      final Cache<String, String> cache1 = cache(0, CACHE_NAME);
+      final Cache<String, String> cache2 = cache(1, CACHE_NAME);
+
+      assertNull(cache1.putForExternalReadAsync(key, value).get(10, TimeUnit.SECONDS));
+
+      eventually(() -> value.equals(cache1.get(key)) && value.equals(cache2.get(key)));
+
+      // now this pfer should be a no-op
+      cache2.putForExternalReadAsync(key, value2).get(10, TimeUnit.SECONDS);
+
+      assertEquals(value, cache1.get(key), "PFER should have been a no-op");
+      assertEquals(value, cache2.get(key), "PFER should have been a no-op");
+   }
+
+   @InTransactionMode(TransactionMode.TRANSACTIONAL)
+   public void testAsyncTxSuspension() throws Exception {
+      final Cache<String, String> cache1 = cache(0, CACHE_NAME);
+      final Cache<String, String> cache2 = cache(1, CACHE_NAME);
+      TransactionManager tm1 = tm(0, CACHE_NAME);
+
+      tm1.begin();
+      Transaction tx = tm1.getTransaction();
+      cache1.putForExternalReadAsync(key, value).get(10, TimeUnit.SECONDS);
+      // the ongoing transaction is resumed, but the write is not part of it
+      assertEquals(tx, tm1.getTransaction());
+      tm1.rollback();
+
+      eventually(() -> value.equals(cache1.get(key)) && value.equals(cache2.get(key)));
+   }
+
+   public void testAsyncExceptionSuppression() throws Exception {
+      Cache<Object, String> cache1 = cache(0, CACHE_NAME);
+
+      // Need to use a MagicKey so the interceptor is always installed on the primary
+      MagicKey key = new MagicKey(cache1);
+
+      assertTrue(extractInterceptorChain(cache1).addInterceptorBefore(new BaseAsyncInterceptor() {
+         @Override
+         public Object visitCommand(InvocationContext ctx, VisitableCommand command) {
+            if (command instanceof PutKeyValueCommand) {
+               throw new RuntimeException("Barf!");
+            }
+            return invokeNext(ctx, command);
+         }
+      }, CallInterceptor.class));
+
+      // should not barf
+      assertNull(cache1.putForExternalReadAsync(key, value).get(10, TimeUnit.SECONDS));
+      assertNull(cache1.get(key));
+   }
+
    public void testMultipleIdenticalPutForExternalReadCalls() {
       final Cache<String, String> cache1 = cache(0, CACHE_NAME);
       final Cache<String, String> cache2 = cache(1, CACHE_NAME);
