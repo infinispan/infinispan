@@ -33,10 +33,25 @@ public abstract class HttpAuthenticator {
       throw new UnsupportedOperationException();
    }
 
-   public abstract <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler);
+   /**
+    * Attempts to authenticate against the challenge in {@code response}.
+    * <p>
+    * Implementations must never return {@code null}. If authentication cannot or must not be attempted, they must
+    * return a {@link java.util.concurrent.CompletableFuture} completed with the original {@code response}, which lets
+    * the caller detect that no further request was performed. Implementations must also consult {@code context} to
+    * bound the number of attempts they make within a single exchange.
+    */
+   public abstract <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context);
 
-   public static HttpRequest.Builder copyRequest(HttpRequest request) {
-      return copyRequest(request, (n, v) -> true);
+   /**
+    * Performs a single, standalone authentication attempt. Callers that drive the full challenge/response exchange
+    * should use {@link #authenticate(HttpResponse, HttpResponse.BodyHandler, AuthenticationContext)} so that attempts
+    * are tracked per exchange.
+    */
+   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler) {
+      return authenticate(response, bodyHandler, new AuthenticationContext());
    }
 
    public static HttpRequest.Builder copyRequest(HttpRequest request, BiPredicate<String, String> filter) {

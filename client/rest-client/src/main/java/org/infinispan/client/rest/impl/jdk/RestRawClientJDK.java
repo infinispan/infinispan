@@ -32,6 +32,7 @@ import org.infinispan.client.rest.configuration.AuthenticationConfiguration;
 import org.infinispan.client.rest.configuration.RestClientConfiguration;
 import org.infinispan.client.rest.configuration.ServerConfiguration;
 import org.infinispan.client.rest.configuration.SslConfiguration;
+import org.infinispan.client.rest.impl.jdk.auth.AuthenticationContext;
 import org.infinispan.client.rest.impl.jdk.auth.AutoDetectAuthenticator;
 import org.infinispan.client.rest.impl.jdk.auth.BasicAuthenticator;
 import org.infinispan.client.rest.impl.jdk.auth.BearerAuthenticator;
@@ -254,15 +255,29 @@ public class RestRawClientJDK implements RestRawClient, AutoCloseable {
    }
 
    private <T> CompletionStage<HttpResponse<T>> handle(CompletionStage<HttpResponse<T>> response, Supplier<HttpResponse.BodyHandler<?>> handlerSupplier) {
+      return handle(response, handlerSupplier, new AuthenticationContext());
+   }
+
+   private <T> CompletionStage<HttpResponse<T>> handle(CompletionStage<HttpResponse<T>> response, Supplier<HttpResponse.BodyHandler<?>> handlerSupplier, AuthenticationContext context) {
       return response.thenCompose(r -> {
          if (r.statusCode() == 401 && authenticator != null) {
-            CompletionStage<HttpResponse<T>> authenticate = authenticator.authenticate(r, handlerSupplier.get());
-            if (authenticate == null) {
-               // The authenticator has given up, return the failure as is
+            if (!context.tryNextRound()) {
+               // We have exhausted the authentication attempts for this exchange: return the challenge as is
                return CompletableFuture.completedFuture(r);
-            } else {
-               return handle(authenticate, handlerSupplier);
             }
+            CompletionStage<HttpResponse<T>> authentication = authenticator.authenticate(r, handlerSupplier.get(), context);
+            if (authentication == null) {
+               // Defensive: a misbehaving authenticator must not leave the exchange without a response
+               return CompletableFuture.completedFuture(r);
+            }
+            return authentication.thenCompose(a -> {
+               if (a == r) {
+                  // The authenticator has given up, return the failure as is
+                  return CompletableFuture.completedFuture(r);
+               } else {
+                  return handle(CompletableFuture.completedFuture(a), handlerSupplier, context);
+               }
+            });
          } else {
             return CompletableFuture.completedFuture(r);
          }

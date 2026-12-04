@@ -18,7 +18,6 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 
-import org.aesh.command.CommandException;
 import org.aesh.command.CommandResult;
 import org.aesh.command.Executor;
 import org.aesh.command.invocation.CommandInvocation;
@@ -78,6 +77,10 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), context);
    }
 
+   public ContextAwareCommandInvocation invocation(Context context) {
+      return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), context);
+   }
+
    public ContextAwareCommandInvocation invocation(Connection connection, Properties properties) {
       StubContext ctx = new StubContext(configPath, connection, properties);
       return new ContextAwareCommandInvocation(new StubCommandInvocation(new AeshTestShell()), ctx);
@@ -133,7 +136,7 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
                p.destroyForcibly();
                throw new RuntimeException("CLI process timed out after 30 seconds");
             }
-            return new BatchCliTerminal(p.exitValue(),  shell.getBuffer());
+            return new BatchCliTerminal(p.exitValue(), shell.getBuffer());
          } catch (IOException | InterruptedException e) {
             throw new RuntimeException("Failed to execute CLI process", e);
          }
@@ -197,13 +200,18 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
 
       @Override
-      public boolean isConnected() {
+      public Connection connection() {
+         return connection;
+      }
+
+      @Override
+      public boolean hasConnection() {
          return connection != null;
       }
 
       @Override
-      public Connection connection() {
-         return connection;
+      public boolean isConnected() {
+         return connection.isConnected();
       }
 
       @Override
@@ -240,11 +248,11 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
 
       @Override
-      public void connect(Shell shell, String connectionString) {
+      public void setConnection(String connectionString) {
       }
 
       @Override
-      public void connect(Shell shell, String connectionString, String username, String password) {
+      public void setConnection(String connectionString, String username, String password) {
       }
 
       @Override
@@ -282,7 +290,12 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
 
       @Override
-      public CommandResult changeResource(Class<? extends Resource> fromResource, String resourceType, String name) throws CommandException {
+      public CommandResult changeResource(Class<? extends Resource> fromResource, String resourceType, String name) {
+         return null;
+      }
+
+      @Override
+      public String readPassword(String prompt, String confirmPrompt) {
          return null;
       }
 
@@ -306,11 +319,11 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       }
    }
 
-   static class StubConnection implements Connection {
+   public static class StubConnection implements Connection {
       private final String uri;
       private final String username;
 
-      StubConnection(String uri, String username) {
+      public StubConnection(String uri, String username) {
          this.uri = uri;
          this.username = username;
       }
@@ -500,6 +513,10 @@ public class CliExtension implements BeforeEachCallback, AfterEachCallback {
       @Override
       public Collection<String> getConnectorNames() {
          return null;
+      }
+
+      @Override
+      public void credentials(String username, String password) {
       }
 
       @Override

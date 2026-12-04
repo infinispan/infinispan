@@ -29,13 +29,14 @@ abstract class RestCliCommand extends CliCommand {
    protected final CommandResult exec(ContextAwareCommandInvocation invocation) throws CommandException {
       Shell shell = invocation.getShell();
       Context context = invocation.getContext();
-      if (context.connection() == null) {
+      Connection connection = context.connection();
+      if (connection == null || !connection.isConnected()) {
          shell.writeln("The command is not available in the current context.");
          context.refreshPrompt();
          return CommandResult.FAILURE;
       }
       try {
-         String response = context.connection().execute((c, r) -> {
+         String response = connection.execute((c, r) -> {
             try {
                return exec(invocation, c, r);
             } catch (Exception e) {

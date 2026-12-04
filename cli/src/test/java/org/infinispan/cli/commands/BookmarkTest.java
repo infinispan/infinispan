@@ -16,6 +16,9 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
 import java.util.Properties;
 
+import org.infinispan.cli.Context;
+import org.infinispan.cli.impl.ContextImpl;
+import org.infinispan.cli.logging.Messages;
 import org.infinispan.cli.test.CliExtension;
 import org.infinispan.cli.test.CliTerminal;
 import org.infinispan.testing.jupiter.tags.Cli;
@@ -37,7 +40,7 @@ public class BookmarkTest {
    private static final String MASTER_PASSWORD = "testMasterPassword";
 
    @RegisterExtension
-   CliExtension cli = new CliExtension(List.of(MASTER_PASSWORD));
+   CliExtension cli = new CliExtension(List.of(MASTER_PASSWORD, MASTER_PASSWORD));
 
    @BeforeAll
    public static void registerProviders() {
@@ -94,6 +97,23 @@ public class BookmarkTest {
    }
 
    @Test
+   public void testInternalBookmark() throws Exception {
+      Properties properties = new Properties();
+      properties.setProperty("cli.dir", cli.configPath().toString());
+      Context context = new ContextImpl(properties);
+
+      Bookmark.ResolvedBookmark bookmark = Bookmark.resolve(context, Bookmark.INTERNAL_BOOKMARK);
+      assertThat(bookmark).isNotNull();
+      assertThat(bookmark.url()).isEqualTo("http://localhost:11222");
+      assertThat(bookmark.username()).isNull();
+      assertThat(bookmark.password()).isNull();
+
+      bookmark = Bookmark.resolveNonInteractive(cli.configPath(), Bookmark.INTERNAL_BOOKMARK);
+      assertThat(bookmark).isNotNull();
+      assertThat(bookmark.url()).isEqualTo("http://localhost:11222");
+   }
+
+   @Test
    public void testGetNonExistent() {
       try (CliTerminal terminal = cli.run("bookmark", "get", "nonexistent")) {
          assertEquals(1, terminal.exitCode());
@@ -117,6 +137,19 @@ public class BookmarkTest {
          assertEquals(1, terminal.exitCode());
          assertThat(terminal.output()).contains("URL is required");
       }
+   }
+
+   @Test
+   public void testMasterPasswordPrompts() throws Exception {
+      RecordingContext context = new RecordingContext(cli.configPath());
+
+      assertEquals(MASTER_PASSWORD, new String(Bookmark.createMasterPassword(context)));
+      assertEquals(Messages.MSG.bookmarkMasterPasswordCreate(), context.prompt);
+      assertEquals(Messages.MSG.bookmarkMasterPasswordConfirm(), context.confirmPrompt);
+
+      assertEquals(MASTER_PASSWORD, new String(Bookmark.getMasterPassword(context)));
+      assertEquals(Messages.MSG.bookmarkMasterPassword(), context.prompt);
+      assertNull(context.confirmPrompt);
    }
 
    // --- Tests below require interactive master password or custom connections ---
@@ -243,6 +276,44 @@ public class BookmarkTest {
    }
 
    @Test
+   public void testUpdateClearsStoredSecrets() throws Exception {
+      if (cli.isProcess()) return;
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=hotrod://host:11222", "--password=secret")) {
+         assertEquals(0, terminal.exitCode());
+      }
+      KeyStoreCredentialStore store = Credentials.getKeyStoreCredentialStore(
+            cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+      assertCredential(store, "bookmark.secure.password", "secret");
+
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=hotrod://host:11222", "--clear-secrets")) {
+         assertEquals(0, terminal.exitCode());
+      }
+
+      store = Credentials.getKeyStoreCredentialStore(
+            cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+      assertFalse(store.exists("bookmark.secure.password", PasswordCredential.class));
+      try (CliTerminal terminal = cli.run("bookmark", "get", "secure")) {
+         assertEquals(0, terminal.exitCode());
+         assertThat(terminal.output()).doesNotContain("password = ");
+      }
+   }
+
+   @Test
+   public void testUpdateResetsStaleTrustAll() throws Exception {
+      if (cli.isProcess()) return;
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=https://host:11222", "--trustall")) {
+         assertEquals(0, terminal.exitCode());
+      }
+      assertEquals("true", loadProps().getProperty("secure.trustall"));
+
+      try (CliTerminal terminal = cli.run("bookmark", "set", "secure", "--url=https://host:11222")) {
+         assertEquals(0, terminal.exitCode());
+      }
+
+      assertNull(loadProps().getProperty("secure.trustall"));
+   }
+
+   @Test
    public void testCredentialStoreFilePermissions() throws Exception {
       if (cli.isProcess()) return;
       try (CliTerminal terminal = cli.run("bookmark", "set", "permtest", "--url=hotrod://host:11222", "--password=secret")) {
@@ -254,6 +325,28 @@ public class BookmarkTest {
                PosixFilePermission.OWNER_READ,
                PosixFilePermission.OWNER_WRITE
          );
+      }
+   }
+
+   private static class RecordingContext extends ContextImpl {
+      private String prompt;
+      private String confirmPrompt;
+
+      RecordingContext(Path configPath) {
+         super(propertiesFor(configPath));
+      }
+
+      @Override
+      public String readPassword(String prompt, String confirmPrompt) {
+         this.prompt = prompt;
+         this.confirmPrompt = confirmPrompt;
+         return MASTER_PASSWORD;
+      }
+
+      private static Properties propertiesFor(Path configPath) {
+         Properties properties = new Properties();
+         properties.setProperty("cli.dir", configPath.toString());
+         return properties;
       }
    }
 

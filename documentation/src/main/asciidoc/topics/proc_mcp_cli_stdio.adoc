@@ -36,7 +36,7 @@ bin/infinispan-cli mcp local
 .Connecting to a server with a URL
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-bin/infinispan-cli mcp http://myuser:mypassword@myserver:11222
+bin/infinispan-cli mcp http://myserver:11222
 ----
 
 .Connecting using a saved bookmark
@@ -105,18 +105,20 @@ Configure the client to launch the CLI with the `mcp` command and the appropriat
 
 == Connecting to secured servers
 
-When connecting to a server that requires authentication, provide credentials in the connection URL:
+[WARNING]
+====
+Do not include passwords or other secrets in connection URLs or MCP client configuration files.
+These values can be captured in logs, process listings, and configuration backups.
+====
+
+When connecting to a server that requires authentication, create a bookmark with the `bookmark set` CLI command and reference it by name.
+Export the `ISPN_USERNAME` and `ISPN_PASSWORD` environment variables so that the credentials are not passed as command-line arguments:
 
 [source,bash,options="nowrap",subs="attributes+"]
 ----
-bin/infinispan-cli mcp http://admin:password@myserver:11222
-----
-
-Alternatively, create a bookmark with the `bookmark set` CLI command and reference it by name:
-
-[source,bash,options="nowrap",subs="attributes+"]
-----
-bin/infinispan-cli bookmark set myserver --url http://myserver:11222 --username admin --password password
+export ISPN_USERNAME=<username>
+export ISPN_PASSWORD=<password>
+bin/infinispan-cli bookmark set myserver --url http://myserver:11222
 bin/infinispan-cli mcp myserver
 ----
 

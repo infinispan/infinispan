@@ -18,18 +18,36 @@ instead of specifying full connection strings.
 Non-sensitive properties (URL, username, truststore and keystore paths) are
 stored in a `bookmarks.properties` file. Sensitive properties (passwords)
 are stored in a PKCS12 credential store (`bookmarks.pfx`) protected by a
-master password that is prompted interactively.
+master password.
+
+The first time you save a bookmark with a password, the CLI prompts you to
+create and confirm the master password. You can create an empty master
+password. When reading from the credential store (for example, `connect`,
+`bookmark get`, `bookmark remove`), the CLI first attempts to open it with an
+empty password. If that fails, it prompts for the master password. This allows
+seamless connections using the `-c` option or the `connect` command without
+being prompted, as long as the store was created with an empty password.
 
 The credential store file is created with owner-only read/write permissions
-on POSIX systems. The master password can be empty. When reading from the
-credential store (for example, `connect`, `bookmark get`, `bookmark remove`), the
-CLI first attempts to open it with an empty password. If that fails, it
-prompts for the master password. This allows seamless connections using the
-`-c` option or the `connect` command without being prompted, as long as the
-store was created with an empty password.
+on POSIX systems. If no interactive terminal is available and the credential
+store requires a master password, the CLI reports an error instead of waiting
+for input.
+
+Running `bookmark set` with an existing bookmark name updates that bookmark.
 
 You can use bookmark names with the `connect` command or the `-c` CLI
 option instead of URLs.
+
+The special bookmark name `-` is internal and always resolves to the default
+server URL `http://localhost:11222`, using local authentication. It does not
+appear in `bookmark ls` and cannot be modified or removed.
+
+WARNING: Do not pass passwords or other secrets as command-line arguments.
+The CLI uses the `ISPN_USERNAME` and `ISPN_PASSWORD` environment variables when
+you omit the `--username` and `--password` options.
+Command-line arguments can be captured in shell history, process listings, and
+logs.
+Where possible, avoid passing usernames as command-line arguments as well.
 
 
 SYNOPSIS
@@ -69,16 +87,28 @@ The path to a keystore file containing a client certificate.
 *--keystore-password*='PASSWORD'::
 The password for the keystore. Stored in the credential store.
 
+*--trustall*::
+Whether to trust all server certificates.
+
+*--clear-secrets*::
+Removes any passwords previously stored for the bookmark. This is useful when
+credentials are no longer valid or when the bookmark is updated to use a
+different authentication method.
+
+*--hostname-verifier*='REGEX'::
+A regular expression that matches hostnames when connecting to SSL/TLS-enabled servers.
+
 
 EXAMPLES
 --------
-`bookmark set prod -u https://prod-server:11222 --username admin --password secret` +
-Creates a bookmark named `prod` with a URL and credentials.
+`bookmark set prod -u https://prod-server:11222` +
+Creates a bookmark named `prod` using the `ISPN_USERNAME` and `ISPN_PASSWORD`
+environment variables for credentials.
 
 `bookmark set local -u hotrod://localhost:11222` +
 Creates a bookmark named `local` for a Hot Rod connection without credentials.
 
-`bookmark set secure -u https://server:11222 --truststore /path/to/truststore.pfx --truststore-password changeme` +
+`bookmark set secure -u https://server:11222 --truststore /path/to/truststore.pfx` +
 Creates a bookmark with SSL/TLS truststore settings.
 
 `bookmark set myserver` +
@@ -96,9 +126,6 @@ Removes the `prod` bookmark and its stored credentials.
 
 `connect prod` +
 Connects to the server using the `prod` bookmark.
-
-`connect prod -u otheruser` +
-Connects using the `prod` bookmark but overrides the username.
 
 `cli -c prod` +
 Starts the CLI and connects using the `prod` bookmark.
