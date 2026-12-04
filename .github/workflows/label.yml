@@ -1,7 +1,14 @@
 name: Labeller
 on:
-  pull_request_target:
-    types: [closed]
+  push:
+    branches:
+      # Merges to main and to the maintained version branches. '*.x' is this
+      # repository's existing convention for the version branches (see
+      # sync_docs.yml) and also matches branch names containing '/', so the
+      # merge check below is what keeps unmerged pushes out, not this filter.
+      #
+      - main
+      - '*.x'
 
 permissions:
   contents: read
@@ -13,14 +20,63 @@ jobs:
     permissions:
       contents: read
       issues: write
+      # GET /commits/{sha}/pulls needs "Pull requests" read. Without it the token
+      # is denied and the resolver fails before anything is labelled.
+      pull-requests: read
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-         ref: ${{ github.base_ref }}
-      - name: Add release labels on merge
-        run: |
-          .github/scripts/pr-label-issues.sh "${{ github.event.pull_request.number }}" "$GITHUB_REPOSITORY" "$GITHUB_BASE_REF" >> "$GITHUB_STEP_SUMMARY"
-        if: github.event.pull_request.merged == true
+          # The release label is derived from project.version on this tree, so it must
+          # be the branch the merge landed on.
+          ref: ${{ github.ref_name }}
+      # The pushed commit is the merge commit of exactly one pull request: main
+      # and the version branches are squash-merge only, so every commit there has
+      # a single parent. Requiring merge_commit_sha == the pushed sha is also what
+      # rejects a push to a branch whose pull request is still open, so an
+      # unmerged head never labels its issues.
+      - name: Resolve merged pull requests
+        id: prs
         env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          REPO: "${{ github.repository }}"
+          BEFORE: "${{ github.event.before }}"
+          AFTER: "${{ github.event.after }}"
+        run: |
+          set -euo pipefail
+          zero=0000000000000000000000000000000000000000
+          # Deleting a branch sends an all-zero 'after'; there is no commit to
+          # resolve and the run must succeed rather than fail on a bad SHA.
+          if [ "$AFTER" = "$zero" ]; then
+            echo "Branch deletion; nothing to label."
+            echo "numbers=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # One push can advance the branch across more than one merged commit, so
+          # every commit in the range is resolved rather than just the tip. A new
+          # branch, or an unreadable range, falls back to the tip.
+          if [ "$BEFORE" = "$zero" ] || ! shas=$(gh api "repos/${REPO}/compare/${BEFORE}...${AFTER}" -q '.commits[].sha'); then
+            shas=$AFTER
+          fi
+          numbers_file=$(mktemp)
+          for sha in $shas; do
+            n=$(gh api "repos/${REPO}/commits/${sha}/pulls" \
+              -q ".[] | select(.merge_commit_sha == \"${sha}\" and .merged_at != null) | .number" \
+              | head -1)
+            if [ -n "$n" ]; then
+              echo "$n" >> "$numbers_file"
+            fi
+          done
+          numbers=$(sort -un "$numbers_file" | tr '\n' ' ')
+          if [ -z "$numbers" ]; then
+            echo "No merged pull request commits in this push; nothing to label."
+          fi
+          echo "numbers=${numbers}" >> "$GITHUB_OUTPUT"
+      - name: Add release labels on merge
+        if: steps.prs.outputs.numbers != ''
+        run: |
+          for pr in ${{ steps.prs.outputs.numbers }}; do
+            .github/scripts/pr-label-issues.sh "$pr" "$GITHUB_REPOSITORY" "${{ github.ref_name }}" >> "$GITHUB_STEP_SUMMARY"
+          done
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
