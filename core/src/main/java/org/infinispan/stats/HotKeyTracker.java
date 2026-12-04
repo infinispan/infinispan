@@ -92,6 +92,30 @@ public interface HotKeyTracker {
    List<HeavyKeeper.KeyFrequency<Object>> getTopWrites(int n);
 
    /**
+    * Estimates how often each of the given keys was read since the last reset.
+    * <p>
+    * A key is counted whether or not it is among the top read keys, so the querying node can complete the count of a
+    * key that other nodes report as hot. A key never read counts zero.
+    * </p>
+    *
+    * @param keys the keys to count, in storage form
+    * @return the estimated read count of each key, in the order of {@code keys}
+    */
+   long[] readCounts(List<?> keys);
+
+   /**
+    * Estimates how often each of the given keys was written since the last reset.
+    * <p>
+    * A key is counted whether or not it is among the top written keys, so the querying node can complete the count of
+    * a key that other nodes report as hot. A key never written counts zero.
+    * </p>
+    *
+    * @param keys the keys to count, in storage form
+    * @return the estimated write count of each key, in the order of {@code keys}
+    */
+   long[] writeCounts(List<?> keys);
+
+   /**
     * Returns the total number of read accesses recorded since the last reset.
     *
     * @return total read count

@@ -17,6 +17,7 @@ import static org.infinispan.commons.dataconversion.MediaType.TEXT_EVENT_STREAM;
 import static org.infinispan.commons.dataconversion.MediaType.TEXT_PLAIN;
 import static org.infinispan.commons.util.EnumUtil.EMPTY_BIT_SET;
 import static org.infinispan.commons.util.Util.unwrapExceptionMessage;
+import static org.infinispan.rest.ResponseHeader.KEY_CONTENT_TYPE_HEADER;
 import static org.infinispan.rest.RestRequestHandler.filterCause;
 import static org.infinispan.rest.framework.Method.DELETE;
 import static org.infinispan.rest.framework.Method.GET;
@@ -79,6 +80,7 @@ import org.infinispan.configuration.parsing.ParserRegistry;
 import org.infinispan.container.entries.CacheEntry;
 import org.infinispan.container.impl.InternalEntryFactory;
 import org.infinispan.distribution.DistributionManager;
+import org.infinispan.encoding.DataConversion;
 import org.infinispan.factories.ComponentRegistry;
 import org.infinispan.factories.GlobalComponentRegistry;
 import org.infinispan.health.CacheHealth;
@@ -120,6 +122,7 @@ import org.infinispan.rest.framework.ResourceHandler;
 import org.infinispan.rest.framework.RestRequest;
 import org.infinispan.rest.framework.RestResponse;
 import org.infinispan.rest.framework.impl.Invocations;
+import org.infinispan.rest.hotkeys.HotKeys;
 import org.infinispan.rest.logging.Log;
 import org.infinispan.rest.stream.CacheChunkedStream;
 import org.infinispan.rest.stream.CacheEntryStreamProcessor;
@@ -166,6 +169,7 @@ public class CacheResourceV2 extends BaseCacheResource implements ResourceHandle
    protected final ParserRegistry parserRegistry = new ParserRegistry();
    protected final InternalCacheRegistry internalCacheRegistry;
    protected final ServerStateManager serverStateManager;
+   private final HotKeys hotKeys;
 
    public CacheResourceV2(InvocationHelper invocationHelper, InfinispanTelemetry telemetryService) {
       super(invocationHelper, telemetryService);
@@ -173,6 +177,7 @@ public class CacheResourceV2 extends BaseCacheResource implements ResourceHandle
       GlobalComponentRegistry globalComponentRegistry = SecurityActions.getGlobalComponentRegistry(cacheManager);
       this.serverStateManager = globalComponentRegistry.getComponent(ServerStateManager.class);
       this.internalCacheRegistry = globalComponentRegistry.getComponent(InternalCacheRegistry.class);
+      this.hotKeys = HotKeys.create(invocationHelper.getRestCacheManager().getInstance(), invocationHelper.getExecutor());
    }
 
    /**
@@ -210,6 +215,8 @@ public class CacheResourceV2 extends BaseCacheResource implements ResourceHandle
             .invocation().methods(GET).path("/v2/caches/{cacheName}").withAction("stats").handleWith(this::getCacheStats)
             .invocation().methods(POST).path("/v2/caches/{cacheName}").withAction("stats-reset").permission(AuthorizationPermission.ADMIN).handleWith(this::resetCacheStats)
             .invocation().methods(GET).path("/v2/caches/{cacheName}").withAction("distribution").handleWith(this::getCacheDistribution)
+            .invocation().methods(GET).path("/v2/caches/{cacheName}").withAction("hotkeys").handleWith(this::getHotKeys)
+            .invocation().methods(POST).path("/v2/caches/{cacheName}").withAction("hotkeys-reset").permission(AuthorizationPermission.ADMIN).handleWith(this::resetHotKeys)
 
             // List
             .invocation().methods(GET).path("/v2/caches/").handleWith(this::getCacheNames)
@@ -765,7 +772,7 @@ public class CacheResourceV2 extends BaseCacheResource implements ResourceHandle
             valueMediaType.match(APPLICATION_JSON), metadata));
 
       responseBuilder.contentType(APPLICATION_JSON_TYPE);
-      responseBuilder.header(ResponseHeader.KEY_CONTENT_TYPE_HEADER.getValue(), keyMediaType.toString());
+      responseBuilder.header(KEY_CONTENT_TYPE_HEADER.getValue(), keyMediaType.toString());
       responseBuilder.header(ResponseHeader.VALUE_CONTENT_TYPE_HEADER.getValue(), valueMediaType.toString());
 
       return CompletableFuture.completedFuture(responseBuilder.build());
@@ -1338,6 +1345,47 @@ public class CacheResourceV2 extends BaseCacheResource implements ResourceHandle
       }, invocationHelper.getExecutor())
           .thenCompose(Function.identity())
           .thenApply(Function.identity());
+   }
+
+   /**
+    * Returns the hot key data that this node recorded for a cache.
+    *
+    * @param request the REST request, with the cache name as the {@code cacheName} path variable
+    * @return a stage completed with the JSON response
+    */
+   protected final CompletionStage<RestResponse> getHotKeys(RestRequest request) {
+      String cacheName = request.variables().get("cacheName");
+      AdvancedCache<?, ?> cache = invocationHelper.getRestCacheManager().getCache(cacheName, request);
+      // Hot keys are key contents, so they need the permission that streaming the keys need, MONITOR only is not enough.
+      AuthorizationManager am = SecurityActions.getCacheAuthorizationManager(cache);
+      if (am != null)
+         am.checkPermission(AuthorizationPermission.BULK_READ);
+
+      MediaType keyMediaType = getMediaType(true, cache, true);
+      DataConversion keyConversion = invocationHelper.getRestCacheManager()
+            .getCache(cacheName, keyMediaType, request)
+            .getKeyDataConversion();
+      return hotKeys.cache(cache, keyConversion, request)
+            .thenApply(stats -> {
+               NettyRestResponse.Builder builder = invocationHelper.newResponse(request)
+                     .header(KEY_CONTENT_TYPE_HEADER.getValue(), keyMediaType.toString());
+               return asJsonResponse(builder, stats.toJson(), isPretty(request));
+            });
+   }
+
+   /**
+    * Resets the hot key tracker of a cache on this node, leaving the other cache statistics and the other nodes as they
+    * are.
+    *
+    * @param request the REST request, with the cache name as the {@code cacheName} path variable
+    * @return a stage completed with a 204 response, or 404 when the cache does not track hot keys
+    */
+   protected final CompletionStage<RestResponse> resetHotKeys(RestRequest request) {
+      String cacheName = request.variables().get("cacheName");
+      AdvancedCache<?, ?> cache = invocationHelper.getRestCacheManager()
+            .getCache(cacheName, request);
+      return hotKeys.reset(cache)
+            .thenApply(ignore -> invocationHelper.newResponse(request, NO_CONTENT));
    }
 
    public abstract static class BaseCacheListener {

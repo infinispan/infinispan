@@ -42,6 +42,17 @@ public final class DisabledHotKeyTracker implements HotKeyTracker {
    }
 
    @Override
+   public long[] readCounts(List<?> keys) {
+      // Nothing is recorded, so every key counts zero.
+      return new long[keys.size()];
+   }
+
+   @Override
+   public long[] writeCounts(List<?> keys) {
+      return new long[keys.size()];
+   }
+
+   @Override
    public long totalReads() {
       return 0;
    }
