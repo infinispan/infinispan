@@ -1,0 +1,23 @@
+name: Test PR issue labelling
+
+on:
+  pull_request:
+    paths:
+      - .github/scripts/pr-find-issues.sh
+      - .github/scripts/pr-label-issues.sh
+      - .github/scripts/test-pr-label-issues.sh
+      - .github/workflows/test_pr_label_issues.yml
+      - .github/pull_request_template.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  labeller-verification:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Run labeller verification tests
+        run: .github/scripts/test-pr-label-issues.sh
