@@ -3,8 +3,10 @@ package org.infinispan.server.resp.commands.string;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
+import org.infinispan.AdvancedCache;
 import org.infinispan.server.resp.AclCategory;
 import org.infinispan.server.resp.Resp3Handler;
 import org.infinispan.server.resp.RespCommand;
@@ -90,24 +92,25 @@ public class DELEX extends RespCommand implements Resp3Command {
       } else {
          // Conditional delete - need to get the value first
          return handler.stageToReturn(
-               handler.cache().getAsync(key).thenCompose(value -> {
-                  if (value == null) {
-                     // Key doesn't exist
-                     return java.util.concurrent.CompletableFuture.completedFuture(0L);
-                  }
-
-                  boolean shouldDelete = evaluateCondition(finalCondition, value, finalConditionValue);
-
-                  if (shouldDelete) {
-                     return handler.cache().removeAsync(key).thenApply(prev -> prev != null ? 1L : 0L);
-                  } else {
-                     return java.util.concurrent.CompletableFuture.completedFuture(0L);
-                  }
-               }),
+               conditionalRemove(handler.cache(), key, finalCondition, finalConditionValue),
                ctx,
                ResponseWriter.INTEGER
          );
       }
+   }
+
+   private CompletionStage<Long> conditionalRemove(AdvancedCache<byte[], byte[]> cache, byte[] key, Condition condition,
+                                                   byte[] conditionValue) {
+      return cache.getAsync(key).thenCompose(value -> {
+         if (value == null || !evaluateCondition(condition, value, conditionValue)) {
+            return CompletableFuture.completedFuture(0L);
+         }
+         // Remove only if the value is still the one the condition was evaluated against, so a concurrent
+         // replacement is not deleted. If the value changed, evaluate the condition again against the new value.
+         return cache.removeAsync(key, value).thenCompose(removed -> removed
+               ? CompletableFuture.completedFuture(1L)
+               : conditionalRemove(cache, key, condition, conditionValue));
+      });
    }
 
    private boolean evaluateCondition(Condition condition, byte[] value, byte[] conditionValue) {

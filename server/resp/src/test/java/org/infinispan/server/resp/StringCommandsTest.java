@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.withPrecision;
 import static org.infinispan.server.resp.test.RespTestingUtil.ADMIN;
 import static org.infinispan.server.resp.test.RespTestingUtil.assertWrongType;
+import static org.infinispan.test.TestingUtil.extractInterceptorChain;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -12,10 +13,17 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
+import org.infinispan.AdvancedCache;
+import org.infinispan.commands.write.RemoveCommand;
+import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.context.InvocationContext;
+import org.infinispan.interceptors.DDAsyncInterceptor;
 import org.infinispan.security.Security;
 import org.infinispan.testing.Exceptions;
 import org.testng.annotations.DataProvider;
@@ -30,6 +38,7 @@ import io.lettuce.core.StrAlgoArgs;
 import io.lettuce.core.StringMatchResult;
 import io.lettuce.core.api.sync.RedisCommands;
 import io.lettuce.core.codec.StringCodec;
+import io.lettuce.core.output.IntegerOutput;
 import io.lettuce.core.output.ValueOutput;
 import io.lettuce.core.protocol.CommandArgs;
 import io.lettuce.core.protocol.ProtocolKeyword;
@@ -736,6 +745,38 @@ public class StringCommandsTest extends SingleNodeRespBaseTest {
       assertThat(result3).isNotEqualTo(result1);
    }
 
+   /**
+    * Clients compute XXH3-64 digests locally, so DIGEST, DELEX and SET must agree with digests known in advance, not
+    * just with each other. The value and digest are the test vector from redis/redis#14496.
+    */
+   @Test
+   public void testDigestMatchesClientComputedDigest() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      String value = "v8lf0c11xh8ymlqztfd3eeq16kfn4sspw7fqmnuuq3k3t75em5wdizgcdw7uc26nnf961u2jkfzkjytls2kwlj7626sd";
+      String digest = "00006c38adf31777";
+
+      redis.set("digest-known", value);
+      CommandArgs<String, String> args = new CommandArgs<>(StringCodec.UTF8).addKey("digest-known");
+      assertThat(redis.dispatch(new SimpleCommand("DIGEST"), new ValueOutput<>(StringCodec.UTF8), args)).isEqualTo(digest);
+
+      redis.set("digest-empty", "");
+      args = new CommandArgs<>(StringCodec.UTF8).addKey("digest-empty");
+      assertThat(redis.dispatch(new SimpleCommand("DIGEST"), new ValueOutput<>(StringCodec.UTF8), args)).isEqualTo("2d06800538d394c2");
+
+      args = new CommandArgs<>(StringCodec.UTF8).addKey("digest-known").add("newvalue").add("IFDEQ").add(digest);
+      assertThat(redis.dispatch(new SimpleCommand("SET"), new io.lettuce.core.output.StatusOutput<>(StringCodec.UTF8), args)).isEqualTo("OK");
+      assertThat(redis.get("digest-known")).isEqualTo("newvalue");
+
+      redis.set("digest-known", value);
+      args = new CommandArgs<>(StringCodec.UTF8).addKey("digest-known").add("IFDNE").add(digest);
+      assertThat(redis.dispatch(new SimpleCommand("DELEX"), new io.lettuce.core.output.IntegerOutput<>(StringCodec.UTF8), args)).isEqualTo(0L);
+      assertThat(redis.get("digest-known")).isEqualTo(value);
+
+      args = new CommandArgs<>(StringCodec.UTF8).addKey("digest-known").add("IFDEQ").add(digest);
+      assertThat(redis.dispatch(new SimpleCommand("DELEX"), new io.lettuce.core.output.IntegerOutput<>(StringCodec.UTF8), args)).isEqualTo(1L);
+      assertThat(redis.get("digest-known")).isNull();
+   }
+
    @Test
    public void testDelex() {
       RedisCommands<String, String> redis = redisConnection.sync();
@@ -842,6 +883,48 @@ public class StringCommandsTest extends SingleNodeRespBaseTest {
       result = redis.dispatch(new SimpleCommand("DELEX"), new io.lettuce.core.output.IntegerOutput<>(StringCodec.UTF8), args);
       assertThat(result).isEqualTo(1L);
       assertThat(redis.get("delex-ifdne")).isNull();
+   }
+
+   @Test
+   public void testDelexReevaluatesConditionWhenValueChangesConcurrently() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      String key = "delex-concurrent";
+      ReplaceBeforeConditionalRemove interceptor = Security.doAs(ADMIN, () -> {
+         AdvancedCache<Object, Object> octetCache = cache.getAdvancedCache()
+               .withMediaType(MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_OCTET_STREAM);
+         ReplaceBeforeConditionalRemove i = new ReplaceBeforeConditionalRemove(octetCache);
+         extractInterceptorChain(cache).addInterceptor(i, 0);
+         return i;
+      });
+      try {
+         // The value changes between the read and the remove, but the new value also satisfies IFNE: delete it
+         redis.set(key, "a");
+         interceptor.replaceOnce(key, "b");
+         assertThat(delex(redis, key, "IFNE", "forbidden")).isEqualTo(1L);
+         assertThat(interceptor.fired()).isTrue();
+         assertThat(redis.get(key)).isNull();
+
+         // The new value no longer satisfies IFNE: keep it
+         redis.set(key, "a");
+         interceptor.replaceOnce(key, "forbidden");
+         assertThat(delex(redis, key, "IFNE", "forbidden")).isEqualTo(0L);
+         assertThat(interceptor.fired()).isTrue();
+         assertThat(redis.get(key)).isEqualTo("forbidden");
+
+         // Same for IFDNE when both values differ from the digest
+         redis.set(key, "a");
+         interceptor.replaceOnce(key, "b");
+         assertThat(delex(redis, key, "IFDNE", "0000000000000000")).isEqualTo(1L);
+         assertThat(interceptor.fired()).isTrue();
+         assertThat(redis.get(key)).isNull();
+      } finally {
+         Security.doAs(ADMIN, () -> extractInterceptorChain(cache).removeInterceptor(ReplaceBeforeConditionalRemove.class));
+      }
+   }
+
+   private static Long delex(RedisCommands<String, String> redis, String key, String condition, String value) {
+      CommandArgs<String, String> args = new CommandArgs<>(StringCodec.UTF8).addKey(key).add(condition).add(value);
+      return redis.dispatch(new SimpleCommand("DELEX"), new IntegerOutput<>(StringCodec.UTF8), args);
    }
 
    @Test
@@ -1697,6 +1780,40 @@ public class StringCommandsTest extends SingleNodeRespBaseTest {
       var copyArgs = new CopyArgs().replace(true);
       assertThat(redis.copy("copy-cross-str-r-src", "copy-cross-str-r-dst", copyArgs)).isTrue();
       assertThat(redis.get("copy-cross-str-r-dst")).isEqualTo("value");
+   }
+
+   /**
+    * Writes a new value for a key right before the next conditional remove runs, simulating a concurrent write that
+    * lands between the read and the remove of a read/evaluate/remove sequence.
+    */
+   static class ReplaceBeforeConditionalRemove extends DDAsyncInterceptor {
+      private final AdvancedCache<Object, Object> octetCache;
+      private final AtomicReference<byte[][]> pending = new AtomicReference<>();
+      private volatile boolean fired;
+
+      ReplaceBeforeConditionalRemove(AdvancedCache<Object, Object> octetCache) {
+         this.octetCache = octetCache;
+      }
+
+      void replaceOnce(String key, String value) {
+         fired = false;
+         pending.set(new byte[][]{key.getBytes(StandardCharsets.UTF_8), value.getBytes(StandardCharsets.UTF_8)});
+      }
+
+      boolean fired() {
+         return fired;
+      }
+
+      @Override
+      public Object visitRemoveCommand(InvocationContext ctx, RemoveCommand command) throws Throwable {
+         byte[][] replacement = command.isConditional() ? pending.getAndSet(null) : null;
+         if (replacement == null) {
+            return invokeNext(ctx, command);
+         }
+         fired = true;
+         CompletionStage<Object> put = Security.doAs(ADMIN, () -> octetCache.putAsync(replacement[0], replacement[1]));
+         return asyncInvokeNext(ctx, command, put);
+      }
    }
 
    private record SimpleCommand(String name) implements ProtocolKeyword {
