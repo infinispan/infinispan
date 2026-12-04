@@ -56,6 +56,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 /**
+ * Adding a comment in java code
  * @author Mircea Markus
  * @since 5.1
  */
