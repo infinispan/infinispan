@@ -92,4 +92,9 @@ public class IterationStartOperation extends AbstractCacheOperation<IterationSta
          }
       }
    }
+
+   @Override
+   public boolean isLongRunning() {
+      return true;
+   }
 }

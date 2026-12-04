@@ -152,6 +152,11 @@ public interface ConfigurationChildBuilder {
    /**
     * This property defines the maximum socket read timeout in milliseconds before giving up waiting
     * for bytes from the server. Defaults to {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#DEFAULT_SO_TIMEOUT}
+    * <p>
+    * Operations which are expected to take considerably longer than a regular single key operation, such as
+    * administration operations, bulk operations, queries, iteration or server task execution, are instead given this
+    * value multiplied by
+    * {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER}.
     */
    ConfigurationBuilder socketTimeout(int socketTimeout);
 
