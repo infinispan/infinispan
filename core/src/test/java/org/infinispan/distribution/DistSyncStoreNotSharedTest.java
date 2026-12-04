@@ -143,7 +143,8 @@ public class DistSyncStoreNotSharedTest<D extends DistSyncStoreNotSharedTest<D>>
    }
 
    public void testPutForStateTransfer() throws Exception {
-      MagicKey k1 = getMagicKey();
+      // Make a key that c2 owns as a backup (non-primary) owner
+      MagicKey k1 = getMagicKeyWithBackup(c2);
       DummyInMemoryStore<Object, String> store2 = TestingUtil.getFirstStore(c2);
 
       c2.put(k1, v1);
@@ -355,8 +356,8 @@ public class DistSyncStoreNotSharedTest<D extends DistSyncStoreNotSharedTest<D>>
    }
 
    public void testGetOnlyQueriesCacheOnOwners() throws PersistenceException {
-      // Make a key that own'ers is c1 and c2
-      final MagicKey k = getMagicKey();
+      // Make a key owned by c1; the owner/non-owner caches are derived from the key
+      final MagicKey k = new MagicKey("key1", c1);
       final String v1 = "real-data";
       final String v2 = "stale-data";
 
