@@ -1,0 +1,32 @@
+{
+  "cluster": {
+    "total_ops": 4397,
+    "read_ops": 3621,
+    "write_ops": 776,
+    "imbalance_score": 0.49
+  },
+  "nodes": [
+    {
+      "name": "NodeA",
+      "total_ops": 3271,
+      "read_ops": 2690,
+      "write_ops": 581,
+      "imbalance_score": 0.6,
+      "caches": {
+        "mycache": { "total_ops": 2621, "read_ops": 2170, "write_ops": 451 },
+        "sessions": { "total_ops": 650, "read_ops": 520, "write_ops": 130 }
+      }
+    },
+    {
+      "name": "NodeB",
+      "total_ops": 1126,
+      "read_ops": 931,
+      "write_ops": 195,
+      "imbalance_score": 0.12,
+      "caches": {
+        "mycache": { "total_ops": 498, "read_ops": 410, "write_ops": 88 },
+        "sessions": { "total_ops": 628, "read_ops": 521, "write_ops": 107 }
+      }
+    }
+  ]
+}

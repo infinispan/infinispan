@@ -211,6 +211,11 @@ public class RestContainerClientJDK implements RestContainerClient {
       return client.post(sb.toString());
    }
 
+   @Override
+   public CompletionStage<RestResponse> hotKeys(boolean cluster) {
+      return client.get(path + "?action=hotkeys&scope=" + (cluster ? "cluster" : "local"));
+   }
+
    private String backup(String name) {
       return path + "/backups/" + sanitize(name);
    }

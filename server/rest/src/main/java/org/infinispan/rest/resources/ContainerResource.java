@@ -17,6 +17,7 @@ import static org.infinispan.rest.framework.Method.HEAD;
 import static org.infinispan.rest.framework.Method.POST;
 import static org.infinispan.rest.resources.MediaTypeUtils.negotiateMediaType;
 import static org.infinispan.rest.resources.ResourceUtil.addEntityAsJson;
+import static org.infinispan.rest.resources.ResourceUtil.asJsonResponse;
 import static org.infinispan.rest.resources.ResourceUtil.asJsonResponseFuture;
 import static org.infinispan.rest.resources.ResourceUtil.isPretty;
 
@@ -70,6 +71,7 @@ import org.infinispan.rest.framework.ResourceHandler;
 import org.infinispan.rest.framework.RestRequest;
 import org.infinispan.rest.framework.RestResponse;
 import org.infinispan.rest.framework.impl.Invocations;
+import org.infinispan.rest.hotkeys.HotKeys;
 import org.infinispan.rest.logging.Log;
 import org.infinispan.security.AuditContext;
 import org.infinispan.security.AuthorizationPermission;
@@ -93,6 +95,7 @@ public class ContainerResource implements ResourceHandler {
    private final InternalCacheRegistry internalCacheRegistry;
    private final ParserRegistry parserRegistry = new ParserRegistry();
    private final String cacheManagerName;
+   private final HotKeys hotKeys;
 
    public ContainerResource(InvocationHelper invocationHelper) {
       this.invocationHelper = invocationHelper;
@@ -101,6 +104,7 @@ public class ContainerResource implements ResourceHandler {
       this.cacheManagerName = globalConfiguration.cacheManagerName();
       GlobalComponentRegistry globalComponentRegistry = SecurityActions.getGlobalComponentRegistry(cacheManager);
       this.internalCacheRegistry = globalComponentRegistry.getComponent(InternalCacheRegistry.class);
+      this.hotKeys = HotKeys.create(invocationHelper.getRestCacheManager().getInstance(), invocationHelper.getExecutor());
    }
 
    @Override
@@ -183,6 +187,8 @@ public class ContainerResource implements ResourceHandler {
 
             .invocation().methods(GET).path("/v2/container/stats").handleWith(this::getStats)
             .invocation().methods(POST).path("/v2/container/stats").withAction("reset").permission(AuthorizationPermission.ADMIN).handleWith(this::resetStats)
+
+            .invocation().methods(GET).path("/v2/container").withAction("hotkeys").permission(AuthorizationPermission.MONITOR).auditContext(AuditContext.CACHEMANAGER).handleWith(this::getHotKeys)
 
             // BackupManager
             .invocation().methods(GET).path("/v2/cache-managers/{name}/backups")
@@ -537,6 +543,22 @@ public class ContainerResource implements ResourceHandler {
          parserRegistry.serializeWith(writer, new EventLogSerializer(), event);
       }
       return sw.toString();
+   }
+
+   /**
+    * Returns the hot key overview of the container: totals per node and per tracked cache, with imbalance scores.
+    *
+    * @param request the REST request
+    * @return a stage completed with the JSON response
+    * @throws IllegalArgumentException if the {@code scope} parameter is not a known scope
+    */
+   protected final CompletionStage<RestResponse> getHotKeys(RestRequest request) {
+      NettyRestResponse.Builder builder = invocationHelper.newResponse(request);
+      if (builder.getHttpStatus() == NOT_FOUND)
+         return completedFuture(builder.build());
+
+      return hotKeys.container(request)
+            .thenApply(stats -> asJsonResponse(builder, stats.toJson(), isPretty(request)));
    }
 
    @Listener

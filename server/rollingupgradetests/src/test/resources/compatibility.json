@@ -20,6 +20,20 @@
           "description": "The RESP `DIGEST` command now returns the standard XXH3-64 digest, so digests computed by older nodes do not match those computed by upgraded nodes; `DELEX` and `SET` with `IFDEQ` or `IFDNE` can fail to match, or match an unchanged value, when the digest comes from a node running a different version - obtain digests again after all nodes have been upgraded and do not reuse digests across versions",
           "issue": "https://github.com/infinispan/infinispan/issues/18546",
           "test-failures": []
+        },
+        {
+          "description": "Hot keys only available after 16.4",
+          "issue": "https://github.com/infinispan/infinispan/issues/18707",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.rest.RestHotKeysOperations",
+              "test-methods": [
+                "testCacheHotKeys",
+                "testCacheHotKeysReset",
+                "testContainerHotKeys"
+              ]
+            }
+          ]
         }
       ]
     },
