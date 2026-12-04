@@ -210,6 +210,91 @@ Each element in the list represents a node. The properties are:
 * `total_entries` the number of entries the node has in memory and disk belonging to the cache.
 * `memory_used` the value in bytes the eviction algorithm estimates the cache occupies. Returns -1 if eviction is not enabled.
 
+[id='rest_v2_cache_hot_keys']
+= Retrieving Hot Keys of a Cache
+Invoke a `GET` request to retrieve the keys that are read and written most often in a cache, together with the number of accesses to each segment of the cache.
+Hot key tracking must be enabled in the cache configuration.
+
+[source,http,options="nowrap",subs="attributes+"]
+----
+GET /rest/v2/caches/{cacheName}?action=hotkeys
+----
+
+.Request Parameters
+
+|===
+|Parameter |Required or Optional |Value
+
+|`scope`
+|OPTIONAL
+|`local` returns the accesses that the node receiving the request counted.
+`cluster` returns the accesses that every node counted, added together.
+For a local cache, `cluster` returns the same result as `local`, because each node holds its own data.
+The default value is `local`.
+|`type`
+|OPTIONAL
+|`reads` lists only the most read keys, `writes` lists only the most written keys, and `all` lists both.
+The access counts always include reads and writes.
+The default value is `all`.
+|`top-k`
+|OPTIONAL
+|Specifies the maximum number of keys to list for each type across the whole cache.
+The value must be zero or greater and is capped at the `top-k` value of the cache configuration, which is also the default value.
+|`pretty`
+|OPTIONAL
+|If `true` returns formatted content, including additional spacing and line separators which improve readability but increase payload size. The default is `false`.
+|===
+
+{brandname} provides a JSON response such as the following:
+
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/rest_cache_hot_keys.json[]
+----
+
+* `cache` is the name of the cache.
+* `total_ops`, `read_ops`, and `write_ops` are the accesses, reads, and writes that the cache received.
+* `imbalance_score` shows how unevenly the accesses are spread across all segments of the cache, from `0` when every segment receives the same number of accesses to `1` when a single segment receives all of them.
+* `segments` lists the segments that received at least one access, ordered from the most accessed segment.
+** `segment` is the segment number.
+** `total_ops`, `read_ops`, and `write_ops` are the accesses, reads, and writes that the segment received.
+** `owner` is the name of the node that is the primary owner of the segment. Local caches have no owners and do not include this field.
+** `top_keys` lists the most read keys in `reads` and the most written keys in `writes` that belong to the segment, ordered from the most accessed key. The `type` parameter excludes the other list from the response.
+*** `key` is the key.
+*** `ops` is the estimated number of accesses to the key.
+
+All values count the accesses since hot key tracking was last reset, not accesses per second.
+To calculate a rate, compare the values of two requests.
+
+The `ops` value of a key is an estimate that ranks the key among the others.
+It is not on the same scale as `total_ops`, `read_ops`, and `write_ops`, so do not use it to calculate the share of accesses that a key receives.
+
+The response lists keys in the format that the `key-content-type` header describes.
+Keys are plain text or JSON when the cache encoding converts to one of those formats, and otherwise a text hexadecimal format, for example `0xA123CF98`.
+A key that fails to convert is also listed in the hexadecimal format.
+
+With `scope=cluster`, {brandname} collects the most accessed keys of every node and then counts each of those keys on every node, so a key accessed through several nodes is listed with the accesses from all of them.
+
+The response is `404 (Not Found)` if the cache does not exist or does not track hot keys, and `400 (Bad Request)` if a parameter has an invalid value.
+
+When security is enabled, this operation requires `BULK_READ` permission for the cache because the response includes keys.
+
+[id='rest_v2_cache_hot_keys_reset']
+= Resetting Hot Keys of a Cache
+Invoke a `POST` request to reset the hot key tracking of a cache on the node that receives the request.
+
+[source,http,options="nowrap",subs="attributes+"]
+----
+POST /rest/v2/caches/{cacheName}?action=hotkeys-reset
+----
+
+This operation clears the tracked keys and access counts without changing the other statistics of the cache.
+Resetting all cache statistics with the `stats-reset` action also resets hot key tracking.
+
+The response is `204 (No Content)` when the reset succeeds and `404 (Not Found)` if the cache does not exist or does not track hot keys.
+
+When security is enabled, this operation requires `ADMIN` permission.
+
 [id='rest_v2_cache_mutable_attributes']
 = Retrieving all mutable cache configuration attributes
 Invoke a `GET` request to retrieve all mutable cache configuration attributes for {brandname} caches.

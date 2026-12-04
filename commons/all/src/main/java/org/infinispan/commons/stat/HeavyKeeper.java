@@ -223,9 +223,13 @@ public class HeavyKeeper<T> {
    /**
     * Returns the estimated count of an item. For items currently in the top-k,
     * the count is exact from the moment of promotion onward.
+    * <p>
+    * An item that was never observed usually counts zero, but it can share sketch cells with an item that was, and
+    * then reports that item's count. Items with equal hashes always share cells.
+    * </p>
     *
     * @param key the item to query
-    * @return the estimated count, or zero if the item has not been observed
+    * @return the estimated count of the item
     */
    public final long getCount(T key) {
       Long count = topItems.get(key);
