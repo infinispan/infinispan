@@ -132,5 +132,19 @@ check_consumer_mutation 'native checks use the app token' .github/workflows/on_b
 check_consumer_mutation 'a required native context is dropped' .github/workflows/on_build_do_test.yml \
 "            'build (windows-2022)')|||            'build (macos-latest)')"
 
+# 10. The skip job's checkout is removed: the report scripts then do not exist on the
+#     job's runner and the step fails with exit 127 before any required check is posted.
+#     The mutation deletes the checkout step itself; the trailing create-github-app-token
+#     line anchors it to the skip job, whose checkout is the only one followed by it.
+check_consumer_mutation 'the skip job checkout is removed' .github/workflows/on_build_do_test.yml \
+"      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          sparse-checkout: |
+            .github/
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
+
+      - uses: actions/create-github-app-token|||      - uses: actions/create-github-app-token"
+
 echo "Mutations caught: $caught/$mutations"
 [[ $caught == "$mutations" ]]
