@@ -66,6 +66,8 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
    private short status;
    private long receivedMessageId;
    private short receivedOpCode;
+   // The intelligence written in the header of the request being responded to, see requestIntelligenceById
+   private ClientIntelligence receivedRequestIntelligence;
 
    private long messageOffset;
    private Codec codec;
@@ -77,6 +79,12 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
    // in the event loop
    private final Map<Long, HotRodOperation<?>> incomplete = new ConcurrentHashMap<>();
    private final Map<Long, ScheduledFuture<?>> timeouts = new HashMap<>();
+   // The intelligence each in-flight request wrote in its header. The server decides whether to append hash
+   // metadata to a topology update from the intelligence it read there, so the response has to be decoded with
+   // that same value: a hash aware request already in flight when AUTO degrades the cache to BASIC still gets a
+   // hash, and reading the cache's current intelligence instead would leave those bytes in the buffer and
+   // misalign everything after them.
+   private final Map<Long, ClientIntelligence> requestIntelligenceById = new ConcurrentHashMap<>();
 
    record OperationTimeout(HotRodOperation<?> op, long timeout) { }
 
@@ -204,7 +212,16 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
       super.channelActive(ctx);
    }
 
+   /**
+    * Records the intelligence that {@code messageId}'s request header carries, so that its response can be decoded
+    * the way the server encoded it even if the cache has degraded in the meantime.
+    */
+   public void recordRequestIntelligence(long messageId, ClientIntelligence intelligence) {
+      requestIntelligenceById.put(messageId, intelligence);
+   }
+
    private HotRodOperation<?> removeOperation(long messageId) {
+      receivedRequestIntelligence = requestIntelligenceById.remove(messageId);
       OperationTimeout opTimeout = operations.remove(messageId);
       if (opTimeout != null) {
          return opTimeout.op;
@@ -224,6 +241,7 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
             case READ_MESSAGE_ID:
                // If we misread some bytes here we don't want to attribute it to an operation
                operation = null;
+               receivedRequestIntelligence = null;
                receivedMessageId = codec.readMessageId(in);
                receivedOpCode = in.readUnsignedByte();
                switch (receivedOpCode) {
@@ -389,6 +407,23 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
       readNewTopologyAndHash(buf, cacheName, null, -1, -1, null);
    }
 
+   /**
+    * The intelligence the server saw when it decided how to encode the topology update now being read.
+    * <p>
+    * For a response this is the value recorded when the request header was written, which
+    * {@link #removeOperation(long)} took off {@link #requestIntelligenceById}. For a topology event there is no
+    * request of our own, so the registration of the listener that triggered it is consulted, and failing that the
+    * cache's current intelligence is the best available answer.
+    * </p>
+    */
+   private ClientIntelligence requestIntelligence(String cacheName) {
+      if (receivedRequestIntelligence != null) {
+         return receivedRequestIntelligence;
+      }
+      ClientIntelligence registered = requestIntelligenceById.get(receivedMessageId);
+      return registered != null ? registered : dispatcher.getClientIntelligence(cacheName);
+   }
+
    private void readNewTopologyAndHash(ByteBuf buf, String cacheName, byte[] listenerId, int sequence,
                                        int baseSequence, BitSet changedSegments) {
       int newTopologyId = ByteBufUtil.readVInt(buf);
@@ -397,7 +432,7 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
 
       final short hashFunctionVersion;
       final SocketAddress[][] segmentOwners;
-      if (dispatcher.getClientIntelligence().getValue() == ClientIntelligence.HASH_DISTRIBUTION_AWARE.getValue()) {
+      if (requestIntelligence(cacheName) == ClientIntelligence.HASH_DISTRIBUTION_AWARE) {
          // Only read the hash if we asked for it
          hashFunctionVersion = buf.readUnsignedByte();
          int numSegments = ByteBufUtil.readVInt(buf);
@@ -534,6 +569,7 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
       failoverClientListeners();
       dispatcher.retirePrimaryChannel(ctx.channel());
       incomplete.clear();
+      requestIntelligenceById.clear();
    }
 
    /**
