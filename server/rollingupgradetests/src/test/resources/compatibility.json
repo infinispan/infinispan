@@ -15,6 +15,20 @@
               ]
             }
           ]
+        },
+        {
+          "description": "Hot keys only available after 16.4",
+          "issue": "https://github.com/infinispan/infinispan/issues/18707",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.rest.RestHotKeysOperations",
+              "test-methods": [
+                "testCacheHotKeys",
+                "testCacheHotKeysReset",
+                "testContainerHotKeys"
+              ]
+            }
+          ]
         }
       ]
     },

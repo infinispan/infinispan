@@ -602,4 +602,30 @@ public interface RestCacheClient {
     * Force the current cache topology as the stable if not running.
     */
    CompletionStage<RestResponse> markTopologyStable(boolean force);
+
+   /**
+    * Obtains the hot keys of the cache recorded by the node that receives the request, with both key lists and the
+    * configured number of keys.
+    *
+    * @return the hot keys, segment counts and imbalance score of the cache, as JSON
+    */
+   CompletionStage<RestResponse> hotKeys();
+
+   /**
+    * Obtains the hot keys of the cache.
+    *
+    * @param type    which key lists to include: {@code reads}, {@code writes} or {@code all}; counts are always included
+    * @param topK    the most keys to list per type, at most the configured top-k
+    * @param cluster {@code true} to sum the data of every member, {@code false} for the node that receives the request
+    * @return the hot keys, segment counts and imbalance score of the cache, as JSON
+    */
+   CompletionStage<RestResponse> hotKeys(String type, int topK, boolean cluster);
+
+   /**
+    * Resets the hot key tracking of the cache on the node that receives the request, leaving the other statistics as
+    * they are.
+    *
+    * @return a response with no content once the data is reset
+    */
+   CompletionStage<RestResponse> hotKeysReset();
 }

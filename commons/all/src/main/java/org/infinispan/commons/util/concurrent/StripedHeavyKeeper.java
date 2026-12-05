@@ -3,6 +3,7 @@ package org.infinispan.commons.util.concurrent;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -176,23 +177,9 @@ public final class StripedHeavyKeeper<T> {
       }
 
       // Step 2: count every candidate in every shard.
-      //
-      // A candidate missing from a shard's top-k may still have accesses in that shard's sketch.
-      // Summing only the listed counts would undercount keys spread across threads, so each shard's sketch is queried for every candidate.
-      // This needs a second lock per shard.
-      // The candidates are only known after visiting every shard, and holding all locks at once would drop every concurrent tryAdd for the whole query.
-      long[] counts = new long[candidates.size()];
-      for (Shard<T> shard : shards) {
-         shard.lock();
-         try {
-            int i = 0;
-            for (T key : candidates) {
-               counts[i++] += shard.hk().getCount(key);
-            }
-         } finally {
-            shard.unlock();
-         }
-      }
+      // The candidates are only known after visiting every shard, so counting takes a second lock per shard.
+      // Holding all locks at once would drop every concurrent tryAdd for the whole query.
+      long[] counts = count(candidates);
 
       // Step 3: rank the candidates by their summed count and keep the k most frequent.
       // KeyFrequency's natural order is ascending by count, so the reverse order sorts the hottest first.
@@ -207,6 +194,38 @@ public final class StripedHeavyKeeper<T> {
          return result.subList(0, k);
 
       return result;
+   }
+
+   /**
+    * Estimates how often each of the given keys was accessed across all shards.
+    * <p>
+    * Each shard is asked for every key, whether the key is in that shard's top-k, and the shard counts are summed. Counts
+    * are estimates and never exceed the number of recorded accesses. A key never recorded counts zero.
+    * </p>
+    * <p>
+    * This method locks each shard in turn and is intended for infrequent queries, not the hot path. Updates that
+    * happen while it runs may or may not be included.
+    * </p>
+    *
+    * @param keys the keys to count
+    * @return the estimated count of each key, in the order of {@code keys}
+    */
+   public long[] count(Collection<? extends T> keys) {
+      // A candidate missing from a shard's top-k may still have accesses in that shard's sketch.
+      // Summing only the listed counts would undercount keys spread across threads, so each shard's sketch is queried for every key.
+      long[] counts = new long[keys.size()];
+      for (Shard<T> shard : shards) {
+         shard.lock();
+         try {
+            int i = 0;
+            for (T key : keys) {
+               counts[i++] += shard.hk().getCount(key);
+            }
+         } finally {
+            shard.unlock();
+         }
+      }
+      return counts;
    }
 
    /**

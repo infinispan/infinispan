@@ -3,6 +3,8 @@ package org.infinispan.stats.impl;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
+
 import org.infinispan.stats.HotKeyTracker;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.testng.annotations.Test;
@@ -31,6 +33,16 @@ public class DisabledHotKeyTrackerTest extends AbstractInfinispanTest {
             .isInstanceOf(IllegalArgumentException.class);
       assertThatThrownBy(() -> tracker.segmentWrites(-1))
             .isInstanceOf(IllegalArgumentException.class);
+   }
+
+   public void testCountsAreZero() {
+      HotKeyTracker tracker = HotKeyTracker.create(0, NUM_SEGMENTS);
+      tracker.recordRead("k", 0);
+      tracker.recordWrite("k", 0);
+
+      // One count per key asked for, so callers handle both trackers alike.
+      assertThat(tracker.readCounts(List.of("k", "other"))).containsExactly(0, 0);
+      assertThat(tracker.writeCounts(List.of("k", "other"))).containsExactly(0, 0);
    }
 
    public void testNegativeLimitRejected() {

@@ -29,6 +29,7 @@ import org.infinispan.server.functional.resp.RespStringTest;
 import org.infinispan.server.functional.resp.RespTransactionTest;
 import org.infinispan.server.functional.rest.RestContainerListenerTest;
 import org.infinispan.server.functional.rest.RestGlobalConfigurationTest;
+import org.infinispan.server.functional.rest.RestHotKeysOperations;
 import org.infinispan.server.functional.rest.RestLoggingResource;
 import org.infinispan.server.functional.rest.RestOperations;
 import org.infinispan.server.functional.rest.RestPeekOperations;
@@ -52,6 +53,7 @@ import org.junit.platform.suite.api.Suite;
       HotRodCacheOperations.class,
       HotRodFlagCacheOperations.class,
       RestOperations.class,
+      RestHotKeysOperations.class,
       RestRouter.class,
       RestServerResource.class,
       MemcachedOperations.class,

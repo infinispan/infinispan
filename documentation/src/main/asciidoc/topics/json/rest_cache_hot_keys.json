@@ -1,0 +1,40 @@
+{
+  "cache": "mycache",
+  "total_ops": 18250,
+  "read_ops": 15900,
+  "write_ops": 2350,
+  "imbalance_score": 0.62,
+  "segments": [
+    {
+      "segment": 117,
+      "total_ops": 9400,
+      "read_ops": 8800,
+      "write_ops": 600,
+      "owner": "NodeA",
+      "top_keys": {
+        "reads": [
+          { "key": "user:1001", "ops": 8100 },
+          { "key": "user:4213", "ops": 420 }
+        ],
+        "writes": [
+          { "key": "user:1001", "ops": 550 }
+        ]
+      }
+    },
+    {
+      "segment": 42,
+      "total_ops": 3100,
+      "read_ops": 2400,
+      "write_ops": 700,
+      "owner": "NodeB",
+      "top_keys": {
+        "reads": [
+          { "key": "session:77", "ops": 2150 }
+        ],
+        "writes": [
+          { "key": "session:77", "ops": 640 }
+        ]
+      }
+    }
+  ]
+}
