@@ -10,6 +10,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import org.infinispan.commons.time.TimeService;
 import org.infinispan.commons.util.ByRef;
 import org.infinispan.commons.util.Experimental;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
@@ -39,11 +40,13 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
 
    private final InternalExpirationManager<K, V> expirationManager;
    private final CacheNotifier<K, V> notifier;
+   private final TimeService timeService;
 
    public SimpleReadWriteMapImpl(Params params, FunctionalMapImpl<K, V> functionalMap) {
       super(params, functionalMap);
       this.expirationManager = ComponentRegistry.componentOf(functionalMap.cache, InternalExpirationManager.class);
       this.notifier = ComponentRegistry.componentOf(functionalMap.cache, CacheNotifier.class);
+      this.timeService = ComponentRegistry.componentOf(functionalMap.cache, TimeService.class);
    }
 
    @Override
@@ -55,11 +58,10 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
    public <T, R> CompletableFuture<R> eval(K key, T argument, BiFunction<T, EntryView.ReadWriteEntryView<K, V>, R> f) {
       K storageKey = toStorageKey(key);
       InternalCacheEntry<K, V> ice = fmap.cache.getDataContainer().peek(storageKey);
-      boolean expired = false;
       if (ice != null && ice.canExpire()) {
          int segment = fmap.keyPartitioner.getSegment(storageKey);
          CompletionStage<Boolean> expiration = expirationManager.handlePossibleExpiration(ice, segment, true);
-         expired = toLocalExecution(expiration.toCompletableFuture());
+         boolean expired = toLocalExecution(expiration.toCompletableFuture());
 
          if (expired && notifier.hasListener(CacheEntryExpired.class)) {
             CompletionStages.join(notifier.notifyCacheEntryExpired(ice.getKey(), ice.getValue(), ice.getMetadata(), ImmutableContext.INSTANCE));
@@ -67,8 +69,7 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
       }
 
       try {
-         InternalCacheEntry<K, V> entry = !expired ? ice : null;
-         R result = evalInternal(storageKey, argument, f, entry);
+         R result = evalInternal(storageKey, argument, f);
          return result == null
                ? CompletableFutures.completedNull()
                : CompletableFuture.completedFuture(result);
@@ -105,13 +106,13 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
       return evalMany(fmap.cache.keySet(), f);
    }
 
-   private <R, T> R evalInternal(K key, T argument, BiFunction<T, EntryView.ReadWriteEntryView<K, V>, R> f, InternalCacheEntry<K, V> override) {
+   private <R, T> R evalInternal(K key, T argument, BiFunction<T, EntryView.ReadWriteEntryView<K, V>, R> f) {
       Objects.requireNonNull(key, KEY_CANNOT_BE_NULL);
       Objects.requireNonNull(f, FUNCTION_CANNOT_BE_NULL);
       ByRef<R> result = new ByRef<>(null);
       ByRef<SimpleWriteNotifierHelper.EntryHolder<K, V>> holder = new ByRef<>(null);
-      fmap.cache.getDataContainer().compute(key, (k, ignore, factory) ->
-            compute(key, argument, f, override, factory, result, holder));
+      fmap.cache.getDataContainer().compute(key, (k, currentEntry, factory) ->
+            compute(key, argument, f, currentEntry, factory, result, holder));
       SimpleWriteNotifierHelper.handleNotification(notifier, fmap.notifier, key, holder.get(), false);
       return result.get();
    }
@@ -119,6 +120,14 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
    private <R, T> InternalCacheEntry<K, V> compute(K key, T argument, BiFunction<T, EntryView.ReadWriteEntryView<K, V>, R> f,
                                                    InternalCacheEntry<K, V> oldEntry, InternalEntryFactory factory,
                                                    ByRef<R> result, ByRef<SimpleWriteNotifierHelper.EntryHolder<K, V>> holder) {
+      // A concurrent replacement may have expired since the check before entering the atomic update.
+      if (oldEntry != null && oldEntry.canExpire() && oldEntry.isExpired(timeService.wallClockTime())) {
+         if (notifier.hasListener(CacheEntryExpired.class)) {
+            CompletionStages.join(notifier.notifyCacheEntryExpired(oldEntry.getKey(), oldEntry.getValue(),
+                  oldEntry.getMetadata(), ImmutableContext.INSTANCE));
+         }
+         oldEntry = null;
+      }
       MVCCEntry<K, V> e = readCacheEntry(key, oldEntry);
       EntryViews.AccessLoggingReadWriteView<K, V> view = EntryViews.readWrite(e, fmap.cache.getKeyDataConversion(), fmap.cache.getValueDataConversion());
       result.set(EntryViews.snapshot(f.apply(argument, view)));
