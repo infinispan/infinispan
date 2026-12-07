@@ -140,8 +140,9 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       private void startTimer(long timeout) {
          deleteTimer();
          scheduledTimer = (timeout > 0) ? handler.getScheduler().schedule(() -> {
+            // No further attempts start after the timeout.
             cache.removeListenerAsync(this);
-            synchronizer.resultFuture.complete(null);
+            synchronizer.onTimeout();
          }, timeout, TimeUnit.MILLISECONDS) : null;
       }
 
@@ -164,7 +165,10 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
       }
    }
 
-   static class MoveSynchronizer {
+   private static class MoveSynchronizer {
+      // Queued when the timeout expires and never removed, so it acts like a tombstone to avoid further attempts.
+      private static final Object TIMEOUT = new Object();
+
       private final ArrayDeque<Object> eventQueue;
       final CompletableFuture<Collection<byte[]>> resultFuture;
       private final EmbeddedMultimapListCache<byte[], byte[]> multimapList;
@@ -185,12 +189,18 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
             } else if (v != null && !v.isEmpty()) {
                resultFuture.complete(v);
             } else {
-               boolean hasMore;
+               Object next;
                synchronized (this) {
                   eventQueue.poll();
-                  hasMore = !eventQueue.isEmpty();
+                  next = eventQueue.peek();
                }
-               if (hasMore) {
+
+               if (next == TIMEOUT) {
+                  // The timeout expired during the polling attempt, which failed, otherwise it would have completed above.
+                  // Now, we proceed with timing out the command.
+                  resultFuture.complete(null);
+               } else if (next != null) {
+                  // Another event was received while performing the poll, try again.
                   tryMove();
                }
             }
@@ -224,6 +234,41 @@ public class BLMOVEM extends AbstractLMOVEM implements Resp3Command {
          if (emptyQueue) {
             tryMove();
          }
+      }
+
+      /**
+       * Ends the wait for the command because its timeout expired.
+       *
+       * <p>
+       * When no move attempt is in progress, the command completes with {@code null} before this method returns.
+       * When an attempt is in progress, that attempt is the last one: once it finishes, the command completes with its
+       * outcome, which is the moved elements, its failure, or {@code null} when it moved nothing. No attempt starts
+       * after this method is called, whatever list events arrive later.
+       * </p>
+       *
+       * <p>
+       * This method is safe to call from any thread, concurrently with list events and with an attempt finishing. It must
+       * be called at most once per command. When the command has already completed, it changes nothing that the caller
+       * can observe.
+       * </p>
+       */
+      void onTimeout() {
+         boolean attemptRunning;
+         synchronized (this) {
+            // The current head of the queue is an attempt currently underway.
+            Object running = eventQueue.peek();
+            attemptRunning = running != null;
+
+            // The listener has timed out, so no more attempts should be made after this.
+            eventQueue.clear();
+            if (attemptRunning)
+               eventQueue.offer(running);
+            eventQueue.offer(TIMEOUT);
+         }
+         // If there's no attempt running now, we complete the operation here.
+         // If an attempt is still running, the callback will handle it after.
+         if (!attemptRunning)
+            resultFuture.complete(null);
       }
    }
 }
