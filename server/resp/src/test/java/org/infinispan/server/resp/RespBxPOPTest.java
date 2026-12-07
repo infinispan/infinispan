@@ -2,35 +2,46 @@ package org.infinispan.server.resp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.infinispan.server.resp.test.RespTestingUtil.ADMIN;
 import static org.infinispan.server.resp.test.RespTestingUtil.assertWrongType;
+import static org.infinispan.test.TestingUtil.extractInterceptorChain;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.infinispan.Cache;
+import org.infinispan.commands.functional.ReadWriteKeyCommand;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.commons.util.concurrent.CompletionStages;
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.context.InvocationContext;
+import org.infinispan.interceptors.DDAsyncInterceptor;
+import org.infinispan.multimap.impl.function.list.PollFunction;
 import org.infinispan.notifications.Listener;
 import org.infinispan.notifications.cachelistener.CacheNotifier;
 import org.infinispan.notifications.cachelistener.CacheNotifierImpl;
 import org.infinispan.notifications.cachelistener.annotation.CacheEntryCreated;
 import org.infinispan.notifications.cachelistener.annotation.CacheEntryModified;
 import org.infinispan.notifications.cachelistener.event.CacheEntryEvent;
+import org.infinispan.security.Security;
 import org.infinispan.server.resp.commands.list.blocking.AbstractBlockingPop;
 import org.infinispan.server.resp.commands.list.blocking.BLMOVEM;
 import org.infinispan.test.TestingUtil;
+import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
@@ -927,6 +938,34 @@ public class RespBxPOPTest extends SingleNodeRespBaseTest {
       verifyListenerUnregistered();
    }
 
+   public void testBLMOVETimeoutDuringAttemptRepliesWithAttemptResult() throws Exception {
+      // A timeout that fires while an attempt is moving an element must not reply nil: that attempt decides the reply
+      if (simpleCache) throw new SkipException("Simple caches have no interceptor chain to hold the poll");
+      RedisCommands<String, String> redis = redisConnection.sync();
+      HoldNonEmptyPoll hold = Security.doAs(ADMIN, () -> {
+         HoldNonEmptyPoll interceptor = new HoldNonEmptyPoll();
+         extractInterceptorChain(cache).addInterceptor(interceptor, 0);
+         return interceptor;
+      });
+      try {
+         CompletableFuture<String> cf = blmoveAsync("blm-tda-src", "blm-tda-dst", LMoveArgs.Builder.leftRight(), 0.5)
+               .toCompletableFuture();
+         redis.rpush("blm-tda-src", "a");
+         // The attempt took "a" from the source and is held before pushing it to the destination
+         hold.reached().get(10, TimeUnit.SECONDS);
+         // The timeout fires while the attempt is held: the listener goes away, so no further attempt starts
+         verifyListenerUnregistered();
+         assertThat(cf).isNotCompleted();
+         hold.release();
+
+         assertThat(cf).succeedsWithin(10, TimeUnit.SECONDS).isEqualTo("a");
+         assertThat(redis.lrange("blm-tda-src", 0, -1)).as("source").isEmpty();
+         assertThat(redis.lrange("blm-tda-dst", 0, -1)).as("destination").containsExactly("a");
+      } finally {
+         Security.doAs(ADMIN, () -> extractInterceptorChain(cache).removeInterceptor(HoldNonEmptyPoll.class));
+      }
+   }
+
    public void testBLMOVENegativeTimeout() {
       RedisCommands<String, String> redis = redisConnection.sync();
       assertThatThrownBy(() -> redis.blmove("blm-neg-src", "blm-neg-dst", LMoveArgs.Builder.leftRight(), -1))
@@ -972,6 +1011,62 @@ public class RespBxPOPTest extends SingleNodeRespBaseTest {
       assertThat((String) execResult.get(0)).isNull();
       assertThat((String) execResult.get(1)).isEqualTo("a");
       assertThat(redis.lrange("blm-multi-dst", 0, -1)).containsExactly("a");
+   }
+
+   /**
+    * Interceptor that holds back the reply of one list poll.
+    *
+    * <p>
+    * The first poll that removes elements from a list has its reply held until {@link #release()} is called. The
+    * elements are already out of the list while the reply is held, and the caller sees the poll as still running.
+    * Polls that remove nothing, later polls and every other command pass through without delay.
+    * </p>
+    *
+    * <p>
+    * Instances are single use and safe to use from the test thread while the cache's threads run the commands.
+    * </p>
+    */
+   static class HoldNonEmptyPoll extends DDAsyncInterceptor {
+      private final AtomicBoolean armed = new AtomicBoolean(true);
+      private final CompletableFuture<Void> reached = new CompletableFuture<>();
+      private final CompletableFuture<Void> release = new CompletableFuture<>();
+
+      /**
+       * Signals that a poll is being held.
+       *
+       * <p>The returned future completes once a poll has removed elements and its reply is being held. It never
+       * completes when no poll removes elements, and it never completes exceptionally.</p>
+       *
+       * @return a future that completes when a poll's reply starts being held
+       */
+      CompletableFuture<Void> reached() {
+         return reached;
+      }
+
+      /**
+       * Lets the held poll reply.
+       *
+       * <p>The held poll then replies with the elements it removed. Calling this before any poll is held makes the
+       * first poll that removes elements reply without delay. Calling it more than once has no further effect.</p>
+       */
+      void release() {
+         release.complete(null);
+      }
+
+      @Override
+      public Object visitReadWriteKeyCommand(InvocationContext ctx, ReadWriteKeyCommand command) throws Throwable {
+         if (!(command.getFunction() instanceof PollFunction)) {
+            return invokeNext(ctx, command);
+         }
+         return invokeNextThenApply(ctx, command, (rCtx, rCommand, rv) -> {
+            if (!(rv instanceof Collection<?> polled) || polled.isEmpty() || !armed.compareAndSet(true, false)) {
+               return rv;
+            }
+            reached.complete(null);
+            // The elements are already out of the source; only the reply to the caller waits
+            return asyncValue(release.thenApply(ignore -> rv));
+         });
+      }
    }
 
    private static final ProtocolKeyword BLMOVE_CMD = new ProtocolKeyword() {
