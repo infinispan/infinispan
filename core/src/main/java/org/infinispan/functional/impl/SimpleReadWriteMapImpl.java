@@ -144,6 +144,8 @@ public class SimpleReadWriteMapImpl<K, V> extends ReadWriteMapImpl<K, V> impleme
 
       return oldEntry == null
             ? factory.create(e)
-            : factory.update(oldEntry, e.getValue(), e.getMetadata());
+            // A compute won't update if the same instance is returned.
+            // We always return a new entry to ensure an update.
+            : factory.update(oldEntry.clone(), e.getValue(), e.getMetadata());
    }
 }

@@ -256,7 +256,11 @@ public abstract class AbstractInternalDataContainer<K, V> implements InternalDat
             return null;
          }
          computeEntryWritten(segment, k, newEntry);
-         entryAdded(newEntry);
+         if (oldEntry != null) {
+            entryUpdated(newEntry, oldEntry);
+         } else {
+            entryAdded(newEntry);
+         }
          if (log.isTraceEnabled())
             log.tracef("Store %s in container", newEntry);
          return newEntry;

@@ -58,7 +58,9 @@ public class SimpleWriteOnlyMapImpl<K, V> extends WriteOnlyMapImpl<K, V> impleme
 
          return entry == null
                ? factory.create(e)
-               : factory.update(entry, e.getValue(), e.getMetadata());
+               // A compute won't update if the same instance is returned.
+               // We always return a new entry to ensure an update.
+               : factory.update(entry.clone(), e.getValue(), e.getMetadata());
       });
 
       SimpleWriteNotifierHelper.handleNotification(notifier, fmap.notifier, key, holder.get(), false);

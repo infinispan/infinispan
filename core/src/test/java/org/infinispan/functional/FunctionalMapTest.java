@@ -1,5 +1,6 @@
 package org.infinispan.functional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.infinispan.container.versioning.InequalVersionComparisonResult.EQUAL;
 import static org.infinispan.functional.FunctionalTestUtils.assertReadOnlyViewEmpty;
 import static org.infinispan.functional.FunctionalTestUtils.assertReadOnlyViewEquals;
@@ -70,6 +71,28 @@ public class FunctionalMapTest extends AbstractFunctionalTest {
    public void testSimpleWriteConstantAndReadGetsValue() {
       checkSimpleCacheAvailable();
       doWriteConstantAndReadGetsValue(supplyIntKey(), fmapS1.toReadOnlyMap(), fmapS2.toWriteOnlyMap());
+   }
+
+   /**
+    * Verifies that a write-only evaluation replaces the value of an existing simple-cache entry.
+    * <p>After each write, a read-only evaluation of the same key returns the value most recently written,
+    * whatever storage type the cache uses.</p>
+    */
+   public void testSimpleWriteOnlyOverwriteReplacesValue() {
+      checkSimpleCacheAvailable();
+      Integer key = supplyIntKey().get();
+      WriteOnlyMap<Integer, String> writeMap = fmapS2.toWriteOnlyMap();
+      ReadOnlyMap<Integer, String> readMap = fmapS1.toReadOnlyMap();
+
+      await(writeMap.eval(key, "one", setValueConsumer()));
+      assertThat(await(readMap.eval(key, returnReadOnlyFindOrNull())))
+            .as("value after the first write")
+            .isEqualTo("one");
+
+      await(writeMap.eval(key, "uno", setValueConsumer()));
+      assertThat(await(readMap.eval(key, returnReadOnlyFindOrNull())))
+            .as("value after overwriting the existing entry")
+            .isEqualTo("uno");
    }
 
    public void testLocalWriteConstantAndReadGetsValue() {
