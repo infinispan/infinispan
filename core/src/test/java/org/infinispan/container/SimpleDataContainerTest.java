@@ -1,5 +1,6 @@
 package org.infinispan.container;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,6 +26,7 @@ import org.infinispan.container.impl.InternalDataContainer;
 import org.infinispan.container.impl.InternalEntryFactoryImpl;
 import org.infinispan.expiration.impl.InternalExpirationManager;
 import org.infinispan.metadata.EmbeddedMetadata;
+import org.infinispan.metadata.Metadata;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.util.CoreImmutables;
@@ -132,6 +134,22 @@ public class SimpleDataContainerTest extends AbstractInfinispanTest {
       dc.put("k", value, new EmbeddedMetadata.Builder().maxIdle(100000, TimeUnit.MICROSECONDS).lifespan(100, TimeUnit.MINUTES).build());
       assertContainerEntry(transientmortaltype(), value);
       assertTrue(dc.hasExpirable());
+   }
+
+   public void testComputeReplaceKeepsExpirableCount() {
+      Metadata lifespan = new EmbeddedMetadata.Builder().lifespan(100, TimeUnit.MINUTES).build();
+
+      dc.compute("k", (k, oldEntry, factory) -> factory.create(k, "v1", lifespan));
+      assertThat(dc.hasExpirable()).as("expirable after insert").isTrue();
+
+      // A new instance replacing the stored entry must be accounted as an update, not as an insert.
+      dc.compute("k", (k, oldEntry, factory) -> factory.create(k, "v2", lifespan));
+      assertThat(dc.peek("k").getValue()).as("replaced value").isEqualTo("v2");
+      assertThat(dc.hasExpirable()).as("expirable after replace").isTrue();
+
+      dc.compute("k", (k, oldEntry, factory) -> null);
+      assertThat(dc.containsKey("k")).as("entry removed").isFalse();
+      assertThat(dc.hasExpirable()).as("expirable after removing the only entry").isFalse();
    }
 
    private void assertContainerEntry(Class<? extends InternalCacheEntry> type,
