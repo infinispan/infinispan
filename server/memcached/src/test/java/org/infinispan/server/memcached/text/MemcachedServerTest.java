@@ -8,7 +8,9 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.util.Collections;
+import java.util.Map;
 
 import org.infinispan.commons.util.Util;
 import org.infinispan.configuration.cache.CacheMode;
@@ -103,11 +105,12 @@ public class MemcachedServerTest extends AbstractInfinispanTest {
                ms.start(new MemcachedServerConfigurationBuilder().build(), cm);
                ms.postStart();
                await(ms.initializeDefaultCache());
-               ConnectionFactoryBuilder builder = new ConnectionFactoryBuilder().setProtocol(protocol).setOpTimeout(5).setClientMode(ClientMode.Static);
+               ConnectionFactoryBuilder builder = new ConnectionFactoryBuilder().setProtocol(protocol).setOpTimeout(10_000L).setClientMode(ClientMode.Static);
                MemcachedClient client = null;
                try {
                   client = new MemcachedClient(builder.build(), Collections.singletonList(new InetSocketAddress(ms.getHost(), ms.getPort())));
-                  client.getVersions();
+                  Map<SocketAddress, String> versions = client.getVersions();
+                  assertEquals(1, versions.size());
                } catch (IOException e) {
                   throw new RuntimeException(e);
                } finally {
