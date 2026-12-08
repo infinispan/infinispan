@@ -79,6 +79,10 @@ public class VolatileLocalConfigurationStorage implements LocalConfigurationStor
       if (existing == null) {
          SecurityActions.defineConfiguration(cacheManager, name, configuration);
          log.debugf("Defined cache '%s' on '%s' using %s", name, cacheManager.getAddress(), configuration);
+      } else if (flags.contains(CacheContainerAdmin.AdminFlag.UPDATE)) {
+         // A programmatically defined cache may not have a CONFIG entry yet.
+         existing.validateUpdate(name, configuration);
+         return updateConfiguration(name, configuration, flags);
       } else if (!existing.matches(configuration)) {
          throw CONFIG.incompatibleClusterConfiguration(name, configuration, existing);
       } else {

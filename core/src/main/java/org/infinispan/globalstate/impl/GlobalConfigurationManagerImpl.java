@@ -526,6 +526,7 @@ public class GlobalConfigurationManagerImpl implements GlobalConfigurationManage
          }
          Configuration existing = SecurityActions.getCacheConfiguration(cacheManager, cacheName);
          if (existing != null) {
+            existing.validateUpdate(cacheName, configuration);
             applyNonGlobalAttributes(existing, configuration);
             writeLocalAttributes(cacheName, existing);
          }
@@ -543,7 +544,12 @@ public class GlobalConfigurationManagerImpl implements GlobalConfigurationManage
             Attribute<?> sourceAttr = source.attributes().attribute(definition.name());
             @SuppressWarnings("rawtypes")
             Attribute unchecked = targetAttr;
-            unchecked.set(sourceAttr.get());
+            if (sourceAttr.isModified()) {
+               unchecked.set(sourceAttr.get());
+            } else {
+               // Revalidation must not treat an implicit default as an explicit setting.
+               unchecked.setImplied(sourceAttr.get());
+            }
          }
       }
       ConfigurationElement<?>[] targetChildren = target.children();

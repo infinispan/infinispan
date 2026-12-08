@@ -141,7 +141,7 @@ public class XSiteHotRodCacheOperations {
             .lockingMode(LockingMode.PESSIMISTIC);
 
       builder.locking()
-            .lockAcquisitionTimeout(100, TimeUnit.MILLISECONDS);
+            .lockAcquisitionTimeout(0, TimeUnit.MILLISECONDS);
 
       builder.sites().addBackup()
             .site(NYC)
