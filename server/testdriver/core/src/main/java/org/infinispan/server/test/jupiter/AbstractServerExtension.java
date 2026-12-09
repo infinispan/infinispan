@@ -156,7 +156,7 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
             if (TestSetupUtil.isAssumptionViolated(t)) {
                Assumptions.abort(t.getMessage());
             }
-            Assertions.fail(String.format("Failed during '%s#afterAll' execution", testClass), t);
+            Assertions.fail(String.format("Failed during '%s#beforeAll' execution", testClass), t);
          }
       }
    }

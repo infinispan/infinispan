@@ -1,6 +1,8 @@
 package org.infinispan.server.test.jupiter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
@@ -12,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.platform.suite.api.SelectClasses;
 import org.junit.platform.suite.api.Suite;
+import org.opentest4j.AssertionFailedError;
 
 public class AbstractServerExtensionTest {
 
@@ -133,5 +136,29 @@ public class AbstractServerExtensionTest {
       protected void onTestsComplete(ExtensionContext extensionContext) {
          completedExecutions.incrementAndGet();
       }
+   }
+
+   @Test
+   public void testBeforeAllFailureIsReportedAsBeforeAll() {
+      // A server that cannot start fails in beforeAll, not afterAll. Reporting it as afterAll sends a
+      // reader looking at teardown for a fault that happened during setup.
+      AbstractServerExtension extension = new AbstractServerExtension() {
+         @Override
+         protected void onTestsStart(ExtensionContext extensionContext) {
+            throw new IllegalStateException("server did not start");
+         }
+
+         @Override
+         protected void onTestsComplete(ExtensionContext extensionContext) {
+         }
+      };
+
+      Throwable failure = assertThrows(AssertionFailedError.class,
+            () -> extension.beforeAll(contextFor(RetrySuite.First.class)));
+
+      assertTrue(failure.getMessage().contains("#beforeAll"),
+            "failure should name the beforeAll lifecycle: " + failure.getMessage());
+      assertFalse(failure.getMessage().contains("#afterAll"),
+            "failure should not name afterAll: " + failure.getMessage());
    }
 }
