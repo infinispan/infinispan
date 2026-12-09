@@ -72,7 +72,10 @@
     <Logger name="org.jgroups" level="INFO"/>
     <Logger name="org.infinispan.server.insights" level="DEBUG"/>
 
-    <Logger name="tc" level="INFO"/>
+    <!-- The image build's own output (the package manager's stderr and each dockerfile step) is
+         emitted at DEBUG under tc.<image>. At INFO a failed build keeps only "returned a non-zero
+         code: 1", which is not enough to tell an unreachable mirror from a broken package set. -->
+    <Logger name="tc" level="DEBUG"/>
 
     <!-- Set to TRACE to enable access logging for Hot Rod requests -->
     <Logger name="org.infinispan.HOTROD_ACCESS_LOG" additivity="false" level="INFO">
