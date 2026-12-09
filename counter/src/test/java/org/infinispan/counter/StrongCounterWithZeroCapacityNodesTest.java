@@ -1,7 +1,6 @@
 package org.infinispan.counter;
 
 import org.infinispan.configuration.global.GlobalConfigurationBuilder;
-import org.testng.annotations.Test;
 
 /**
  * A simple consistency test for {@link org.infinispan.counter.api.StrongCounter} where some nodes are capacity factor
@@ -10,7 +9,6 @@ import org.testng.annotations.Test;
  * @author Katia Aresti, karesti@redhat.com
  * @since 9.4
  */
-@Test(groups = "functional", testName = "counter.StrongCounterWithZeroCapacityNodesTest")
 public class StrongCounterWithZeroCapacityNodesTest extends StrongCounterTest {
 
    @Override

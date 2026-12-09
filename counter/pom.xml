@@ -48,6 +48,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <reportsDirectory>${project.build.directory}/ignored-surefire-reports</reportsDirectory>
+                    <!-- This module is migrated to JUnit Jupiter: use JUnit tags instead of TestNG groups -->
+                    <groups combine.self="override">${defaultJUnitGroups}</groups>
+                    <excludedGroups combine.self="override">${defaultExcludedJUnitGroups}</excludedGroups>
                     <dependenciesToScan>
                         <!-- TestNGSuiteChecksTest -->
                         <dependency>org.infinispan:infinispan-testing</dependency>
@@ -117,6 +120,11 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-params</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

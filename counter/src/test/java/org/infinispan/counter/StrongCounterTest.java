@@ -23,7 +23,9 @@ import org.infinispan.counter.api.CounterConfiguration;
 import org.infinispan.counter.api.CounterManager;
 import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.util.StrongTestCounter;
-import org.testng.annotations.Test;
+import org.infinispan.testing.jupiter.tags.Unstable;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * A simple consistency test for {@link org.infinispan.counter.api.StrongCounter}.
@@ -31,11 +33,12 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.StrongCounterTest")
+@Tag("functional")
 public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
 
    private static final int CLUSTER_SIZE = 4;
 
+   @Test
    public void testUniqueReturnValues(Method method) throws ExecutionException, InterruptedException, TimeoutException {
       //local mode will have 8 concurrent thread, cluster mode will have 8 concurrent threads (4 nodes, 2 threads per node)
       final int numThreadsPerNode = clusterSize() == 1 ? 8 : 2;
@@ -75,6 +78,7 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       }
    }
 
+   @Test
    public void testCompareAndSet(Method method) {
       final String counterName = method.getName();
       TestContext context = new TestContext();
@@ -101,6 +105,7 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       }
    }
 
+   @Test
    public void testCompareAndSwap(Method method) {
       final String counterName = method.getName();
       TestContext context = new TestContext();
@@ -127,7 +132,8 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       }
    }
 
-   @Test(groups = "unstable", description = "ISPN-8786")
+   @Test
+   @Unstable
    public void testCompareAndSetConcurrent(Method method)
          throws ExecutionException, InterruptedException, TimeoutException {
       //local mode will have 8 concurrent thread, cluster mode will have 8 concurrent threads (4 nodes, 2 threads per node)
@@ -172,6 +178,7 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       }
    }
 
+   @Test
    public void testCompareAndSwapConcurrent(Method method)
          throws ExecutionException, InterruptedException, TimeoutException {
       //local mode will have 8 concurrent thread, cluster mode will have 8 concurrent threads (4 nodes, 2 threads per node)
@@ -213,6 +220,7 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       }
    }
 
+   @Test
    public void testCompareAndSetMaxAndMinLong(Method method) {
       final String counterName = method.getName();
       StrongTestCounter counter = createCounter(counterManager(0), counterName, 0);
@@ -227,6 +235,7 @@ public class StrongCounterTest extends AbstractCounterTest<StrongTestCounter> {
       assertEquals(Long.MIN_VALUE, counter.getValue());
    }
 
+   @Test
    public void testCompareAndSwapMaxAndMinLong(Method method) {
       final String counterName = method.getName();
       StrongTestCounter counter = createCounter(counterManager(0), counterName, 0);

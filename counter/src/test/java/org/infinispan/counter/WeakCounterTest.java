@@ -11,7 +11,8 @@ import org.infinispan.counter.api.CounterManager;
 import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.api.WeakCounter;
 import org.infinispan.counter.util.WeakTestCounter;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * A simple consistency test for {@link org.infinispan.counter.api.WeakCounter}.
@@ -19,11 +20,12 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.WeakCounterTest")
+@Tag("functional")
 public class WeakCounterTest extends AbstractCounterTest<WeakTestCounter> {
 
    private static final int CLUSTER_SIZE = 4;
 
+   @Test
    public void testSingleConcurrencyLevel() throws ExecutionException, InterruptedException {
       final CounterManager counterManager = EmbeddedCounterManagerFactory.asCounterManager(manager(0));
       final String counterName = "c1-counter";

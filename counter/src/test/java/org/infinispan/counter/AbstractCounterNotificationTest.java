@@ -21,7 +21,8 @@ import org.infinispan.counter.impl.BaseCounterTest;
 import org.infinispan.counter.util.TestCounter;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * A notification test for the counters.
@@ -29,7 +30,7 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional")
+@Tag("functional")
 public abstract class AbstractCounterNotificationTest extends BaseCounterTest {
 
    static final int CLUSTER_SIZE = 4;
@@ -58,6 +59,7 @@ public abstract class AbstractCounterNotificationTest extends BaseCounterTest {
       }
    }
 
+   @Test
    public void testSimpleListener(Method method) throws Exception {
       final String counterName = method.getName();
       final TestCounter[] counters = new TestCounter[clusterSize()];
@@ -85,6 +87,7 @@ public abstract class AbstractCounterNotificationTest extends BaseCounterTest {
       assertTrue(l.getCounterListener().queue.isEmpty());
    }
 
+   @Test
    public void testMultipleListeners(Method method) throws InterruptedException {
       final String counterName = method.getName();
       final TestCounter[] counters = new TestCounter[clusterSize()];
@@ -107,6 +110,7 @@ public abstract class AbstractCounterNotificationTest extends BaseCounterTest {
       }
    }
 
+   @Test
    public void testExceptionInListener(Method method) throws InterruptedException {
       final String counterName = method.getName();
       final TestCounter[] counters = new TestCounter[clusterSize()];

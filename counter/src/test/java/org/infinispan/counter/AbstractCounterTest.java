@@ -14,15 +14,19 @@ import org.infinispan.counter.api.CounterManager;
 import org.infinispan.counter.exception.CounterOutOfBoundsException;
 import org.infinispan.counter.impl.BaseCounterTest;
 import org.infinispan.counter.util.TestCounter;
-import org.testng.annotations.Test;
+import org.infinispan.testing.jupiter.tags.Smoke;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = {"functional", "smoke"})
+@Tag("functional")
+@Smoke
 public abstract class AbstractCounterTest<T extends TestCounter> extends BaseCounterTest {
 
+   @Test
    public void testDiffInitValues(Method method) throws ExecutionException, InterruptedException {
       final TestContext context = new TestContext();
       final String counterName = method.getName();
@@ -47,6 +51,7 @@ public abstract class AbstractCounterTest<T extends TestCounter> extends BaseCou
       }
    }
 
+   @Test
    public void testReset(Method method) throws ExecutionException, InterruptedException {
       final String counterName = method.getName();
       final TestContext context = new TestContext();
@@ -80,6 +85,7 @@ public abstract class AbstractCounterTest<T extends TestCounter> extends BaseCou
       }
    }
 
+   @Test
    public void testMaxAndMinLong(Method method) throws ExecutionException, InterruptedException {
       final String counterName = method.getName();
       T counter = createCounter(counterManager(0), counterName, 0);
@@ -103,6 +109,7 @@ public abstract class AbstractCounterTest<T extends TestCounter> extends BaseCou
       addAndAssertResult(counter, 1, Long.MIN_VALUE + 1);
    }
 
+   @Test
    public void testGetConfigurationAndGetName(Method method) {
       final String counterNamePrefix = method.getName();
       final CounterManager counterManager = counterManager(0);

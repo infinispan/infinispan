@@ -38,8 +38,9 @@ import org.infinispan.test.AbstractCacheTest;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.test.fwk.TestCacheManagerFactory;
 import org.infinispan.transaction.TransactionMode;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * Configuration test
@@ -47,7 +48,7 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "unit", testName = "counter.ConfigurationTest")
+@Tag("unit")
 public class ConfigurationTest extends AbstractCacheTest {
 
    private static final String PERSISTENT_FOLDER = tmpDirectory(ConfigurationTest.class.getSimpleName());
@@ -74,7 +75,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertEquals(TransactionMode.NON_TRANSACTIONAL, cacheConfig.transaction().transactionMode());
    }
 
-   @AfterMethod(alwaysRun = true)
+   @AfterEach
    public void removeFiles() {
       Util.recursiveFileRemove(PERSISTENT_FOLDER);
       Util.recursiveFileRemove(TEMP_PERSISTENT_FOLDER);
@@ -93,6 +94,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       return cacheManager;
    }
 
+   @Test
    public void testDefaultConfiguration() {
       TestingUtil.withCacheManager(() -> buildCacheManager(defaultGlobalConfigurationBuilder(false)),
             cacheManager -> {
@@ -102,6 +104,7 @@ public class ConfigurationTest extends AbstractCacheTest {
             });
    }
 
+   @Test
    public void testNumOwner() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       final CounterManagerConfiguration config = builder.addModule(CounterManagerConfigurationBuilder.class)
@@ -112,6 +115,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       });
    }
 
+   @Test
    public void testReliability() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       final CounterManagerConfiguration config = builder.addModule(CounterManagerConfigurationBuilder.class)
@@ -122,6 +126,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       });
    }
 
+   @Test
    public void testReliability2() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       final CounterManagerConfiguration config = builder.addModule(CounterManagerConfigurationBuilder.class)
@@ -132,6 +137,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       });
    }
 
+   @Test
    public void testInvalidReliability() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -146,6 +152,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testInvalidNumOwner() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -161,6 +168,7 @@ public class ConfigurationTest extends AbstractCacheTest {
    }
 
 
+   @Test
    public void testDuplicateCounterName() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -179,6 +187,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testMissingCounterName() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -190,6 +199,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testStrongCounterUpperBound() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -205,6 +215,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testStringCounterLowerBound() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -220,6 +231,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testInvalidWeakCounterConcurrencyLevel() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -235,6 +247,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       builder.build();
    }
 
+   @Test
    public void testInvalidStorage() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(true);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -256,6 +269,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testCounters() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(true);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -288,6 +302,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       });
    }
 
+   @Test
    public void testInvalidEqualsUpperAndLowerBound() {
       final GlobalConfigurationBuilder builder = defaultGlobalConfigurationBuilder(false);
       CounterManagerConfigurationBuilder counterBuilder = builder.addModule(CounterManagerConfigurationBuilder.class);
@@ -295,6 +310,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       assertCounterConfigurationException(builder);
    }
 
+   @Test
    public void testInvalidEqualsUpperAndLowerBoundInManager() {
       TestingUtil.withCacheManager(DefaultCacheManager::new, cacheManager -> {
          CounterManager manager = asCounterManager(cacheManager);
@@ -356,6 +372,7 @@ public class ConfigurationTest extends AbstractCacheTest {
       }
    }
 
+   @Test
    public void testLocalManagerNotStarted() {
       withCacheManager(TestCacheManagerFactory.createCacheManager(false),
             cm -> expectException(IllegalLifecycleStateException.class, () -> EmbeddedCounterManagerFactory.asCounterManager(cm)));

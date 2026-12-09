@@ -17,7 +17,9 @@ import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.api.SyncStrongCounter;
 import org.infinispan.counter.exception.CounterOutOfBoundsException;
 import org.infinispan.counter.util.StrongTestCounter;
-import org.testng.annotations.Test;
+import org.infinispan.testing.jupiter.tags.Unstable;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * A simple consistency test for bounded {@link org.infinispan.counter.api.StrongCounter}.
@@ -25,9 +27,10 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.BoundedCounterTest")
+@Tag("functional")
 public class BoundedCounterTest extends StrongCounterTest {
 
+   @Test
    public void testSimpleThreshold(Method method) {
       CounterManager counterManager = counterManager(0);
       counterManager.defineCounter(method.getName(),
@@ -45,6 +48,7 @@ public class BoundedCounterTest extends StrongCounterTest {
       assertOutOfBoundsAdd(counter, -3, -1);
    }
 
+   @Test
    public void testCompareAndSetBounds(Method method) {
       CounterManager counterManager = counterManager(0);
       counterManager.defineCounter(method.getName(),
@@ -62,6 +66,7 @@ public class BoundedCounterTest extends StrongCounterTest {
       assertFalse(counter.compareAndSet(1, -3));
    }
 
+   @Test
    public void testCompareAndSwapBounds(Method method) {
       CounterManager counterManager = counterManager(0);
       counterManager.defineCounter(method.getName(),
@@ -79,7 +84,8 @@ public class BoundedCounterTest extends StrongCounterTest {
       assertEquals(0, counter.compareAndSwap(1, -3));
    }
 
-   @Test(groups = "unstable", description = "ISPN-8786")
+   @Test
+   @Unstable
    @Override
    public void testCompareAndSetConcurrent(Method method)
          throws ExecutionException, InterruptedException, TimeoutException {

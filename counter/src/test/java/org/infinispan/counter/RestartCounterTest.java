@@ -20,14 +20,15 @@ import org.infinispan.counter.impl.BaseCounterTest;
 import org.infinispan.counter.impl.CounterModuleLifecycle;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.test.fwk.CleanupAfterMethod;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.RestartCounterTest")
+@Tag("functional")
 @CleanupAfterMethod
 public class RestartCounterTest extends BaseCounterTest {
 
@@ -58,11 +59,12 @@ public class RestartCounterTest extends BaseCounterTest {
       counters.forEach(counterDefinition -> counterDefinition.incrementCounter(counterManager));
    }
 
-   @AfterMethod(alwaysRun = true)
+   @AfterEach
    public void removeFiles() {
       Util.recursiveFileRemove(PERSISTENT_FOLDER);
    }
 
+   @Test
    public void testCountersInConfiguration() {
       assertDefined(defaultCounters);
 
@@ -80,6 +82,7 @@ public class RestartCounterTest extends BaseCounterTest {
       assertCounterValue(defaultCounters, counterManager(0), 1, 2);
    }
 
+   @Test
    public void testRuntimeCounters() {
       final CounterManager counterManager = counterManager(0);
 

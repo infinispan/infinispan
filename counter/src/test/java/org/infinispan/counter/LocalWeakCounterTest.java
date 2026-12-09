@@ -1,7 +1,6 @@
 package org.infinispan.counter;
 
 import org.infinispan.configuration.global.GlobalConfigurationBuilder;
-import org.testng.annotations.Test;
 
 /**
  * A simple consistency test for local {@link org.infinispan.counter.api.WeakCounter}.
@@ -9,7 +8,6 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.2
  */
-@Test(groups = "functional", testName = "counter.LocalWeakCounterTest")
 public class LocalWeakCounterTest extends WeakCounterTest {
 
    @Override

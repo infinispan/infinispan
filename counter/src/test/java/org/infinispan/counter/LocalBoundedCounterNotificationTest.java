@@ -1,7 +1,6 @@
 package org.infinispan.counter;
 
 import org.infinispan.configuration.global.GlobalConfigurationBuilder;
-import org.testng.annotations.Test;
 
 /**
  * Notification test for threshold aware local counters.
@@ -9,7 +8,6 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.2
  */
-@Test(groups = "functional", testName = "counter.LocalBoundedCounterNotificationTest")
 public class LocalBoundedCounterNotificationTest extends BoundedCounterNotificationTest {
 
    @Override

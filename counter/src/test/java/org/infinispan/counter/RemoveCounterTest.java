@@ -14,7 +14,8 @@ import org.infinispan.counter.impl.CounterModuleLifecycle;
 import org.infinispan.counter.util.StrongTestCounter;
 import org.infinispan.counter.util.TestCounter;
 import org.infinispan.counter.util.WeakTestCounter;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * // TODO: Document this
@@ -22,41 +23,50 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.2
  */
-@Test(groups = "functional", testName = "counter.RemoveCounterTest")
+@Tag("functional")
 public class RemoveCounterTest extends BaseCounterTest {
 
+   @Test
    public void testCounterManagerRemoveWithUnbounded(Method method) {
       testCounterManagerRemove(Factory.UNBOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterManagerRemoveWithBounded(Method method) {
       testCounterManagerRemove(Factory.BOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterManagerRemoveWithWeak(Method method) {
       testCounterManagerRemove(Factory.WEAK, method.getName());
    }
 
+   @Test
    public void testCounterManagerRemoveNonExistingWithUnbounded(Method method) {
       testCounterManagerRemoveNonExisting(Factory.UNBOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterManagerNonExistingRemoveWithBounded(Method method) {
       testCounterManagerRemoveNonExisting(Factory.BOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterManagerNonExistingRemoveWithWeak(Method method) {
       testCounterManagerRemoveNonExisting(Factory.WEAK, method.getName());
    }
 
+   @Test
    public void testCounterRemoveWithUnbounded(Method method) {
       testCounterRemove(Factory.UNBOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterRemoveWithBounded(Method method) {
       testCounterRemove(Factory.BOUNDED, method.getName());
    }
 
+   @Test
    public void testCounterRemoveWithWeak(Method method) {
       testCounterRemove(Factory.BOUNDED, method.getName());
    }

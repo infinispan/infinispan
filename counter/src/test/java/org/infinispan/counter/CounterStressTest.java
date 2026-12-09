@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
@@ -24,10 +25,12 @@ import org.infinispan.counter.util.TestCounter;
 import org.infinispan.counter.util.WeakTestCounter;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.test.MultipleCacheManagersTest;
-import org.testng.annotations.AfterClass;
-import org.testng.annotations.BeforeClass;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
+import org.infinispan.testing.jupiter.tags.Stress;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Stress test for the multiple counter types.
@@ -35,7 +38,7 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "stress", testName = "counter.CounterStressTest")
+@Stress
 public class CounterStressTest extends MultipleCacheManagersTest {
 
    private static final long TEST_DURATION_MILLIS = TimeUnit.MINUTES.toMillis(2);
@@ -75,17 +78,18 @@ public class CounterStressTest extends MultipleCacheManagersTest {
       System.out.printf("%,.2f%n", result.operations / avgSec);
    }
 
-   @BeforeClass(alwaysRun = true)
+   @BeforeAll
    public void init() {
       report = new Reports();
    }
 
-   @AfterClass(alwaysRun = true)
+   @AfterAll
    public void report() {
       report.printReport();
    }
 
-   @Test(dataProvider = "threads")
+   @ParameterizedTest
+   @MethodSource("threads")
    public void stress(final int threadsPerNode, final TestCounterFactory factory)
          throws ExecutionException, InterruptedException {
       final int threads = threadsPerNode * CLUSTER_SIZE;
@@ -134,21 +138,20 @@ public class CounterStressTest extends MultipleCacheManagersTest {
       createClusteredCaches(CLUSTER_SIZE, builder);
    }
 
-   @DataProvider(name = "threads")
-   private Object[][] threadPerNode() {
-      return new Object[][]{
-            {2, Factories.ATOMIC},
-            {2, Factories.THRESHOLD},
-            {2, Factories.WEAK},
-            {4, Factories.ATOMIC},
-            {4, Factories.THRESHOLD},
-            {4, Factories.WEAK},
-            {8, Factories.ATOMIC},
-            {8, Factories.THRESHOLD},
-            {8, Factories.WEAK},
-            {16, Factories.ATOMIC},
-            {16, Factories.THRESHOLD},
-            {16, Factories.WEAK}};
+   static Stream<Arguments> threads() {
+      return Stream.of(
+            Arguments.of(2, Factories.ATOMIC),
+            Arguments.of(2, Factories.THRESHOLD),
+            Arguments.of(2, Factories.WEAK),
+            Arguments.of(4, Factories.ATOMIC),
+            Arguments.of(4, Factories.THRESHOLD),
+            Arguments.of(4, Factories.WEAK),
+            Arguments.of(8, Factories.ATOMIC),
+            Arguments.of(8, Factories.THRESHOLD),
+            Arguments.of(8, Factories.WEAK),
+            Arguments.of(16, Factories.ATOMIC),
+            Arguments.of(16, Factories.THRESHOLD),
+            Arguments.of(16, Factories.WEAK));
    }
 
    private enum Factories implements TestCounterFactory {
