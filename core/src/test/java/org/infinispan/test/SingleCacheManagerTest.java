@@ -10,6 +10,10 @@ import org.infinispan.test.fwk.TestCacheManagerFactory;
 import org.infinispan.testing.Testing;
 import org.infinispan.transaction.impl.TransactionTable;
 import org.infinispan.util.concurrent.locks.LockManager;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
@@ -50,6 +54,7 @@ public abstract class SingleCacheManagerTest extends AbstractCacheTest {
    }
 
    @BeforeClass(alwaysRun = true)
+   @BeforeAll
    protected void createBeforeClass() throws Throwable {
       if (cleanupAfterTest()) {
          Testing.retryOnFailure(this::setup, this::teardown);
@@ -59,6 +64,7 @@ public abstract class SingleCacheManagerTest extends AbstractCacheTest {
    }
 
    @BeforeMethod(alwaysRun = true)
+   @BeforeEach
    protected void createBeforeMethod() throws Exception {
       try {
          if (cleanupAfterMethod()) setup();
@@ -70,6 +76,7 @@ public abstract class SingleCacheManagerTest extends AbstractCacheTest {
    }
 
    @AfterClass(alwaysRun=true)
+   @AfterAll
    protected void destroyAfterClass() {
       try {
          if (cleanupAfterTest()) teardown();
@@ -79,11 +86,13 @@ public abstract class SingleCacheManagerTest extends AbstractCacheTest {
    }
 
    @AfterMethod(alwaysRun=true)
+   @AfterEach
    protected void destroyAfterMethod() {
       if (cleanupAfterMethod()) teardown();
    }
 
    @AfterMethod(alwaysRun=true)
+   @AfterEach
    protected void clearContent() {
       if (cleanupAfterTest()) clearCacheManager();
    }

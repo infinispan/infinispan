@@ -11,6 +11,39 @@ Infinispan uses two test frameworks depending on the module:
 
 Both frameworks are bridged via `org.junit.support:testng-engine` so Maven can run everything through the JUnit Platform.
 
+## Migrating Embedded Tests to JUnit Jupiter
+
+Embedded tests are being migrated from TestNG to Jupiter module by module. The shared base classes
+(`AbstractInfinispanTest`, `AbstractCacheTest`, `SingleCacheManagerTest`, `MultipleCacheManagersTest`) are
+**dual-mode**: they carry the lifecycle annotations of both frameworks, plus `@TestInstance(PER_CLASS)` (the Jupiter
+equivalent of TestNG's one-instance-per-class model) and `@ExtendWith(InfinispanTestExtension.class)`. TestNG-only
+annotations (`@Listeners`, `@TestSelector`, `@Factory`) stay on the classes and are ignored by Jupiter.
+
+Use `org.infinispan.testing.TestFramework.detect(Class)` for the few code paths that annotations cannot express.
+A class must never declare both TestNG and Jupiter test methods: it would be executed twice, so `detect()` fails fast.
+
+Migrating a class hierarchy (do the whole hierarchy at once):
+
+- Remove the class-level TestNG `@Test(groups = ..., testName = ...)` and add Jupiter `@Test` to every test method.
+- Map groups to Jupiter tags: `@Tag("functional")`/`@Tag("unit")`, or the annotations in
+  `org.infinispan.testing.jupiter.tags` (`@Smoke`, `@Stress`, `@Unstable`, ...).
+- Map `@BeforeClass`/`@AfterClass`/`@BeforeMethod`/`@AfterMethod` to `@BeforeAll`/`@AfterAll`/`@BeforeEach`/`@AfterEach`.
+- `java.lang.reflect.Method` parameters keep working (resolved by `InfinispanTestExtension`); `@DataProvider`
+  becomes `@ParameterizedTest` + `@MethodSource`.
+- In the module `pom.xml`, override the surefire `<groups>`/`<excludedGroups>` configuration with
+  `${defaultJUnitGroups}`/`${defaultExcludedJUnitGroups}` (see `counter/pom.xml`) so tag-based filtering applies;
+  otherwise `unstable`/`stress` tagged tests run in the default build.
+- Not yet available for Jupiter tests: `@Factory` fan-out (`@InCacheMode`/`@InTransactionMode`), `@TestSelector`
+  filters/interceptors, `@FeatureCondition`, and TestNG `testName` reporting.
+- For a **shared abstract test class**, keep the implementation in a framework-neutral base (data provider included)
+  and add one thin annotated subclass per engine, e.g. `AbstractConfigurationSerializerTest` with
+  `AbstractTestNGConfigurationSerializerTest` / `AbstractJupiterConfigurationSerializerTest`. Never put both engines'
+  test annotations on the same method: each engine would execute it for the other engine's subclasses too.
+
+`counter` is the pilot module and is now fully migrated, including `ConfigurationSerializerTest` via the split base
+classes described above.
+
+
 ## Mandatory: Clustered and Marshalling Test Coverage
 
 Every feature or fix that interacts with the cache MUST be evaluated for the following test coverage. Not every change needs all levels, but the evaluation is mandatory.

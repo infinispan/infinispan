@@ -13,7 +13,7 @@ import java.util.Map;
 import org.infinispan.configuration.global.GlobalConfiguration;
 import org.infinispan.configuration.parsing.ConfigurationBuilderHolder;
 import org.infinispan.configuration.parsing.ParserRegistry;
-import org.infinispan.configuration.serializer.AbstractConfigurationSerializerTest;
+import org.infinispan.configuration.serializer.AbstractTestNGConfigurationSerializerTest;
 import org.infinispan.factories.GlobalComponentRegistry;
 import org.infinispan.lock.configuration.ClusteredLockConfiguration;
 import org.infinispan.lock.configuration.ClusteredLockManagerConfiguration;
@@ -30,7 +30,7 @@ import org.testng.annotations.Test;
  */
 @Test(groups = "functional", testName = "counter.ConfigurationSerializerTest")
 @CleanupAfterMethod
-public class ConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class ConfigurationSerializerTest extends AbstractTestNGConfigurationSerializerTest {
 
    public void testParserAvailableReliability() throws IOException {
       ConfigurationBuilderHolder holder = new ParserRegistry().parseFile("configs/all/clustered-locks-dist.xml");

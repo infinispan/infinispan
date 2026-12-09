@@ -36,9 +36,7 @@ import org.infinispan.configuration.parsing.ConfigurationBuilderHolder;
 import org.infinispan.configuration.parsing.ParserRegistry;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
 
-@Test(groups = "functional")
 public abstract class AbstractConfigurationSerializerTest extends AbstractInfinispanTest {
    public static final List<MediaType> ALL = Arrays.asList(MediaType.APPLICATION_XML, MediaType.APPLICATION_YAML, MediaType.APPLICATION_JSON);
    public static final List<MediaType> XML = Collections.singletonList(MediaType.APPLICATION_XML);
@@ -80,7 +78,6 @@ public abstract class AbstractConfigurationSerializerTest extends AbstractInfini
       }
    }
 
-   @Test(dataProvider = "configurationFiles")
    public void configurationSerializationTest(Parameter parameter) throws IOException {
       URL url = FileLookupFactory.newInstance().lookupFileLocation(parameter.config.toString(), Thread.currentThread().getContextClassLoader());
       ConfigurationBuilderHolder holderBefore = parameter.registry.parse(url);

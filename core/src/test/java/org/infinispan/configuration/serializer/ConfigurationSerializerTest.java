@@ -16,7 +16,7 @@ import org.infinispan.remoting.transport.jgroups.EmbeddedJGroupsChannelConfigura
 import org.testng.annotations.Test;
 
 @Test(testName = "configuration.serializer.ConfigurationSerializerTest", groups = "functional")
-public class ConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class ConfigurationSerializerTest extends AbstractTestNGConfigurationSerializerTest {
 
    public void testSimpleCacheConversion() {
       String name = "some-name";
