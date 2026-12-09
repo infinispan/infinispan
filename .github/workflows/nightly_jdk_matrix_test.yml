@@ -171,7 +171,7 @@ jobs:
             !**/*[:"<>\*\?]*.log
       - name: Publish Test Report
         if: always()
-        uses: ctrf-io/github-test-reporter@c2e2997afb89a9a515d83121ce7499e272630446 # v1
+        uses: ctrf-io/github-test-reporter@15e755e3b91ecb55ad8f58428be50691d30d4c41 # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
