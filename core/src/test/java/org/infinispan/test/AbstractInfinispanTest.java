@@ -203,12 +203,16 @@ public abstract class AbstractInfinispanTest {
 
    @AfterAll
    protected void testClassFinished() {
-      killSpawnedThreads();
-      // TestNG keeps the test instances alive for the whole run, Jupiter discards them after the class
-      if (TestFramework.detect(getClass()) == TestFramework.TESTNG) {
-         nullOutFields();
+      try {
+         killSpawnedThreads();
+         // TestNG keeps the test instances alive for the whole run, Jupiter discards them after the class
+         if (TestFramework.detect(getClass()) == TestFramework.TESTNG) {
+            nullOutFields();
+         }
+      } finally {
+         // Clean up even if framework detection fails, otherwise the worker thread stays associated with this test
+         TestResourceTracker.testFinished(getTestName());
       }
-      TestResourceTracker.testFinished(getTestName());
    }
 
    public String getTestName() {
