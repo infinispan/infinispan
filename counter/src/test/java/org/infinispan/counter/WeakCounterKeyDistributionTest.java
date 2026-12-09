@@ -22,7 +22,8 @@ import org.infinispan.distribution.DistributionManager;
 import org.infinispan.distribution.LocalizedCacheTopology;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.test.fwk.CleanupAfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests the key distribution for {@link WeakCounter}.
@@ -30,7 +31,7 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.WeakCounterKeyDistributionTest")
+@Tag("functional")
 @CleanupAfterMethod
 public class WeakCounterKeyDistributionTest extends BaseCounterTest {
 
@@ -65,12 +66,14 @@ public class WeakCounterKeyDistributionTest extends BaseCounterTest {
       return (WeakCounterImpl) counterManager.getWeakCounter(counterName);
    }
 
+   @Test
    public void testKeyDistribution(Method method) {
       final String counterName = method.getName();
 
       assertKeyDistributionInAllManagers(counterName);
    }
 
+   @Test
    public void testKeyDistributionAfterJoin(Method method) {
       final String counterName = method.getName();
       assertKeyDistributionInAllManagers(counterName);
@@ -81,6 +84,7 @@ public class WeakCounterKeyDistributionTest extends BaseCounterTest {
       assertKeyDistributionInAllManagers(counterName);
    }
 
+   @Test
    public void testKeyDistributionAfterLeave(Method method) {
       final String counterName = method.getName();
       assertKeyDistributionInAllManagers(counterName);

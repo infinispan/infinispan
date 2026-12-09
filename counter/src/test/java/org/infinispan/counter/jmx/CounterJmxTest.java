@@ -38,9 +38,10 @@ import org.infinispan.counter.impl.manager.EmbeddedCounterManager;
 import org.infinispan.counter.impl.manager.PropertyFormatter;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.test.fwk.TestCacheManagerFactory;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * JMX operations tests.
@@ -48,7 +49,7 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.2
  */
-@Test(groups = "functional", testName = "counter.jmx.CounterJmxTest")
+@Tag("functional")
 public class CounterJmxTest extends BaseCounterTest {
 
    private final MBeanServerLookup mBeanServerLookup = TestMBeanServerLookup.create();
@@ -65,6 +66,7 @@ public class CounterJmxTest extends BaseCounterTest {
       return PropertyFormatter.getInstance().from(properties).build();
    }
 
+   @Test
    public void testDefinedCounters() {
       final Collection<String> list = new ArrayList<>(3);
       assertJmxResult(list, this::executeCountersOperation, CounterJmxTest::assertCollection);
@@ -73,6 +75,7 @@ public class CounterJmxTest extends BaseCounterTest {
       addCounterAndCheckList(list, "C", builder(CounterType.UNBOUNDED_STRONG).build());
    }
 
+   @Test
    public void testGetValueAndReset() {
       checkValueAndReset("A", builder(CounterType.WEAK).initialValue(10).build(), 20,
             s -> addToWeakCounter(s, 10),
@@ -86,6 +89,7 @@ public class CounterJmxTest extends BaseCounterTest {
             this::resetStrongCounter);
    }
 
+   @Test
    public void testRemove() {
       checkRemove("A", builder(CounterType.WEAK).initialValue(10).build(), 121, 20,
             s -> addToWeakCounter(s, 111),
@@ -98,6 +102,7 @@ public class CounterJmxTest extends BaseCounterTest {
             this::getStrongCounterValue);
    }
 
+   @Test
    public void testGetConfiguration() {
       assertConfiguration("A", createWeakCounterProperties(),
             builder(CounterType.WEAK).initialValue(10).concurrencyLevel(1).build());
@@ -107,7 +112,7 @@ public class CounterJmxTest extends BaseCounterTest {
             builder(CounterType.BOUNDED_STRONG).initialValue(5).lowerBound(0).upperBound(10).build());
    }
 
-   @AfterMethod(alwaysRun = true)
+   @AfterEach
    @Override
    protected void clearContent() throws Throwable {
       findCache(CounterModuleLifecycle.COUNTER_CACHE_NAME).ifPresent(Cache::clear);

@@ -11,7 +11,7 @@ import org.infinispan.commons.CacheConfigurationException;
 import org.infinispan.configuration.global.GlobalConfiguration;
 import org.infinispan.configuration.parsing.ConfigurationBuilderHolder;
 import org.infinispan.configuration.parsing.ParserRegistry;
-import org.infinispan.configuration.serializer.AbstractConfigurationSerializerTest;
+import org.infinispan.configuration.serializer.AbstractJupiterConfigurationSerializerTest;
 import org.infinispan.counter.api.Storage;
 import org.infinispan.counter.configuration.AbstractCounterConfiguration;
 import org.infinispan.counter.configuration.CounterManagerConfiguration;
@@ -21,7 +21,8 @@ import org.infinispan.counter.configuration.WeakCounterConfiguration;
 import org.infinispan.counter.exception.CounterConfigurationException;
 import org.infinispan.test.fwk.CleanupAfterMethod;
 import org.infinispan.testing.Exceptions;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests the configuration parser and serializer.
@@ -29,10 +30,11 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.ConfigurationSerializerTest")
+@Tag("functional")
 @CleanupAfterMethod
-public class ConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class ConfigurationSerializerTest extends AbstractJupiterConfigurationSerializerTest {
 
+   @Test
    public void testParser() throws IOException {
       ConfigurationBuilderHolder holder = new ParserRegistry().parseFile("configs/all/counters.xml");
 
@@ -52,6 +54,7 @@ public class ConfigurationSerializerTest extends AbstractConfigurationSerializer
       assertWeakCounter(counters.get("c5"));
    }
 
+   @Test
    public void testInvalid() {
       Exceptions.expectException(CacheConfigurationException.class, CounterConfigurationException.class, () -> new ParserRegistry().parseFile("configs/invalid.xml"));
    }

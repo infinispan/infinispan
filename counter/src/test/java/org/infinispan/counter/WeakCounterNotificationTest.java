@@ -5,7 +5,6 @@ import org.infinispan.counter.api.CounterManager;
 import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.util.TestCounter;
 import org.infinispan.counter.util.WeakTestCounter;
-import org.testng.annotations.Test;
 
 /**
  * A simple notification test for {@link org.infinispan.counter.api.WeakCounter}.
@@ -13,7 +12,6 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.WeakCounterNotificationTest")
 public class WeakCounterNotificationTest extends AbstractCounterNotificationTest {
 
    protected TestCounter createCounter(CounterManager counterManager, String counterName) {

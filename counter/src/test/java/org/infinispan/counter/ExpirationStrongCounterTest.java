@@ -12,14 +12,16 @@ import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.api.SyncStrongCounter;
 import org.infinispan.counter.exception.CounterOutOfBoundsException;
 import org.infinispan.test.MultipleCacheManagersTest;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
-@Test(groups = "functional", testName = "counter.ExpirationStrongCounterTest")
+@Tag("functional")
 public class ExpirationStrongCounterTest extends MultipleCacheManagersTest {
 
    private static final long EXPIRATION_MILLISECONDS = 1000;
    private final ControlledTimeService timeService = new ControlledTimeService("expiring-strong-counter");
 
+   @Test
    public void testUnboundedCounter() {
       CounterConfiguration config = CounterConfiguration.builder(CounterType.UNBOUNDED_STRONG)
             .lifespan(EXPIRATION_MILLISECONDS).build();
@@ -29,6 +31,7 @@ public class ExpirationStrongCounterTest extends MultipleCacheManagersTest {
       doTest(counterName, -1);
    }
 
+   @Test
    public void testBoundedCounter() {
       CounterConfiguration config = CounterConfiguration.builder(CounterType.BOUNDED_STRONG)
             .lifespan(EXPIRATION_MILLISECONDS)
@@ -39,6 +42,7 @@ public class ExpirationStrongCounterTest extends MultipleCacheManagersTest {
       doTest(counterName, 3);
    }
 
+   @Test
    public void testBoundedCounterNeverReached() {
       CounterConfiguration config = CounterConfiguration.builder(CounterType.BOUNDED_STRONG)
             .lifespan(EXPIRATION_MILLISECONDS)

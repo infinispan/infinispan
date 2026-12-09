@@ -12,7 +12,8 @@ import org.infinispan.counter.api.Handle;
 import org.infinispan.counter.api.StrongCounter;
 import org.infinispan.counter.util.StrongTestCounter;
 import org.infinispan.counter.util.TestCounter;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * Notification test for threshold aware counters.
@@ -20,9 +21,10 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.0
  */
-@Test(groups = "functional", testName = "counter.BoundedCounterNotificationTest")
+@Tag("functional")
 public class BoundedCounterNotificationTest extends AbstractCounterNotificationTest {
 
+   @Test
    public void testThreshold(Method method) throws Exception {
       final String counterName = method.getName();
       final StrongCounter[] counters = new StrongCounter[clusterSize()];

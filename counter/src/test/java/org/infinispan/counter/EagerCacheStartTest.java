@@ -8,7 +8,8 @@ import org.infinispan.counter.api.CounterType;
 import org.infinispan.counter.impl.BaseCounterTest;
 import org.infinispan.counter.impl.CounterModuleLifecycle;
 import org.infinispan.manager.EmbeddedCacheManager;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 
 /**
  * Tests the lazy cache creation
@@ -16,8 +17,10 @@ import org.testng.annotations.Test;
  * @author Pedro Ruivo
  * @since 9.2
  */
-@Test(groups = "functional", testName = "counter.EagerCacheStartTest")
+@Tag("functional")
 public class EagerCacheStartTest extends BaseCounterTest {
+
+   @Test
    public void testLazyStart() {
       for (EmbeddedCacheManager manager : cacheManagers) {
          assertTrue(manager.isRunning(CounterModuleLifecycle.COUNTER_CACHE_NAME));
