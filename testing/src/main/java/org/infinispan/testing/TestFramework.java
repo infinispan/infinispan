@@ -1,6 +1,8 @@
 package org.infinispan.testing;
 
 import java.lang.reflect.Method;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.junit.platform.commons.annotation.Testable;
 import org.junit.platform.commons.support.AnnotationSupport;
@@ -24,26 +26,37 @@ public enum TestFramework {
     * @throws IllegalStateException if the class declares both TestNG and Jupiter test methods
     */
    public static TestFramework detect(Class<?> testClass) {
-      boolean testng = false;
-      boolean jupiter = false;
-      for (Class<?> clazz = testClass; clazz != null && clazz != Object.class; clazz = clazz.getSuperclass()) {
-         if (clazz.isAnnotationPresent(org.testng.annotations.Test.class)) {
-            testng = true;
-         }
-         for (Method method : clazz.getDeclaredMethods()) {
-            if (method.isAnnotationPresent(org.testng.annotations.Test.class)) {
-               testng = true;
-            }
-            // @Test, @TestFactory, @TestTemplate, @RepeatedTest and @ParameterizedTest are all meta-annotated
-            if (AnnotationSupport.isAnnotated(method, Testable.class)) {
-               jupiter = true;
-            }
-         }
-      }
+      boolean[] found = new boolean[2];
+      scan(testClass, new HashSet<>(), found);
+      boolean testng = found[0];
+      boolean jupiter = found[1];
       if (testng && jupiter) {
          throw new IllegalStateException("Test class " + testClass.getName()
                + " declares both TestNG and JUnit Jupiter test methods; it would be executed by both engines");
       }
       return jupiter ? JUPITER : TESTNG;
+   }
+
+   private static void scan(Class<?> type, Set<Class<?>> visited, boolean[] found) {
+      if (type == null || type == Object.class || !visited.add(type)) {
+         return;
+      }
+      // Jupiter also runs @Test default methods declared on implemented interfaces
+      scan(type.getSuperclass(), visited, found);
+      for (Class<?> iface : type.getInterfaces()) {
+         scan(iface, visited, found);
+      }
+      if (type.isAnnotationPresent(org.testng.annotations.Test.class)) {
+         found[0] = true;
+      }
+      for (Method method : type.getDeclaredMethods()) {
+         if (method.isAnnotationPresent(org.testng.annotations.Test.class)) {
+            found[0] = true;
+         }
+         // @Test, @TestFactory, @TestTemplate, @RepeatedTest and @ParameterizedTest are all meta-annotated
+         if (AnnotationSupport.isAnnotated(method, Testable.class)) {
+            found[1] = true;
+         }
+      }
    }
 }

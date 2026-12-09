@@ -4,16 +4,18 @@
 
 Infinispan uses two test frameworks depending on the module:
 
-| Module Type                | Framework         | Base Classes                                          | Test Naming |
-|----------------------------|-------------------|-------------------------------------------------------|-------------|
-| Core / embedded modules    | TestNG            | `SingleCacheManagerTest`, `MultipleCacheManagersTest` | `*Test`     |
-| Server / integration tests | JUnit 5 (Jupiter) | `InfinispanServerExtension` via `@RegisterExtension`  | `*IT`       |
+| Module Type                | Framework                     | Base Classes                                          | Test Naming |
+|----------------------------|-------------------------------|-------------------------------------------------------|-------------|
+| Core / embedded modules    | TestNG, migrating to JUnit 5  | `SingleCacheManagerTest`, `MultipleCacheManagersTest` | `*Test`     |
+| Server / integration tests | JUnit 5 (Jupiter)             | `InfinispanServerExtension` via `@RegisterExtension`  | `*IT`       |
 
 Both frameworks are bridged via `org.junit.support:testng-engine` so Maven can run everything through the JUnit Platform.
+Migrated modules use Jupiter only; see "Migrating Embedded Tests to JUnit Jupiter" below.
 
 ## Migrating Embedded Tests to JUnit Jupiter
 
-Embedded tests are being migrated from TestNG to Jupiter module by module. The shared base classes
+Embedded tests are being migrated from TestNG to Jupiter module by module (tracked in #18742; this section is temporary
+and will be removed when the migration completes). The shared base classes
 (`AbstractInfinispanTest`, `AbstractCacheTest`, `SingleCacheManagerTest`, `MultipleCacheManagersTest`) are
 **dual-mode**: they carry the lifecycle annotations of both frameworks, plus `@TestInstance(PER_CLASS)` (the Jupiter
 equivalent of TestNG's one-instance-per-class model) and `@ExtendWith(InfinispanTestExtension.class)`. TestNG-only
@@ -194,13 +196,18 @@ podman unshare --rootless-netns mvn -Dmaven.repo.local=$HOME/.m2/repository -Dus
 
 Place server XML configurations in `server/tests/src/test/resources/configuration/`.
 
-### JUnit Categories
+### JUnit Tags
 
-For JUnit 5 tests, use category marker interfaces from `org.infinispan.testing.categories`:
-- `Smoke` — smoke tests
-- `Stress` — stress tests
-- `Unstable` — known flaky tests
-- `Profiling` — profiling tests
+For JUnit 5 tests, use the tag annotations from `org.infinispan.testing.jupiter.tags`:
+- `@Smoke` (`smoke`) — smoke tests
+- `@Stress` (`stress`) — stress tests
+- `@Unstable` (`unstable`) — known flaky tests
+- `@Profiling` (`profiling`) — profiling tests
+- `@Fuzz`, `@Database`, `@Persistence`, `@Security`, `@Resilience`, `@Cli` — feature areas
+
+Tags declared on a superclass apply to its subclasses. TestNG groups and Jupiter tags are filtered through the module's
+surefire `<groups>`/`<excludedGroups>` configuration (`${defaultJUnitGroups}`/`${defaultExcludedJUnitGroups}` in
+migrated modules).
 
 ## Debugging Container Tests
 
