@@ -1,12 +1,12 @@
 package org.infinispan.persistence.sql.configuration;
 
 import org.infinispan.configuration.cache.StoreConfiguration;
-import org.infinispan.configuration.serializer.AbstractConfigurationSerializerTest;
+import org.infinispan.configuration.serializer.AbstractTestNGConfigurationSerializerTest;
 import org.infinispan.persistence.jdbc.common.configuration.AbstractJdbcStoreConfiguration;
 import org.testng.annotations.Test;
 
 @Test(testName = "persistence.sql.configuration.ConfigurationSerializerTest", groups = "functional")
-public class ConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class ConfigurationSerializerTest extends AbstractTestNGConfigurationSerializerTest {
 
    @Override
    protected void compareStoreConfiguration(String name, StoreConfiguration beforeStore, StoreConfiguration afterStore) {

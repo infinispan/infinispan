@@ -49,12 +49,19 @@ import org.infinispan.test.fwk.FakeTestClass;
 import org.infinispan.test.fwk.NamedTestMethod;
 import org.infinispan.test.fwk.TestSelector;
 import org.infinispan.testing.ExceptionRunnable;
+import org.infinispan.testing.TestFramework;
 import org.infinispan.testing.TestResourceTracker;
+import org.infinispan.testing.jupiter.InfinispanTestExtension;
 import org.infinispan.testing.testng.TestNGLongTestsHook;
 import org.infinispan.util.EmbeddedTimeService;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 import org.jgroups.stack.Protocol;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.testng.IMethodInstance;
 import org.testng.IMethodInterceptor;
 import org.testng.ITestContext;
@@ -79,6 +86,10 @@ import jakarta.transaction.TransactionManager;
  */
 @Listeners({ChainMethodInterceptor.class, TestNGLongTestsHook.class, FeaturesListener.class})
 @TestSelector(interceptors = AbstractInfinispanTest.OrderByInstance.class)
+// TestNG keeps one instance per test class and runs @BeforeClass/@AfterClass on it; PER_CLASS is the Jupiter
+// equivalent, and it is required to keep the lifecycle methods non-static while both frameworks share the class.
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(InfinispanTestExtension.class)
 public abstract class AbstractInfinispanTest {
 
    @Retention(RetentionPolicy.RUNTIME)
@@ -177,13 +188,26 @@ public abstract class AbstractInfinispanTest {
 
    @BeforeClass(alwaysRun = true)
    protected void testClassStarted(ITestContext context) {
+      testClassStarted();
+   }
+
+   @BeforeAll
+   protected void testClassStarted() {
       TestResourceTracker.testStarted(getTestName());
    }
 
    @AfterClass(alwaysRun = true)
    protected void testClassFinished(ITestContext context) {
+      testClassFinished();
+   }
+
+   @AfterAll
+   protected void testClassFinished() {
       killSpawnedThreads();
-      nullOutFields();
+      // TestNG keeps the test instances alive for the whole run, Jupiter discards them after the class
+      if (TestFramework.detect(getClass()) == TestFramework.TESTNG) {
+         nullOutFields();
+      }
       TestResourceTracker.testFinished(getTestName());
    }
 
@@ -201,6 +225,7 @@ public abstract class AbstractInfinispanTest {
    }
 
    @AfterMethod(alwaysRun = true)
+   @AfterEach
    public void checkOpenFDs() {
       OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
       if (os instanceof UnixOperatingSystemMXBean) {
@@ -209,6 +234,7 @@ public abstract class AbstractInfinispanTest {
    }
 
    @AfterMethod
+   @AfterEach
    protected final void checkThreads() {
       if (testExecutor instanceof ThreadPoolExecutor) {
          int activeTasks = ((ThreadPoolExecutor) testExecutor).getActiveCount();

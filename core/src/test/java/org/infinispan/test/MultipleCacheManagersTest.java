@@ -49,12 +49,17 @@ import org.infinispan.test.fwk.InTransactionMode;
 import org.infinispan.test.fwk.TestFrameworkFailure;
 import org.infinispan.test.fwk.TestSelector;
 import org.infinispan.test.fwk.TransportFlags;
+import org.infinispan.testing.TestFramework;
 import org.infinispan.testing.TestResourceTracker;
 import org.infinispan.testing.Testing;
 import org.infinispan.transaction.LockingMode;
 import org.infinispan.transaction.TransactionMode;
 import org.infinispan.transaction.impl.TransactionTable;
 import org.infinispan.util.concurrent.locks.LockManager;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.testng.IMethodInstance;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.AfterMethod;
@@ -111,8 +116,11 @@ public abstract class MultipleCacheManagersTest extends AbstractCacheTest {
    protected StorageType storageType;
 
    @BeforeClass(alwaysRun = true)
+   @BeforeAll
    public void createBeforeClass() throws Throwable {
-      checkFactoryAnnotation();
+      if (TestFramework.detect(getClass()) == TestFramework.TESTNG) {
+         checkFactoryAnnotation();
+      }
       if (cleanupAfterTest()) {
          Testing.retryOnFailure(this::callCreateCacheManagers, () -> {
             TestingUtil.clearContent(cacheManagers);
@@ -135,11 +143,13 @@ public abstract class MultipleCacheManagersTest extends AbstractCacheTest {
    }
 
    @BeforeMethod(alwaysRun = true)
+   @BeforeEach
    public void createBeforeMethod() throws Throwable {
       if (cleanupAfterMethod()) callCreateCacheManagers();
    }
 
    @AfterClass(alwaysRun = true)
+   @AfterAll
    protected void destroy() {
       if (cleanupAfterTest()) {
          TestingUtil.clearContent(cacheManagers);
@@ -158,6 +168,7 @@ public abstract class MultipleCacheManagersTest extends AbstractCacheTest {
    }
 
    @AfterMethod(alwaysRun = true)
+   @AfterEach
    protected void clearContent() throws Throwable {
       if (cleanupAfterTest()) {
          log.debug("*** Test method complete; clearing contents on all caches.");

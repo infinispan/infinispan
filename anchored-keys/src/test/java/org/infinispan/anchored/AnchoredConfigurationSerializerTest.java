@@ -14,7 +14,7 @@ import org.infinispan.commons.CacheConfigurationException;
 import org.infinispan.configuration.cache.Configuration;
 import org.infinispan.configuration.parsing.ConfigurationBuilderHolder;
 import org.infinispan.configuration.parsing.ParserRegistry;
-import org.infinispan.configuration.serializer.AbstractConfigurationSerializerTest;
+import org.infinispan.configuration.serializer.AbstractTestNGConfigurationSerializerTest;
 import org.infinispan.counter.exception.CounterConfigurationException;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.infinispan.test.fwk.CleanupAfterMethod;
@@ -29,7 +29,7 @@ import org.testng.annotations.Test;
 @Test(groups = "functional", testName = "anchored.AnchoredConfigurationSerializerTest")
 @CleanupAfterMethod
 @AbstractInfinispanTest.FeatureCondition(feature = "anchored-keys")
-public class AnchoredConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class AnchoredConfigurationSerializerTest extends AbstractTestNGConfigurationSerializerTest {
 
    public void testParser() throws IOException {
       ConfigurationBuilderHolder holder = new ParserRegistry().parseFile("configs/all/anchored.xml");

@@ -3,11 +3,11 @@ package org.infinispan.persistence.remote.configuration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.infinispan.configuration.cache.StoreConfiguration;
-import org.infinispan.configuration.serializer.AbstractConfigurationSerializerTest;
+import org.infinispan.configuration.serializer.AbstractTestNGConfigurationSerializerTest;
 import org.testng.annotations.Test;
 
 @Test(testName = "persistence.remote.configuration.ConfigurationSerializerTest", groups = "functional")
-public class ConfigurationSerializerTest extends AbstractConfigurationSerializerTest {
+public class ConfigurationSerializerTest extends AbstractTestNGConfigurationSerializerTest {
    @Override
    protected void compareStoreConfiguration(String name, StoreConfiguration beforeStore, StoreConfiguration afterStore) {
       super.compareStoreConfiguration(name, beforeStore, afterStore);
