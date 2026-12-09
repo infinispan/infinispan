@@ -2,8 +2,8 @@
 
 [![Used by](https://img.shields.io/badge/used%20by-Keycloak%20|%20Hibernate%20|%20Debezium%20%26%20more-003D6B?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](https://github.com/infinispan/infinispan/network/dependents)
 
-[![Version Stable](https://img.shields.io/maven-central/v/org.infinispan/infinispan-core?logo=apache-maven&style=for-the-badge&versionPrefix=16.1)](https://central.sonatype.com/artifact/org.infinispan/infinispan-core/versions)
-[![Version Dev](https://img.shields.io/maven-central/v/org.infinispan/infinispan-core?logo=apache-maven&style=for-the-badge&versionPrefix=16.2)](https://central.sonatype.com/artifact/org.infinispan/infinispan-core/versions)
+[![Version Stable](https://img.shields.io/maven-central/v/org.infinispan/infinispan-core?logo=apache-maven&style=for-the-badge&versionPrefix=16.3)](https://central.sonatype.com/artifact/org.infinispan/infinispan-core/versions)
+[![Version Dev](https://img.shields.io/maven-central/v/org.infinispan/infinispan-core?logo=apache-maven&style=for-the-badge&versionPrefix=16.4)](https://central.sonatype.com/artifact/org.infinispan/infinispan-core/versions)
 ![Supported JVM Versions](https://img.shields.io/badge/JVM-17--25-brightgreen.svg?style=for-the-badge&logo=openjdk)
 [![Commits](https://img.shields.io/github/commit-activity/m/infinispan/infinispan.svg?label=commits&style=for-the-badge&logo=git&logoColor=white)](https://github.com/infinispan/infinispan/pulse)
 [![License](https://img.shields.io/github/license/infinispan/infinispan?style=for-the-badge&logo=apache)](https://www.apache.org/licenses/LICENSE-2.0)
