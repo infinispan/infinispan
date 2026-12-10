@@ -79,13 +79,12 @@ public class InfinispanEmbeddedConfigurationProperties {
 
    /**
     * Configuration of the Actuator health indicator contributed by the embedded starter.
+    * <p>
+    * The indicator is switched off with the standard Actuator property, {@code management.health.infinispan.enabled},
+    * rather than with a property of its own.
+    * </p>
     */
    public static class HealthProperties {
-
-      /**
-       * Enable the health indicator for the embedded Cache Manager.
-       */
-      private boolean enabled = true;
 
       /**
        * The status to report while the cluster is rebalancing. Rebalancing clusters keep serving requests, so the
@@ -97,14 +96,6 @@ public class InfinispanEmbeddedConfigurationProperties {
        * Cluster membership details.
        */
       private final MembershipProperties membership = new MembershipProperties();
-
-      public boolean isEnabled() {
-         return enabled;
-      }
-
-      public void setEnabled(boolean enabled) {
-         this.enabled = enabled;
-      }
 
       public RebalancingStatus getRebalancingStatus() {
          return rebalancingStatus;

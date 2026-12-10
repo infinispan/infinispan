@@ -226,16 +226,28 @@ public class InfinispanEmbeddedHealthIndicatorTest {
       assertThat(result.getDetails()).containsEntry("caches", Map.of("people", HealthStatus.HEALTHY.name()));
    }
 
-   @Test
-   public void testStoppedCacheManagerIsDown() {
-      when(cacheManager.getStatus()).thenReturn(ComponentStatus.TERMINATED);
-      when(cacheManagerInfo.getCacheManagerStatus()).thenReturn(ComponentStatus.TERMINATED.toString());
+   /**
+    * Starting up and shutting down are states that every restart passes through, so they must not be reported as a
+    * failure: an orchestrator reading DOWN could restart a node that is already stopping on purpose. The health
+    * endpoint of the server draws the same distinction. Only a failed lifecycle transition is DOWN.
+    */
+   @ParameterizedTest
+   @CsvSource({
+         "INSTANTIATED, OUT_OF_SERVICE",
+         "INITIALIZING, OUT_OF_SERVICE",
+         "STOPPING, OUT_OF_SERVICE",
+         "TERMINATED, OUT_OF_SERVICE",
+         "FAILED, DOWN"
+   })
+   public void testCacheManagerThatDoesNotAllowInvocations(ComponentStatus status, String expectedStatus) {
+      when(cacheManager.getStatus()).thenReturn(status);
+      when(cacheManagerInfo.getCacheManagerStatus()).thenReturn(status.toString());
 
       Health result = health();
 
-      assertThat(result.getStatus()).isEqualTo(Status.DOWN);
+      assertThat(result.getStatus().getCode()).isEqualTo(expectedStatus);
       assertThat(result.getDetails())
-            .containsEntry("cache_manager_status", ComponentStatus.TERMINATED.toString())
+            .containsEntry("cache_manager_status", status.toString())
             .doesNotContainKeys("cluster_health", "caches", "members", "rolling_upgrade");
    }
 

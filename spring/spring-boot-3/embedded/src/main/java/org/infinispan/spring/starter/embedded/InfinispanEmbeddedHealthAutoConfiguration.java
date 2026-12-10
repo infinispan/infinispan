@@ -1,7 +1,8 @@
 package org.infinispan.spring.starter.embedded;
 
 import org.infinispan.manager.EmbeddedCacheManager;
-import org.infinispan.spring.starter.embedded.actuator.InfinispanEmbeddedHealthIndicator;
+import org.infinispan.spring.starter.embedded.health.InfinispanEmbeddedHealthIndicator;
+import org.springframework.boot.actuate.autoconfigure.health.ConditionalOnEnabledHealthIndicator;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -13,6 +14,11 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Contributes an Actuator health indicator for the embedded Cache Manager when Actuator is on the classpath.
+ * <p>
+ * The indicator follows the Actuator convention for switching a health indicator off, so it is disabled with
+ * {@code management.health.infinispan.enabled=false} or, together with every other indicator, with
+ * {@code management.health.defaults.enabled=false}.
+ * </p>
  */
 @Configuration(proxyBeanMethods = false)
 @AutoConfigureAfter(InfinispanEmbeddedAutoConfiguration.class)
@@ -32,7 +38,7 @@ public class InfinispanEmbeddedHealthAutoConfiguration {
    @Bean(HEALTH_INDICATOR_NAME)
    @ConditionalOnBean(type = "org.infinispan.manager.EmbeddedCacheManager")
    @ConditionalOnMissingBean(name = HEALTH_INDICATOR_NAME)
-   @ConditionalOnProperty(value = "infinispan.embedded.health.enabled", havingValue = "true", matchIfMissing = true)
+   @ConditionalOnEnabledHealthIndicator("infinispan")
    public InfinispanEmbeddedHealthIndicator infinispanEmbeddedHealthIndicator(EmbeddedCacheManager cacheManager,
                                                                              InfinispanEmbeddedConfigurationProperties properties) {
       return new InfinispanEmbeddedHealthIndicator(cacheManager, properties.getHealth());
