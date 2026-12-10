@@ -29,6 +29,10 @@ import io.reactivex.rxjava3.core.Flowable;
  * Uses segmented storage with marshalling round-trips, similar to
  * {@code DummyInMemoryStore} in the core module but without shared stores,
  * statistics, or async/slow modes.
+ * <p>
+ * By default the entries survive a stop/start cycle of the store, emulating a
+ * persistent store. Use {@link #SimpleInMemoryStore(boolean)} with
+ * {@code false} to have them discarded on {@link #stop()}.
  *
  * @since 16.2
  */
@@ -36,11 +40,26 @@ public class SimpleInMemoryStore<K, V> implements NonBlockingStore<K, V> {
 
    @SuppressWarnings("unchecked")
    private ConcurrentMap<Object, byte[]>[] segments = new ConcurrentMap[0];
+   private final boolean keepDataOnStop;
    private int segmentCount;
    private TimeService timeService;
    private PersistenceMarshaller marshaller;
    private MarshallableEntryFactory<K, V> entryFactory;
-   private volatile boolean running;
+
+   /**
+    * Creates a store whose entries survive a stop/start cycle.
+    */
+   public SimpleInMemoryStore() {
+      this(true);
+   }
+
+   /**
+    * @param keepDataOnStop whether the entries survive a {@link #stop()} / {@link #start(InitializationContext)}
+    *                       cycle, emulating a persistent store
+    */
+   public SimpleInMemoryStore(boolean keepDataOnStop) {
+      this.keepDataOnStop = keepDataOnStop;
+   }
 
    @Override
    public Set<Characteristic> characteristics() {
@@ -56,19 +75,20 @@ public class SimpleInMemoryStore<K, V> implements NonBlockingStore<K, V> {
       this.segmentCount = ctx.getCache().getCacheConfiguration()
             .clustering().hash().numSegments();
 
-      if (this.segments == null || this.segments.length != segmentCount) {
+      if (this.segments.length != segmentCount) {
          this.segments = new ConcurrentMap[segmentCount];
          for (int i = 0; i < segmentCount; i++) {
             segments[i] = new ConcurrentHashMap<>();
          }
       }
-      running = true;
       return CompletableFutures.completedNull();
    }
 
    @Override
    public CompletionStage<Void> stop() {
-      running = false;
+      if (!keepDataOnStop) {
+         segments = new ConcurrentMap[0];
+      }
       return CompletableFutures.completedNull();
    }
 

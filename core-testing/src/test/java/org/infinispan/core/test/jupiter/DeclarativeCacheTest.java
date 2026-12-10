@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import org.infinispan.configuration.cache.CacheMode;
 import org.junit.jupiter.api.Test;
@@ -24,8 +24,8 @@ class DeclarativeCacheTest {
             </distributed-cache>
             """);
 
-      cache.on(0).put(k(), v());
-      assertThat(cache.on(1).get(k())).isEqualTo(v());
+      cache.on(0).put(key(), value());
+      assertThat(cache.on(1).get(key())).isEqualTo(value());
 
       // Verify the configuration was applied
       var config = ctx.manager(0).getCacheConfiguration(cache.name());
@@ -37,8 +37,8 @@ class DeclarativeCacheTest {
    void testCreateFromFile() {
       var cache = ctx.<String, String>createCacheFromFile("replicated-cache-config.xml");
 
-      cache.on(0).put(k(), v());
-      assertThat(cache.on(1).get(k())).isEqualTo(v());
+      cache.on(0).put(key(), value());
+      assertThat(cache.on(1).get(key())).isEqualTo(value());
 
       var config = ctx.manager(0).getCacheConfiguration(cache.name());
       assertThat(config.clustering().cacheMode()).isEqualTo(CacheMode.REPL_SYNC);

@@ -14,7 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * <p>
  * Each {@link Site} is an independent cluster whose members see each other
  * via JGroups RELAY2. Sites are created once and shared across all test
- * methods; per-test caches are cleaned up automatically.
+ * methods; per-test caches are cleaned up automatically and every test method
+ * gets its own {@link XSiteContext}.
  * <p>
  * Example:
  * <pre>{@code
@@ -24,11 +25,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * })
  * class MyXSiteTest {
  *
- *    @InfinispanResource
- *    XSiteContext ctx;
- *
  *    @Test
- *    void testSyncBackup() {
+ *    void testSyncBackup(XSiteContext ctx) {
  *       var cache = ctx.createCache(c -> c
  *             .cacheMode(CacheMode.DIST_SYNC)
  *             .backups(BackupStrategy.SYNC));
@@ -38,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
  *    }
  * }
  * }</pre>
+ * The context can also be injected into a field of type {@link XSiteContext}.
  *
  * @since 16.2
  */

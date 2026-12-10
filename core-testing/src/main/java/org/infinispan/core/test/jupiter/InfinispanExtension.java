@@ -1,10 +1,12 @@
 package org.infinispan.core.test.jupiter;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
-import org.infinispan.commons.jdkspecific.CallerId;
 import org.infinispan.protostream.SerializationContextInitializer;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
@@ -14,6 +16,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.platform.commons.JUnitException;
+import org.junit.platform.commons.support.AnnotationSupport;
+import org.junit.platform.commons.support.HierarchyTraversalMode;
+import org.junit.platform.commons.support.ReflectionSupport;
 
 /**
  * JUnit Jupiter extension that manages embedded Infinispan cluster lifecycle.
@@ -21,8 +27,10 @@ import org.junit.jupiter.api.extension.ParameterResolver;
  * Triggered by {@link InfinispanCluster} annotation on test classes.
  * <ul>
  *   <li>Creates the cluster once per test class ({@code BeforeAll})</li>
- *   <li>Injects {@link InfinispanContext} into {@link InfinispanResource} fields</li>
  *   <li>Creates a fresh context per test method ({@code BeforeEach})</li>
+ *   <li>Injects the context into test instance fields: {@link InfinispanResource} fields and any field of type
+ *       {@link InfinispanContext}</li>
+ *   <li>Resolves {@link InfinispanContext} test method parameters</li>
  *   <li>Cleans up per-test caches after each test ({@code AfterEach})</li>
  *   <li>Destroys the cluster after all tests ({@code AfterAll})</li>
  * </ul>
@@ -72,16 +80,14 @@ public class InfinispanExtension implements
    }
 
    @Override
-   public void beforeEach(ExtensionContext extensionContext) throws Exception {
+   public void beforeEach(ExtensionContext extensionContext) {
       ClusterHandle cluster = getCluster(extensionContext);
       String testId = buildTestId(extensionContext);
       InfinispanContext ctx = new InfinispanContext(cluster, testId);
 
       extensionContext.getStore(NAMESPACE).put(CONTEXT_KEY, ctx);
 
-      // Inject into instance fields
-      Object testInstance = extensionContext.getRequiredTestInstance();
-      injectFields(testInstance, ctx);
+      injectFields(extensionContext.getRequiredTestInstance(), ctx);
    }
 
    @Override
@@ -96,8 +102,7 @@ public class InfinispanExtension implements
    @Override
    public boolean supportsParameter(ParameterContext parameterContext,
                                     ExtensionContext extensionContext) throws ParameterResolutionException {
-      return parameterContext.isAnnotated(InfinispanResource.class)
-            && parameterContext.getParameter().getType() == InfinispanContext.class;
+      return parameterContext.getParameter().getType() == InfinispanContext.class;
    }
 
    @Override
@@ -130,14 +135,28 @@ public class InfinispanExtension implements
       return className + "." + methodName;
    }
 
-   private static void injectFields(Object testInstance, InfinispanContext ctx) throws IllegalAccessException {
-      for (Class<?> clazz = testInstance.getClass(); clazz != null; clazz = clazz.getSuperclass()) {
-         for (Field field : clazz.getDeclaredFields()) {
-            if (field.isAnnotationPresent(InfinispanResource.class)
-                  && field.getType() == InfinispanContext.class) {
-               field.setAccessible(true);
-               field.set(testInstance, ctx);
-            }
+   /**
+    * Injects the context into every field of type {@link InfinispanContext}, whether or not it is annotated with
+    * {@link InfinispanResource}. Annotated fields of another type are rejected.
+    */
+   private static void injectFields(Object testInstance, InfinispanContext ctx) {
+      Class<?> testClass = testInstance.getClass();
+      Set<Field> fields = new LinkedHashSet<>(
+            AnnotationSupport.findAnnotatedFields(testClass, InfinispanResource.class));
+      fields.addAll(ReflectionSupport.findFields(testClass,
+            field -> field.getType() == InfinispanContext.class, HierarchyTraversalMode.TOP_DOWN));
+
+      for (Field field : fields) {
+         if (field.getType() != InfinispanContext.class) {
+            throw new JUnitException("@InfinispanResource field " + field
+                  + " must be of type " + InfinispanContext.class.getName());
+         }
+         ReflectionSupport.makeAccessible(field);
+         try {
+            field.set(Modifier.isStatic(field.getModifiers()) ? null : testInstance, ctx);
+         } catch (IllegalAccessException e) {
+            throw new JUnitException("Could not inject " + InfinispanContext.class.getSimpleName()
+                  + " into " + field, e);
          }
       }
    }
@@ -156,7 +175,7 @@ public class InfinispanExtension implements
       // Try static INSTANCE field first (conventional pattern)
       try {
          Field instanceField = sciClass.getDeclaredField("INSTANCE");
-         if (java.lang.reflect.Modifier.isStatic(instanceField.getModifiers())) {
+         if (Modifier.isStatic(instanceField.getModifiers())) {
             instanceField.setAccessible(true);
             Object instance = instanceField.get(null);
             if (instance != null) {
@@ -167,29 +186,5 @@ public class InfinispanExtension implements
       }
       // Fall back to no-arg constructor
       return sciClass.getDeclaredConstructor().newInstance();
-   }
-
-   public static String k() {
-      return k(0);
-   }
-
-   public static String k(int index) {
-      return k(index, CallerId.getCallerMethodName(2));
-   }
-
-   public static String k(int index, String prefix) {
-      return String.format("%s-k%d-%s", prefix, index, CallerId.getCallerMethodName(2));
-   }
-
-   public static String v() {
-      return v(0);
-   }
-
-   public static String v(int index) {
-      return v(index, CallerId.getCallerMethodName(2));
-   }
-
-   public static String v(int index, String prefix) {
-      return String.format("%s-v%d-%s", prefix, index, CallerId.getCallerMethodName(2));
    }
 }

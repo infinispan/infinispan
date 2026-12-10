@@ -1,7 +1,10 @@
 package org.infinispan.core.test.jupiter;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.infinispan.protostream.SerializationContextInitializer;
 import org.junit.jupiter.api.extension.AfterAllCallback;
@@ -12,6 +15,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.platform.commons.JUnitException;
+import org.junit.platform.commons.support.AnnotationSupport;
+import org.junit.platform.commons.support.HierarchyTraversalMode;
+import org.junit.platform.commons.support.ReflectionSupport;
 
 /**
  * JUnit Jupiter extension for cross-site Infinispan tests.
@@ -19,8 +26,9 @@ import org.junit.jupiter.api.extension.ParameterResolver;
  * Triggered by {@link InfinispanXSite} annotation on test classes.
  * <ul>
  *   <li>Creates the multi-site topology once per test class</li>
- *   <li>Injects {@link XSiteContext} into {@link InfinispanResource} fields</li>
- *   <li>Creates a fresh context per test method</li>
+ *   <li>Creates a fresh {@link XSiteContext} per test method</li>
+ *   <li>Injects the context into fields of type {@link XSiteContext} and resolves {@link XSiteContext} test method
+ *       parameters</li>
  *   <li>Cleans up per-test caches after each test</li>
  *   <li>Destroys all sites after all tests</li>
  * </ul>
@@ -70,15 +78,14 @@ public class InfinispanXSiteExtension implements
    }
 
    @Override
-   public void beforeEach(ExtensionContext extensionContext) throws Exception {
+   public void beforeEach(ExtensionContext extensionContext) {
       XSiteClusterHandle cluster = getCluster(extensionContext);
       String testId = buildTestId(extensionContext);
       XSiteContext ctx = new XSiteContext(cluster, testId);
 
       extensionContext.getStore(NAMESPACE).put(CONTEXT_KEY, ctx);
 
-      Object testInstance = extensionContext.getRequiredTestInstance();
-      injectFields(testInstance, ctx);
+      injectFields(extensionContext.getRequiredTestInstance(), ctx);
    }
 
    @Override
@@ -93,8 +100,7 @@ public class InfinispanXSiteExtension implements
    @Override
    public boolean supportsParameter(ParameterContext parameterContext,
                                     ExtensionContext extensionContext) throws ParameterResolutionException {
-      return parameterContext.isAnnotated(InfinispanResource.class)
-            && parameterContext.getParameter().getType() == XSiteContext.class;
+      return parameterContext.getParameter().getType() == XSiteContext.class;
    }
 
    @Override
@@ -126,14 +132,24 @@ public class InfinispanXSiteExtension implements
       return className + "." + methodName;
    }
 
-   private static void injectFields(Object testInstance, XSiteContext ctx) throws IllegalAccessException {
-      for (Class<?> clazz = testInstance.getClass(); clazz != null; clazz = clazz.getSuperclass()) {
-         for (Field field : clazz.getDeclaredFields()) {
-            if (field.isAnnotationPresent(InfinispanResource.class)
-                  && field.getType() == XSiteContext.class) {
-               field.setAccessible(true);
-               field.set(testInstance, ctx);
-            }
+   private static void injectFields(Object testInstance, XSiteContext ctx) {
+      Class<?> testClass = testInstance.getClass();
+      Set<Field> fields = new LinkedHashSet<>(
+            AnnotationSupport.findAnnotatedFields(testClass, InfinispanResource.class));
+      fields.addAll(ReflectionSupport.findFields(testClass,
+            field -> field.getType() == XSiteContext.class, HierarchyTraversalMode.TOP_DOWN));
+
+      for (Field field : fields) {
+         if (field.getType() != XSiteContext.class) {
+            throw new JUnitException("@InfinispanResource field " + field
+                  + " must be of type " + XSiteContext.class.getName());
+         }
+         ReflectionSupport.makeAccessible(field);
+         try {
+            field.set(Modifier.isStatic(field.getModifiers()) ? null : testInstance, ctx);
+         } catch (IllegalAccessException e) {
+            throw new JUnitException("Could not inject " + XSiteContext.class.getSimpleName()
+                  + " into " + field, e);
          }
       }
    }

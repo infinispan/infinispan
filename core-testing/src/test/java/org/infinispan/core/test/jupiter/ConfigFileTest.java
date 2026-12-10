@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import org.infinispan.Cache;
 import org.junit.jupiter.api.Test;
@@ -21,8 +21,8 @@ class ConfigFileTest {
       Cache<String, String> cache = ctx.manager(0).getCache("predefined");
       assertThat(cache).isNotNull();
 
-      cache.put(k(), v());
-      assertThat(cache.get(k())).isEqualTo(v());
+      cache.put(key(), value());
+      assertThat(cache.get(key())).isEqualTo(value());
    }
 
    @Test
@@ -35,7 +35,7 @@ class ConfigFileTest {
    @Test
    void testCanStillCreateAdHocCaches() {
       var handle = ctx.<String, String>createCache();
-      handle.cache().put(k(), v());
-      assertThat(handle.cache().get(k())).isEqualTo(v());
+      handle.cache().put(key(), value());
+      assertThat(handle.cache().get(key())).isEqualTo(value());
    }
 }

@@ -10,6 +10,14 @@ import java.lang.annotation.Target;
  * <p>
  * The annotated field must be of type {@link InfinispanContext} and can be
  * either static (shared across all tests) or instance-level (per-test).
+ * <p>
+ * The annotation is optional: the extensions inject every field whose type is
+ * {@link InfinispanContext} (or {@link XSiteContext} in cross-site tests), so
+ * it is only needed to document why the field is there or to fail fast on a
+ * field of the wrong type. Test methods can also declare an
+ * {@link InfinispanContext} parameter to receive a context which is not shared
+ * across test methods; that is the recommended style when tests need to be
+ * certain they only see their own state.
  *
  * @since 16.2
  */

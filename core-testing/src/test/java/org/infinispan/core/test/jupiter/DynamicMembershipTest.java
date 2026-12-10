@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.junit.jupiter.api.MethodOrderer;
@@ -73,14 +73,14 @@ class DynamicMembershipTest {
       var handle = ctx.<String, String>createCache(b ->
             b.clustering().cacheMode(org.infinispan.configuration.cache.CacheMode.DIST_SYNC));
 
-      handle.on(0).put(k(1), v(1));
-      assertThat(handle.on(1).get(k(1))).isEqualTo(v(1));
+      handle.on(0).put(key(1), value(1));
+      assertThat(handle.on(1).get(key(1))).isEqualTo(value(1));
 
       // Add a third node and verify data is accessible
       ctx.addNode();
       assertThat(ctx.numNodes()).isEqualTo(3);
 
       // The new node reproduces the cache configuration automatically
-      assertThat(ctx.manager(2).<String, String>getCache(handle.name()).get(k(1))).isEqualTo(v(1));
+      assertThat(ctx.manager(2).<String, String>getCache(handle.name()).get(key(1))).isEqualTo(value(1));
    }
 }

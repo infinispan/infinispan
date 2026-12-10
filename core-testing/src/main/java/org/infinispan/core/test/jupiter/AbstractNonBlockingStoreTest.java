@@ -11,6 +11,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.infinispan.commons.io.ByteBufferFactoryImpl;
+import org.infinispan.commons.logging.Log;
+import org.infinispan.commons.logging.LogFactory;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.commons.time.TimeService;
 import org.infinispan.commons.util.IntSet;
@@ -79,6 +81,8 @@ import io.reactivex.rxjava3.core.Flowable;
  * @since 16.2
  */
 public abstract class AbstractNonBlockingStoreTest {
+
+   private static final Log log = LogFactory.getLog(AbstractNonBlockingStoreTest.class);
 
    private EmbeddedCacheManager cacheManager;
    protected NonBlockingStore<Object, Object> store;
@@ -156,10 +160,16 @@ public abstract class AbstractNonBlockingStoreTest {
    @AfterEach
    void tearDown() {
       if (store != null) {
+         // Separate try/catch blocks so that a failing clear() does not skip stop()
          try {
             join(store.clear());
+         } catch (Exception e) {
+            log.warnf(e, "Failed to clear the store during test cleanup");
+         }
+         try {
             join(store.stop());
-         } catch (Exception ignored) {
+         } catch (Exception e) {
+            log.warnf(e, "Failed to stop the store during test cleanup");
          }
       }
       if (cacheManager != null) {
@@ -415,6 +425,27 @@ public abstract class AbstractNonBlockingStoreTest {
       if (characteristics.contains(Characteristic.BULK_READ)) {
          assertThat(join(store.size(IntSets.immutableSet(0)))).isEqualTo(1);
       }
+   }
+
+   @Test
+   void testAddSegments() {
+      if (!characteristics.contains(Characteristic.SEGMENTABLE)) return;
+      if (segmentCount <= 1) return;
+
+      Object keptKey = keyForSegment(0);
+      Object addedKey = keyForSegment(1);
+      write(keptKey, "v1");
+
+      // Removing a segment discards its entries and leaves the store usable for the others
+      join(store.removeSegments(IntSets.immutableOffsetIntSet(1, segmentCount)));
+      assertContains(keptKey, true);
+
+      // Re-adding the segment must make it usable again, without resurrecting removed entries
+      join(store.addSegments(IntSets.immutableSet(1)));
+      write(addedKey, "v2");
+      assertContains(addedKey, true);
+      assertThat(load(addedKey).getValue()).isEqualTo("v2");
+      assertContains(keptKey, true);
    }
 
    // ---- Helper Methods ----

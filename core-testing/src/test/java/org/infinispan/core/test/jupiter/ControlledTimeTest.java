@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import java.util.concurrent.TimeUnit;
 
@@ -29,12 +29,12 @@ class ControlledTimeTest {
             b.expiration().lifespan(1, TimeUnit.HOURS));
 
       Cache<String, String> c = cache.cache();
-      c.put(k(), v());
-      assertThat(c.get(k())).isEqualTo(v());
+      c.put(key(), value());
+      assertThat(c.get(key())).isEqualTo(value());
 
       // Advance time past the lifespan
       ctx.timeService().advance(2, TimeUnit.HOURS);
 
-      assertThat(c.get(k())).isNull();
+      assertThat(c.get(key())).isNull();
    }
 }

@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+import org.infinispan.commons.logging.Log;
+import org.infinispan.commons.logging.LogFactory;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.commons.time.TimeService;
 import org.infinispan.configuration.cache.Configuration;
@@ -39,6 +41,8 @@ import org.infinispan.protostream.SerializationContextInitializer;
  */
 class ClusterHandle implements AutoCloseable {
 
+   private static final Log log = LogFactory.getLog(ClusterHandle.class);
+
    private final List<EmbeddedCacheManager> managers;
    private final ControlledTimeService timeService;
    private final String clusterName;
@@ -49,8 +53,9 @@ class ClusterHandle implements AutoCloseable {
    private final Path stateBaseDir;
    private final Map<Integer, Path> nodeStateDirs;
    private final Map<String, Configuration> cacheConfigurations;
-   private final int portOffset;
+   private int portOffset = -1;
    private int nodeCounter;
+   private boolean closed;
 
    ClusterHandle(int numNodes, boolean controlledTime, String transportStack, String configFile,
                  List<SerializationContextInitializer> contextInitializers, boolean globalState) {
@@ -63,7 +68,6 @@ class ClusterHandle implements AutoCloseable {
       this.nodeStateDirs = new HashMap<>();
       this.cacheConfigurations = new HashMap<>();
       this.clusterName = "ISPN-test-" + System.nanoTime();
-      this.portOffset = numNodes > 1 ? TestTransport.allocatePortOffset() : 0;
 
       if (globalState) {
          try {
@@ -109,7 +113,8 @@ class ClusterHandle implements AutoCloseable {
          managers.remove(manager);
          try {
             manager.stop();
-         } catch (Exception ignored) {
+         } catch (Exception e) {
+            log.warnf(e, "Failed to stop cache manager after the node could not be added");
          }
          throw t;
       }
@@ -124,7 +129,8 @@ class ClusterHandle implements AutoCloseable {
       EmbeddedCacheManager manager = managers.remove(index);
       try {
          manager.stop();
-      } catch (Exception ignored) {
+      } catch (Exception e) {
+         log.warnf(e, "Failed to stop cache manager at index %d", index);
       }
       if (!managers.isEmpty() && managers.size() > 1) {
          waitForClusterToForm();
@@ -151,7 +157,8 @@ class ClusterHandle implements AutoCloseable {
 
       try {
          old.stop();
-      } catch (Exception ignored) {
+      } catch (Exception e) {
+         log.warnf(e, "Failed to stop cache manager at index %d before restarting it", index);
       }
 
       // Recreate with the same state directory
@@ -173,7 +180,8 @@ class ClusterHandle implements AutoCloseable {
          if (manager != null) {
             try {
                manager.stop();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+               log.warnf(e, "Failed to stop replacement cache manager at index %d", index);
             }
          }
          throw t;
@@ -221,6 +229,16 @@ class ClusterHandle implements AutoCloseable {
       return timeService;
    }
 
+   /**
+    * Resets the controlled time service, if any, so that time advanced by one
+    * test does not leak into the following tests.
+    */
+   void resetTimeService() {
+      if (timeService != null) {
+         timeService.reset();
+      }
+   }
+
    void waitForClusterToForm() {
       int expectedSize = managers.size();
       if (expectedSize <= 1) return;
@@ -242,10 +260,16 @@ class ClusterHandle implements AutoCloseable {
 
    @Override
    public void close() {
+      if (closed) {
+         return;
+      }
+      closed = true;
+
       for (int i = managers.size() - 1; i >= 0; i--) {
          try {
             managers.get(i).stop();
-         } catch (Exception ignored) {
+         } catch (Exception e) {
+            log.warnf(e, "Failed to stop cache manager at index %d", i);
          }
       }
       managers.clear();
@@ -254,10 +278,22 @@ class ClusterHandle implements AutoCloseable {
       if (stateBaseDir != null) {
          deleteDirectory(stateBaseDir);
       }
+      TestTransport.releasePortOffset(portOffset);
    }
 
    private EmbeddedCacheManager createManager(boolean clustered) {
       return createManagerWithNodeId(clustered, nodeCounter++);
+   }
+
+   /**
+    * Allocates the cluster's port offset on first use, so that a cluster which never starts a transport does not take
+    * one of the limited multicast groups.
+    */
+   private synchronized int clusterPortOffset() {
+      if (portOffset < 0) {
+         portOffset = TestTransport.allocatePortOffset();
+      }
+      return portOffset;
    }
 
    private EmbeddedCacheManager createManagerWithNodeId(boolean clustered, int nodeId) {
@@ -265,7 +301,7 @@ class ClusterHandle implements AutoCloseable {
       GlobalConfigurationBuilder gcb = holder.getGlobalConfigurationBuilder();
 
       if (clustered) {
-         TestTransport.configure(gcb, clusterName, transportStack, nodeId, portOffset);
+         TestTransport.configure(gcb, clusterName, transportStack, nodeId, clusterPortOffset());
       } else {
          gcb.nonClusteredDefault();
       }

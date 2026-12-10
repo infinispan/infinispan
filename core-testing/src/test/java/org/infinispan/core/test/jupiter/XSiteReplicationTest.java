@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import org.infinispan.configuration.cache.BackupConfiguration.BackupStrategy;
 import org.infinispan.configuration.cache.CacheMode;
@@ -40,8 +40,8 @@ class XSiteReplicationTest {
             .cacheMode(CacheMode.DIST_SYNC)
             .backups(BackupStrategy.SYNC));
 
-      cache.on(LON).put(k(), v());
-      assertThat(cache.on(NYC).get(k())).isEqualTo(v());
+      cache.on(LON).put(key(), value());
+      assertThat(cache.on(NYC).get(key())).isEqualTo(value());
    }
 
    @Test
@@ -50,8 +50,8 @@ class XSiteReplicationTest {
             .cacheMode(CacheMode.DIST_SYNC)
             .backup(LON, NYC, BackupStrategy.SYNC));
 
-      cache.on(LON).put(k(), "from-lon");
-      assertThat(cache.on(NYC).get(k())).isEqualTo("from-lon");
+      cache.on(LON).put(key(), "from-lon");
+      assertThat(cache.on(NYC).get(key())).isEqualTo("from-lon");
    }
 
    @Test
@@ -110,11 +110,11 @@ class XSiteReplicationTest {
             .isEqualTo(CacheMode.REPL_SYNC);
 
       // Replication still works across the asymmetric topology
-      cache.on(LON).put(k(), "from-dist");
-      assertThat(cache.on(NYC).get(k())).isEqualTo("from-dist");
+      cache.on(LON).put(key(), "from-dist");
+      assertThat(cache.on(NYC).get(key())).isEqualTo("from-dist");
 
-      cache.on(NYC).put(k(2), "from-repl");
-      assertThat(cache.on(LON).get(k(2))).isEqualTo("from-repl");
+      cache.on(NYC).put(key(2), "from-repl");
+      assertThat(cache.on(LON).get(key(2))).isEqualTo("from-repl");
    }
 
    @Test
@@ -124,8 +124,8 @@ class XSiteReplicationTest {
             .backups(BackupStrategy.SYNC));
 
       // Verify initial replication works
-      cache.on(LON).put(k(1), v(1));
-      assertThat(cache.on(NYC).get(k(1))).isEqualTo(v(1));
+      cache.on(LON).put(key(1), value(1));
+      assertThat(cache.on(NYC).get(key(1))).isEqualTo(value(1));
 
       // Disconnect NYC at the network level
       ctx.sites().disconnect(NYC);
@@ -134,7 +134,7 @@ class XSiteReplicationTest {
       ctx.sites().reconnect(NYC);
 
       // Replication should work again
-      cache.on(LON).put(k(2), v(2));
-      assertThat(cache.on(NYC).get(k(2))).isEqualTo(v(2));
+      cache.on(LON).put(key(2), value(2));
+      assertThat(cache.on(NYC).get(key(2))).isEqualTo(value(2));
    }
 }

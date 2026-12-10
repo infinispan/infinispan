@@ -13,25 +13,24 @@ import org.junit.jupiter.api.extension.ExtendWith;
  * Declares an embedded Infinispan cluster for a test class.
  * <p>
  * The cluster is created once and shared across all test methods in the class.
- * Each test method gets its own dedicated caches, so tests are isolated even when
- * sharing the same cache managers.
+ * Each test method gets its own dedicated caches and a dedicated
+ * {@link InfinispanContext}, so tests are isolated even when sharing the same
+ * cache managers.
  * <p>
  * Example usage:
  * <pre>{@code
  * @InfinispanCluster(numNodes = 3)
  * class MyClusteredTest {
  *
- *    @InfinispanResource
- *    InfinispanContext ctx;
- *
  *    @Test
- *    void testDistribution() {
+ *    void testDistribution(InfinispanContext ctx) {
  *       var cache = ctx.createCache(b -> b.clustering().cacheMode(CacheMode.DIST_SYNC));
  *       cache.on(0).put("key", "value");
  *       assertThat(cache.on(1).get("key")).isEqualTo("value");
  *    }
  * }
  * }</pre>
+ * The context can also be injected into a field of type {@link InfinispanContext}.
  *
  * @since 16.2
  */

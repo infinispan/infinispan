@@ -22,7 +22,9 @@ import org.infinispan.manager.EmbeddedCacheManager;
 /**
  * Test context providing access to the Infinispan cluster and per-test caches.
  * <p>
- * Obtained via {@link InfinispanResource} injection. The context provides:
+ * A new context is created for every test method and can be obtained either as a
+ * test method parameter or through an injected field (see {@link InfinispanResource}).
+ * The context provides:
  * <ul>
  *   <li>Access to the shared {@link EmbeddedCacheManager} instances</li>
  *   <li>Per-test cache creation with automatic cleanup</li>
@@ -32,8 +34,7 @@ import org.infinispan.manager.EmbeddedCacheManager;
  * @since 16.2
  */
 public class InfinispanContext {
-   public static Log log = LogFactory.getLog("TEST");
-   private EmbeddedCacheManager cacheManager;
+   private static final Log log = LogFactory.getLog(InfinispanContext.class);
 
    private final ClusterHandle cluster;
    private final String testId;
@@ -267,11 +268,12 @@ public class InfinispanContext {
    }
 
    void cleanup() {
-      // Reset network modifications first, before cache removal
+      // Reset network modifications and time first, before cache removal
       if (networkController != null) {
          networkController.reset();
          networkController = null;
       }
+      cluster.resetTimeService();
       // Remove per-test caches
       for (String cacheName : createdCaches) {
          for (EmbeddedCacheManager manager : cluster.managers()) {

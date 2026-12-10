@@ -1,8 +1,8 @@
 package org.infinispan.core.test.jupiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.k;
-import static org.infinispan.core.test.jupiter.InfinispanExtension.v;
+import static org.infinispan.core.test.jupiter.TestData.key;
+import static org.infinispan.core.test.jupiter.TestData.value;
 
 import org.infinispan.configuration.cache.CacheMode;
 import org.junit.jupiter.api.MethodOrderer;
@@ -27,8 +27,8 @@ class NetworkPartitionTest {
             b.clustering().cacheMode(CacheMode.REPL_SYNC));
 
       // Put data before isolation
-      handle.on(0).put(k(), v());
-      assertThat(handle.on(2).get(k())).isEqualTo(v());
+      handle.on(0).put(key(), value());
+      assertThat(handle.on(2).get(key())).isEqualTo(value());
 
       // Isolate node 2
       ctx.network().isolate(2);
@@ -38,7 +38,7 @@ class NetworkPartitionTest {
       // (the put may hang if sync, so use a non-isolated node to verify)
       // After isolation, node 2's local state should still have old data
       assertThat(handle.on(2).getAdvancedCache().withFlags(
-            org.infinispan.context.Flag.CACHE_MODE_LOCAL).get(k())).isEqualTo(v());
+            org.infinispan.context.Flag.CACHE_MODE_LOCAL).get(key())).isEqualTo(value());
 
       // Restore communication
       ctx.network().restore(2);

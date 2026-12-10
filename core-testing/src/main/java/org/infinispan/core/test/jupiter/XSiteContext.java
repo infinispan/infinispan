@@ -9,6 +9,8 @@ import java.util.function.Consumer;
 
 import org.infinispan.Cache;
 import org.infinispan.commons.dataconversion.MediaType;
+import org.infinispan.commons.logging.Log;
+import org.infinispan.commons.logging.LogFactory;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.configuration.cache.BackupConfiguration.BackupStrategy;
 import org.infinispan.configuration.cache.CacheMode;
@@ -27,6 +29,8 @@ import org.infinispan.manager.EmbeddedCacheManager;
  * @since 16.2
  */
 public class XSiteContext {
+
+   private static final Log log = LogFactory.getLog(XSiteContext.class);
 
    private final XSiteClusterHandle cluster;
    private final String testId;
@@ -231,12 +235,15 @@ public class XSiteContext {
          siteController.reset();
          siteController = null;
       }
+      cluster.resetTimeService();
       for (String cacheName : createdCaches) {
          for (XSiteClusterHandle.SiteInfo info : cluster.sites().values()) {
             for (EmbeddedCacheManager manager : info.managers()) {
                try {
                   manager.administration().removeCache(cacheName);
-               } catch (Exception ignored) {
+               } catch (Exception e) {
+                  log.warnf(e, "Failed to remove cache %s from site %s. Subsequent tests may be affected",
+                        cacheName, info.name());
                }
             }
          }

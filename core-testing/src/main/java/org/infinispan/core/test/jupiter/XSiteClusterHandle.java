@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import org.infinispan.commons.logging.Log;
+import org.infinispan.commons.logging.LogFactory;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.commons.time.TimeService;
 import org.infinispan.configuration.global.GlobalConfigurationBuilder;
@@ -38,10 +40,14 @@ import org.infinispan.remoting.transport.Transport;
  */
 class XSiteClusterHandle implements AutoCloseable {
 
+   private static final Log log = LogFactory.getLog(XSiteClusterHandle.class);
+
    private final Map<String, SiteInfo> sites;
+   private final List<Integer> portOffsets = new ArrayList<>();
    private final ControlledTimeService timeService;
    private final Path stateBaseDir;
    private final String bridgeClusterName;
+   private boolean closed;
 
    XSiteClusterHandle(Site[] siteAnnotations, boolean controlledTime,
                       List<SerializationContextInitializer> contextInitializers, boolean globalState) {
@@ -72,6 +78,7 @@ class XSiteClusterHandle implements AutoCloseable {
             int numNodes = s.nodes();
             String clusterName = "ISPN(SITE " + siteName + ")-" + System.nanoTime();
             int portOffset = TestTransport.allocatePortOffset();
+            portOffsets.add(portOffset);
 
             List<EmbeddedCacheManager> managers = new ArrayList<>(numNodes);
             // Register the site before creating its managers so that the
@@ -144,8 +151,23 @@ class XSiteClusterHandle implements AutoCloseable {
       return timeService;
    }
 
+   /**
+    * Resets the controlled time service, if any, so that time advanced by one
+    * test does not leak into the following tests.
+    */
+   void resetTimeService() {
+      if (timeService != null) {
+         timeService.reset();
+      }
+   }
+
    @Override
    public void close() {
+      if (closed) {
+         return;
+      }
+      closed = true;
+
       // Stop in reverse order
       List<SiteInfo> reversed = new ArrayList<>(sites.values());
       Collections.reverse(reversed);
@@ -153,12 +175,14 @@ class XSiteClusterHandle implements AutoCloseable {
          for (int i = info.managers.size() - 1; i >= 0; i--) {
             try {
                info.managers.get(i).stop();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+               log.warnf(e, "Failed to stop cache manager %d of site %s", i, info.name());
             }
          }
       }
       sites.clear();
       TestRelay.unregisterTopology(bridgeClusterName);
+      portOffsets.forEach(TestTransport::releasePortOffset);
 
       if (stateBaseDir != null) {
          deleteDirectory(stateBaseDir);
