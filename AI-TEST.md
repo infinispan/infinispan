@@ -10,7 +10,8 @@ Infinispan uses two test frameworks depending on the module:
 | Server / integration tests | JUnit Jupiter          | `InfinispanServerExtension` via `@RegisterExtension`  | `*IT`       |
 
 Both frameworks are bridged via `org.junit.support:testng-engine` so Maven can run everything through the JUnit Platform.
-Migrated modules use Jupiter only; see "Migrating Embedded Tests to JUnit Jupiter" below.
+New tests should use JUnit Jupiter; TestNG remains only for test classes that have not been migrated yet. See
+"Migrating Embedded Tests to JUnit Jupiter" below.
 
 ## Migrating Embedded Tests to JUnit Jupiter
 

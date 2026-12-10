@@ -58,10 +58,11 @@ import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 import org.jgroups.stack.Protocol;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.extension.ExtensionContext;
 import org.testng.IMethodInstance;
 import org.testng.IMethodInterceptor;
 import org.testng.ITestContext;
@@ -89,7 +90,7 @@ import jakarta.transaction.TransactionManager;
 // TestNG keeps one instance per test class and runs @BeforeClass/@AfterClass on it; PER_CLASS is the Jupiter
 // equivalent, and it is required to keep the lifecycle methods non-static while both frameworks share the class.
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@ExtendWith(InfinispanTestExtension.class)
+@ExtendWith({InfinispanTestExtension.class, AbstractInfinispanTest.AfterEachChecks.class})
 public abstract class AbstractInfinispanTest {
 
    @Retention(RetentionPolicy.RUNTIME)
@@ -151,6 +152,24 @@ public abstract class AbstractInfinispanTest {
             newOrder.addAll(instanceAndMethods.getValue());
          }
          return newOrder;
+      }
+   }
+
+   /**
+    * Runs the per-method diagnostics only when the test succeeded, mirroring TestNG's behaviour: an
+    * {@code @AfterMethod} without {@code alwaysRun} is skipped when the test method failed, so Jupiter does not turn a
+    * failing test into an extra log-based failure report.
+    */
+   public static class AfterEachChecks implements AfterEachCallback {
+      @Override
+      public void afterEach(ExtensionContext context) {
+         if (context.getExecutionException().isPresent()) {
+            return;
+         }
+         if (context.getRequiredTestInstance() instanceof AbstractInfinispanTest test) {
+            test.checkOpenFDs();
+            test.checkThreads();
+         }
       }
    }
 
@@ -229,7 +248,6 @@ public abstract class AbstractInfinispanTest {
    }
 
    @AfterMethod(alwaysRun = true)
-   @AfterEach
    public void checkOpenFDs() {
       OperatingSystemMXBean os = ManagementFactory.getOperatingSystemMXBean();
       if (os instanceof UnixOperatingSystemMXBean) {
@@ -238,7 +256,6 @@ public abstract class AbstractInfinispanTest {
    }
 
    @AfterMethod
-   @AfterEach
    protected final void checkThreads() {
       if (testExecutor instanceof ThreadPoolExecutor) {
          int activeTasks = ((ThreadPoolExecutor) testExecutor).getActiveCount();
