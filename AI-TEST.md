@@ -4,10 +4,10 @@
 
 Infinispan uses two test frameworks depending on the module:
 
-| Module Type                | Framework                     | Base Classes                                          | Test Naming |
-|----------------------------|-------------------------------|-------------------------------------------------------|-------------|
-| Core / embedded modules    | TestNG, migrating to JUnit 5  | `SingleCacheManagerTest`, `MultipleCacheManagersTest` | `*Test`     |
-| Server / integration tests | JUnit 5 (Jupiter)             | `InfinispanServerExtension` via `@RegisterExtension`  | `*IT`       |
+| Module Type                | Framework              | Base Classes                                          | Test Naming |
+|----------------------------|------------------------|-------------------------------------------------------|-------------|
+| Core / embedded modules    | TestNG → JUnit Jupiter | `SingleCacheManagerTest`, `MultipleCacheManagersTest` | `*Test`     |
+| Server / integration tests | JUnit Jupiter          | `InfinispanServerExtension` via `@RegisterExtension`  | `*IT`       |
 
 Both frameworks are bridged via `org.junit.support:testng-engine` so Maven can run everything through the JUnit Platform.
 Migrated modules use Jupiter only; see "Migrating Embedded Tests to JUnit Jupiter" below.
@@ -135,7 +135,7 @@ Always annotate tests with a group. Common groups:
 
 ## Writing Server (Integration) Tests
 
-Server tests live in `server/tests/` and use JUnit 5 with the Infinispan server test driver.
+Server tests live in `server/tests/` and use JUnit Jupiter with the Infinispan server test driver.
 
 ### Server Test Driver
 
@@ -198,7 +198,7 @@ Place server XML configurations in `server/tests/src/test/resources/configuratio
 
 ### JUnit Tags
 
-For JUnit 5 tests, use the tag annotations from `org.infinispan.testing.jupiter.tags`:
+For JUnit Jupiter tests, use the tag annotations from `org.infinispan.testing.jupiter.tags`:
 - `@Smoke` (`smoke`) — smoke tests
 - `@Stress` (`stress`) — stress tests
 - `@Unstable` (`unstable`) — known flaky tests
