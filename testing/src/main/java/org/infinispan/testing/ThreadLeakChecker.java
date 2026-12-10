@@ -137,6 +137,7 @@ public class ThreadLeakChecker {
 
    private static final Logger log = Logger.getLogger(ThreadLeakChecker.class);
    private static final Map<Thread, LeakInfo> runningThreads = new ConcurrentHashMap<>();
+   private static final Set<Predicate<Thread>> temporaryIgnores = ConcurrentHashMap.newKeySet();
    private static final Lock lock = new ReentrantLock();
 
    private static final LeakException IGNORED = new LeakException("IGNORED");
@@ -179,8 +180,11 @@ public class ThreadLeakChecker {
       try {
          Set<Thread> currentThreads = getThreadsSnapshot();
          for (Thread thread : currentThreads) {
-            LeakInfo leakInfo = new LeakInfo(thread, IGNORED);
-            runningThreads.putIfAbsent(thread, leakInfo);
+            // A retained retry resource is not a system thread in the next execution.
+            if (temporaryIgnores.stream().noneMatch(filter -> filter.test(thread))) {
+               LeakInfo leakInfo = new LeakInfo(thread, IGNORED);
+               runningThreads.putIfAbsent(thread, leakInfo);
+            }
          }
       } finally {
          lock.unlock();
@@ -238,21 +242,31 @@ public class ThreadLeakChecker {
     * Assumes that no tests are running.
     */
    public static void checkForLeaks(String lastTestName) {
+      checkForLeaks(lastTestName, thread -> true);
+   }
+
+   /**
+    * Check only threads selected by the resource owner. Other live test sessions are unaffected.
+    *
+    * @param lastTestName report name
+    * @param filter threads whose lifecycle has ended
+    */
+   public static void checkForLeaks(String lastTestName, Predicate<Thread> filter) {
       if (!ENABLED)
          return;
 
       lock.lock();
       try {
-         performCheck(lastTestName);
+         performCheck(lastTestName, filter);
       } finally {
          lock.unlock();
       }
    }
 
-   private static void performCheck(String lastTestName) {
+   private static void performCheck(String lastTestName, Predicate<Thread> filter) {
       String ownerTest = "UNKNOWN[" + lastTestName + "]";
       updateThreadOwnership(ownerTest);
-      List<LeakInfo> leaks = computeLeaks();
+      List<LeakInfo> leaks = computeLeaks(filter);
 
       if (!leaks.isEmpty()) {
          // Give the threads some more time to finish, in case the stop method didn't wait
@@ -264,7 +278,7 @@ public class ThreadLeakChecker {
          }
          // Update the thread ownership information
          updateThreadOwnership(ownerTest);
-         leaks = computeLeaks();
+         leaks = computeLeaks(filter);
       }
 
       if (!leaks.isEmpty()) {
@@ -301,10 +315,10 @@ public class ThreadLeakChecker {
       }
    }
 
-   private static List<LeakInfo> computeLeaks() {
+   private static List<LeakInfo> computeLeaks(Predicate<Thread> filter) {
       List<LeakInfo> leaks = new ArrayList<>();
       for (LeakInfo leakInfo : runningThreads.values()) {
-         if (leakInfo.shouldReport() && leakInfo.thread.isAlive()
+         if (filter.test(leakInfo.thread) && leakInfo.shouldReport() && leakInfo.thread.isAlive()
                && !isIgnored(leakInfo.thread) && !isOracleInterruptTimer(leakInfo)) {
             leaks.add(leakInfo);
          }
@@ -313,10 +327,28 @@ public class ThreadLeakChecker {
    }
 
    /**
+    * Inspect potentially leaked threads without writing reports or marking them as reported.
+    *
+    * @param filter threads to inspect
+    * @return a snapshot of live, non-exempt threads selected by the filter
+    */
+   public static Set<Thread> findLeaks(Predicate<Thread> filter) {
+      lock.lock();
+      try {
+         updateThreadOwnership("UNKNOWN");
+         return computeLeaks(filter).stream().map(info -> info.thread).collect(Collectors.toSet());
+      } finally {
+         lock.unlock();
+      }
+   }
+
+   /**
     * Whether a thread that is still running is known not to be a leak, because it belongs to the JVM or to a
-    * library that keeps it alive for the lifetime of the process.
+    * library that keeps it alive for the lifetime of the process, or has a temporary exemption.
     */
    public static boolean isIgnored(Thread thread) {
+      if (temporaryIgnores.stream().anyMatch(filter -> filter.test(thread)))
+         return true;
       // System threads (running before the first test) have no potential owners
       String threadName = thread.getName();
       if (IGNORED_THREADS_REGEX.matcher(threadName).matches())
@@ -411,6 +443,19 @@ public class ThreadLeakChecker {
    public static void ignoreThreadsContaining(String threadNameRegex) {
       Pattern pattern = Pattern.compile(".*" + threadNameRegex + ".*");
       ignoreThreadsMatching(thread -> pattern.matcher(thread.getName()).matches());
+   }
+
+   /**
+    * Temporarily exclude live resource threads without changing their recorded ownership.
+    * Close the returned scope before checking that the resource has released its threads.
+    *
+    * @param filter identifies threads owned by the live resource
+    * @return an independent, idempotent scope for this exclusion
+    */
+   public static AutoCloseable temporarilyIgnoreThreads(Predicate<Thread> filter) {
+      Predicate<Thread> scope = thread -> filter.test(thread);
+      temporaryIgnores.add(scope);
+      return () -> temporaryIgnores.remove(scope);
    }
 
    private static class LeakInfo {

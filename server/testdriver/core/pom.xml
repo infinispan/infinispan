@@ -96,6 +96,11 @@
          <artifactId>log4j-slf4j-impl</artifactId>
          <scope>test</scope>
       </dependency>
+      <dependency>
+         <groupId>org.junit.platform</groupId>
+         <artifactId>junit-platform-suite-engine</artifactId>
+         <scope>test</scope>
+      </dependency>
    </dependencies>
    <build>
       <testResources>
