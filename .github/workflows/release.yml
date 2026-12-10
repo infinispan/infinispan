@@ -293,7 +293,7 @@ jobs:
   operator-main:
     needs: [images, release]
     if: ${{ !contains(needs.release.outputs.version, '.Dev') }}
-    uses: infinispan/infinispan-operator/.github/workflows/add_operand.yml@29ba074bef93d5a1da161907fde915ebd5e214d1 # main
+    uses: infinispan/infinispan-operator/.github/workflows/add_operand.yml@4c0c73a75a109c7cacde95c5b1487bc66d81c055 # main
     secrets: inherit
     with:
       image: quay.io/infinispan/server:${{ needs.release.outputs.version }}
