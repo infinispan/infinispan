@@ -6,6 +6,9 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -59,15 +62,21 @@ public class PolarionJUnitXMLWriter implements AutoCloseable {
    private static final XMLOutputFactory xmlOutputFactory = XMLOutputFactory.newFactory();
 
    private XMLStreamWriter xmlWriter;
+   private final File outputFile;
+   private final File tempFile;
 
    public PolarionJUnitXMLWriter(File outputFile) throws IOException {
+      this.outputFile = outputFile;
       File outputDirectory = outputFile.getParentFile();
       if (!outputDirectory.exists()) {
          if (!outputDirectory.mkdirs()) {
             throw new IllegalStateException("Unable to create report directory " + outputDirectory);
          }
       }
-      fileWriter = new FileWriter(outputFile);
+      // Write to a unique temporary file and replace the final file atomically in close(). Surefire writes its own
+      // TEST-*.xml reports to the same directory, and the two writers can otherwise interleave, corrupting the XML.
+      tempFile = File.createTempFile(outputFile.getName(), ".tmp", outputDirectory);
+      fileWriter = new FileWriter(tempFile);
    }
 
    public void start(String testsuiteName, long testCount, long skippedCount, long failedCount, long elapsedTime,
@@ -95,10 +104,24 @@ public class PolarionJUnitXMLWriter implements AutoCloseable {
 
    @Override
    public void close() throws Exception {
-      xmlWriter.writeEndElement();
-      xmlWriter.writeEndDocument();
-      xmlWriter.close();
-      fileWriter.close();
+      try {
+         try {
+            xmlWriter.writeEndElement();
+            xmlWriter.writeEndDocument();
+            xmlWriter.close();
+         } finally {
+            fileWriter.close();
+         }
+      } catch (Exception e) {
+         Files.deleteIfExists(tempFile.toPath());
+         throw e;
+      }
+      try {
+         Files.move(tempFile.toPath(), outputFile.toPath(),
+               StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+      } catch (AtomicMoveNotSupportedException e) {
+         Files.move(tempFile.toPath(), outputFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+      }
    }
 
    public void writeTestCase(PolarionJUnitTest test) throws XMLStreamException {
