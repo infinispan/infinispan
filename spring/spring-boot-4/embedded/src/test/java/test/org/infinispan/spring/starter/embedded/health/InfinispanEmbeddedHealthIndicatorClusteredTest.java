@@ -83,6 +83,33 @@ public class InfinispanEmbeddedHealthIndicatorClusteredTest {
    }
 
    @Test
+   public void testPhysicalAddressesAreLeftOutByDefault() {
+      assertThat(members(health(first, new HealthProperties())))
+            .allSatisfy(member -> assertThat(member).doesNotContainKey("physical_addresses"));
+   }
+
+   /**
+    * Resolving the physical addresses of the other members runs a function on every node, so this also covers that
+    * the function marshals: a single node could never catch that.
+    */
+   @Test
+   public void testPhysicalAddressesOfEveryMemberAreResolved() {
+      HealthProperties properties = new HealthProperties();
+      properties.getMembership().setPhysicalAddresses(true);
+
+      Health health = health(first, properties);
+
+      assertThat(health.getStatus()).isEqualTo(Status.UP);
+      assertThat(members(health)).hasSize(2);
+      assertThat(members(health)).allSatisfy(member -> assertThat(physicalAddresses(member))
+            .isNotEmpty()
+            .allSatisfy(address -> assertThat(address).contains(":")));
+      // Each member listens on its own port, so the two must not be reported with the same addresses.
+      assertThat(members(health)).map(InfinispanEmbeddedHealthIndicatorClusteredTest::physicalAddresses)
+            .doesNotHaveDuplicates();
+   }
+
+   @Test
    public void testMembershipIsLeftOutWhenDisabled() {
       HealthProperties properties = new HealthProperties();
       properties.getMembership().setEnabled(false);
@@ -111,6 +138,11 @@ public class InfinispanEmbeddedHealthIndicatorClusteredTest {
    @SuppressWarnings("unchecked")
    private static List<Map<String, Object>> members(Health health) {
       return (List<Map<String, Object>>) health.getDetails().get("members");
+   }
+
+   @SuppressWarnings("unchecked")
+   private static List<String> physicalAddresses(Map<String, Object> member) {
+      return (List<String>) member.get("physical_addresses");
    }
 
    private static List<Object> nodeAddresses(Health health) {
