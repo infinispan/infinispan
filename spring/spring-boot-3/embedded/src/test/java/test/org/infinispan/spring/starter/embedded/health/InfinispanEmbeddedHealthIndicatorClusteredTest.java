@@ -1,4 +1,4 @@
-package test.org.infinispan.spring.starter.embedded.actuator;
+package test.org.infinispan.spring.starter.embedded.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -17,7 +17,7 @@ import org.infinispan.manager.DefaultCacheManager;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.remoting.transport.NodeVersion;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedConfigurationProperties.HealthProperties;
-import org.infinispan.spring.starter.embedded.actuator.InfinispanEmbeddedHealthIndicator;
+import org.infinispan.spring.starter.embedded.health.InfinispanEmbeddedHealthIndicator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

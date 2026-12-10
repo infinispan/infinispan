@@ -11,6 +11,7 @@ import java.util.TreeMap;
 
 import org.infinispan.health.CacheHealth;
 import org.infinispan.health.HealthStatus;
+import org.infinispan.lifecycle.ComponentStatus;
 import org.infinispan.manager.CacheManagerInfo;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.remoting.transport.Address;
@@ -70,9 +71,10 @@ public class InfinispanEmbeddedHealthIndicator extends AbstractHealthIndicator {
             .withDetail(NODE_NAME, info.getNodeName())
             .withDetail(VERSION, info.getVersion());
 
-      if (!cacheManager.getStatus().allowInvocations()) {
+      ComponentStatus status = cacheManager.getStatus();
+      if (!status.allowInvocations()) {
          // The Cache Manager is not running, so asking it for the health would only fail with a lifecycle exception.
-         builder.down();
+         builder.status(toStatus(status));
          return;
       }
 
@@ -104,6 +106,21 @@ public class InfinispanEmbeddedHealthIndicator extends AbstractHealthIndicator {
     */
    private static int clusterSize(List<Address> members) {
       return members == null || members.isEmpty() ? 1 : members.size();
+   }
+
+   /**
+    * Maps a Cache Manager that does not allow invocations onto the {@link Status} reported to Actuator.
+    * <p>
+    * Only a Cache Manager that failed a lifecycle transition is {@link Status#DOWN}. Starting up and shutting down
+    * are states that a healthy deployment passes through on every restart, so they are reported as
+    * {@link Status#OUT_OF_SERVICE}: the node cannot serve requests, but nothing is broken and restarting it would
+    * not help. The health endpoint of Infinispan Server draws the same distinction and deliberately stays
+    * successful while the server is stopping, so that an orchestrator does not restart a node that is already
+    * shutting down on purpose.
+    * </p>
+    */
+   private static Status toStatus(ComponentStatus status) {
+      return status == ComponentStatus.FAILED ? Status.DOWN : Status.OUT_OF_SERVICE;
    }
 
    /**

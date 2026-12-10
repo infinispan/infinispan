@@ -74,9 +74,29 @@ The indicator maps the health of the cluster onto the status of the component as
 A rebalancing cluster continues to serve requests, so the default mapping keeps the application up for the duration of a rolling upgrade.
 Set `infinispan.embedded.health.rebalancing-status` to `OUT_OF_SERVICE` or to `DOWN` if you want readiness probes to remove the node from the load balancer while the cluster rebalances.
 
+A Cache Manager that is not running yet, or that is shutting down, cannot report the health of the cluster.
+The indicator maps the state of the Cache Manager itself onto the status of the component as follows:
+
+|===
+|Cache Manager status |Status
+
+|`RUNNING`
+|Derived from the health of the cluster, as above
+
+|`INSTANTIATED`, `INITIALIZING`, `STOPPING`, `TERMINATED`
+|`OUT_OF_SERVICE`
+
+|`FAILED`
+|`DOWN`
+|===
+
+Starting up and shutting down are states that every restart passes through, so they are reported as `OUT_OF_SERVICE` rather than as `DOWN`.
+Only a Cache Manager that failed a lifecycle transition is `DOWN`, which keeps an orchestrator from restarting a node that is already stopping on purpose.
+
 [TIP]
 ====
-Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `infinispan.embedded.health.enabled` to `false` to disable the built-in indicator and register your own bean instead.
+Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `management.health.infinispan.enabled` to `false` to disable the built-in indicator and register your own bean instead.
+Setting `management.health.defaults.enabled` to `false` disables this indicator along with every other one.
 ====
 
 [role="_additional-resources"]
