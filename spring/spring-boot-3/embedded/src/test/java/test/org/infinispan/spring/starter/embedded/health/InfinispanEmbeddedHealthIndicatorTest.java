@@ -1,12 +1,18 @@
 package test.org.infinispan.spring.starter.embedded.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import org.infinispan.commons.util.Version;
 import org.infinispan.health.CacheHealth;
@@ -14,12 +20,15 @@ import org.infinispan.health.ClusterHealth;
 import org.infinispan.health.HealthStatus;
 import org.infinispan.lifecycle.ComponentStatus;
 import org.infinispan.manager.CacheManagerInfo;
+import org.infinispan.manager.ClusterExecutor;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.remoting.transport.NodeVersion;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedConfigurationProperties.HealthProperties;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedConfigurationProperties.RebalancingStatus;
 import org.infinispan.spring.starter.embedded.health.InfinispanEmbeddedHealthIndicator;
+import org.infinispan.util.function.SerializableFunction;
+import org.infinispan.util.function.TriConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -153,6 +162,71 @@ public class InfinispanEmbeddedHealthIndicatorTest {
 
       assertThat(members(health())).containsExactly(
             Map.of("node_address", "local", "version", NodeVersion.INSTANCE.toString()));
+   }
+
+   @Test
+   public void testPhysicalAddressesAreLeftOutByDefault() {
+      // Resolving them costs a cluster-wide request, so nothing may ask for one unless it was opted into.
+      assertThat(members(health())).allSatisfy(member -> assertThat(member).doesNotContainKey("physical_addresses"));
+      verify(cacheManager, never()).executor();
+   }
+
+   @Test
+   public void testPhysicalAddressesAreResolvedForEveryMember() {
+      properties.getMembership().setPhysicalAddresses(true);
+      answerPhysicalAddresses(Map.of(
+            NODE_A, new ArrayList<>(List.of("127.0.0.1:7800")),
+            NODE_B, new ArrayList<>(List.of("127.0.0.1:7801"))));
+
+      assertThat(members(health())).containsExactly(
+            Map.of("node_address", "node-a", "version", NodeVersion.INSTANCE.toString(),
+                  "physical_addresses", List.of("127.0.0.1:7800")),
+            Map.of("node_address", "node-b", "version", NodeVersion.INSTANCE.toString(),
+                  "physical_addresses", List.of("127.0.0.1:7801")));
+   }
+
+   @Test
+   public void testMemberThatDoesNotAnswerKeepsAnEmptyListOfPhysicalAddresses() {
+      properties.getMembership().setPhysicalAddresses(true);
+      answerPhysicalAddresses(Map.of(NODE_A, new ArrayList<>(List.of("127.0.0.1:7800"))));
+
+      Health result = health();
+
+      // A member that is unreachable must not drop out of the membership, and must not fail the health check.
+      assertThat(result.getStatus()).isEqualTo(Status.UP);
+      assertThat(members(result)).containsExactly(
+            Map.of("node_address", "node-a", "version", NodeVersion.INSTANCE.toString(),
+                  "physical_addresses", List.of("127.0.0.1:7800")),
+            Map.of("node_address", "node-b", "version", NodeVersion.INSTANCE.toString(),
+                  "physical_addresses", List.of()));
+   }
+
+   @Test
+   public void testFailureToResolveThePhysicalAddressesDoesNotFailTheHealthCheck() {
+      properties.getMembership().setPhysicalAddresses(true);
+      when(cacheManager.executor()).thenThrow(new IllegalStateException("no transport"));
+
+      Health result = health();
+
+      assertThat(result.getStatus()).isEqualTo(Status.UP);
+      assertThat(members(result)).allSatisfy(
+            member -> assertThat(member).containsEntry("physical_addresses", List.of()));
+   }
+
+   /**
+    * Makes the cluster executor answer the given addresses for the given members, and nothing at all for the others,
+    * which is how a member that does not answer within the timeout behaves.
+    */
+   @SuppressWarnings("unchecked")
+   private void answerPhysicalAddresses(Map<Address, ArrayList<String>> addresses) {
+      ClusterExecutor executor = mock(ClusterExecutor.class);
+      when(cacheManager.executor()).thenReturn(executor);
+      when(executor.timeout(anyLong(), any())).thenReturn(executor);
+      when(executor.submitConsumer(any(SerializableFunction.class), any())).thenAnswer(invocation -> {
+         TriConsumer<Address, ArrayList<String>, Throwable> consumer = invocation.getArgument(1);
+         addresses.forEach((member, physical) -> consumer.accept(member, physical, null));
+         return CompletableFuture.completedFuture(null);
+      });
    }
 
    @Test

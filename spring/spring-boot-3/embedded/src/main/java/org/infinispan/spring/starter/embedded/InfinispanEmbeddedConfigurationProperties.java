@@ -1,5 +1,7 @@
 package org.infinispan.spring.starter.embedded;
 
+import java.time.Duration;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("infinispan.embedded")
@@ -121,12 +123,43 @@ public class InfinispanEmbeddedConfigurationProperties {
        */
       private boolean enabled = true;
 
+      /**
+       * Include the physical addresses of every cluster member in the health details. Only a node knows its own
+       * physical addresses, so resolving them for the whole membership needs the same cluster-wide request that
+       * {@code GET /v2/cluster/members} performs. That request is not free and can time out while a member is
+       * unreachable, which is why it is off by default and the rest of the membership stays local.
+       */
+      private boolean physicalAddresses = false;
+
+      /**
+       * How long to wait for the cluster-wide request that resolves the physical addresses of the members. A member
+       * that does not answer within this timeout is reported without its physical addresses rather than failing the
+       * health check, so that polling can never hang. Ignored unless {@code physical-addresses} is enabled.
+       */
+      private Duration timeout = Duration.ofSeconds(3);
+
       public boolean isEnabled() {
          return enabled;
       }
 
       public void setEnabled(boolean enabled) {
          this.enabled = enabled;
+      }
+
+      public boolean isPhysicalAddresses() {
+         return physicalAddresses;
+      }
+
+      public void setPhysicalAddresses(boolean physicalAddresses) {
+         this.physicalAddresses = physicalAddresses;
+      }
+
+      public Duration getTimeout() {
+         return timeout;
+      }
+
+      public void setTimeout(Duration timeout) {
+         this.timeout = timeout;
       }
    }
 

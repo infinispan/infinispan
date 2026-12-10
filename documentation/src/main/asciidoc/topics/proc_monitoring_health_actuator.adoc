@@ -40,14 +40,31 @@ include::json/spring_boot_embedded_health.json[]
 ----
 
 The `members` array and the `rolling_upgrade` flag mirror the `GET /v2/cluster/members` endpoint of {brandname} Server, so the same tooling can verify an upgrade in both deployment modes.
-Each member advertises its own version, so {brandname} resolves the membership from the local cluster view.
-Polling the endpoint never sends a cluster-wide request and never blocks when a member is unreachable.
+Each member advertises its own version, so {brandname} resolves the addresses and the versions from the local cluster view.
+By default, polling the endpoint sends no cluster-wide request and never blocks when a member is unreachable.
 
 [NOTE]
 ====
 The `version` detail at the top level is the full version of the local node, such as `16.4.0.Final`.
 The `version` detail of each member is the `major.minor.patch` version that the address of the member advertises, such as `16.4.0`.
-The `physical_addresses` detail lists the addresses of the local node only, because resolving the addresses of the other members requires a cluster-wide request.
+The top-level `physical_addresses` detail lists the addresses of the local node.
+====
+
+Only a node knows the addresses it listens on, so the `physical_addresses` of each member are left out of the `members` array unless you ask for them.
+Set `infinispan.embedded.health.membership.physical-addresses` to `true` to include them:
+
+[source,properties,options="nowrap",subs="attributes+"]
+----
+infinispan.embedded.health.membership.physical-addresses=true
+infinispan.embedded.health.membership.timeout=3s
+----
+
+{brandname} then resolves them the same way the server endpoint does, by asking every node for its own addresses with a cluster-wide request.
+
+[IMPORTANT]
+====
+Enabling this setting makes each poll of the health endpoint send a cluster-wide request, so do not enable it for a liveness-style probe that runs frequently.
+A member that does not answer within `infinispan.embedded.health.membership.timeout`, which defaults to three seconds, is reported with an empty `physical_addresses` list instead of failing the health check, so polling cannot hang while a member is unreachable.
 ====
 
 The indicator maps the health of the cluster onto the status of the component as follows:
