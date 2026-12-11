@@ -23,13 +23,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
+import org.junit.jupiter.api.extension.ExtensionContext.StoreScope;
+import org.junit.jupiter.api.extension.TestWatcher;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.platform.commons.support.HierarchyTraversalMode;
 import org.junit.platform.commons.support.ModifierSupport;
 import org.junit.platform.suite.api.SelectClasses;
 import org.junit.platform.suite.api.Suite;
 
-public abstract class AbstractServerExtension implements BeforeAllCallback, AfterAllCallback {
+public abstract class AbstractServerExtension implements BeforeAllCallback, AfterAllCallback, TestWatcher {
 
    private static final Log log = LogFactory.getLog(AbstractServerExtension.class);
 
@@ -105,8 +108,8 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
       testClient.setMethodName(methodName);
    }
 
-   protected void stopTestServer(ExtensionContext extensionContext, TestServer testServer) {
-      String testName = testName(extensionContext);
+   protected void stopTestServer(CleanupContext context, TestServer testServer) {
+      String testName = context.testName();
       testServer.stopServerDriver(testName);
    }
 
@@ -164,6 +167,20 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
    protected abstract void onTestsStart(ExtensionContext extensionContext) throws Exception;
 
    @Override
+   public final void testFailed(ExtensionContext context, Throwable cause) {
+      if (rerunFailingTestsEnabled()) {
+         retryLifecycle(context).recordFailure(this, context);
+      }
+   }
+
+   @Override
+   public final void testSuccessful(ExtensionContext context) {
+      if (rerunFailingTestsEnabled()) {
+         retryLifecycle(context).recordSuccess(this, context);
+      }
+   }
+
+   @Override
    public final void afterAll(ExtensionContext context) {
       String testName = String.valueOf(context.getTestClass().orElse(null));
       try {
@@ -175,7 +192,15 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
          cleanupSuiteClasses(context);
          // Only stop the extension resources when all tests in a Suite have been completed
          if (suiteTestClasses.isEmpty()) {
-            onTestsComplete(context);
+            if (!rerunFailingTestsEnabled() || !deferCleanup(context)) {
+               try {
+                  onTestsComplete(cleanupContext(context));
+               } finally {
+                  if (rerunFailingTestsEnabled()) {
+                     retryLifecycle(context).cleanupCompleted(this);
+                  }
+               }
+            }
          }
       } catch (Throwable t) {
          if (suite != null) {
@@ -186,5 +211,30 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
       }
    }
 
-   protected abstract void onTestsComplete(ExtensionContext extensionContext);
+   /** Information needed for cleanup after the JUnit context has closed. */
+   protected record CleanupContext(String testName, Throwable executionException) {
+   }
+
+   final CleanupContext cleanupContext(ExtensionContext context) {
+      return new CleanupContext(testName(context), context.getExecutionException().orElse(null));
+   }
+
+   protected abstract void onTestsComplete(CleanupContext context);
+
+   final void completeDeferredCleanup(CleanupContext context) {
+      onTestsComplete(context);
+   }
+
+   private ServerRetryLifecycle retryLifecycle(ExtensionContext context) {
+      return context.getStore(StoreScope.LAUNCHER_SESSION, Namespace.create(ServerRetryLifecycle.class))
+            .getOrComputeIfAbsent(ServerRetryLifecycle.class, ignored -> new ServerRetryLifecycle(), ServerRetryLifecycle.class);
+   }
+
+   private boolean rerunFailingTestsEnabled() {
+      return Integer.getInteger(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT, 0) > 0;
+   }
+
+   private boolean deferCleanup(ExtensionContext context) {
+      return retryLifecycle(context).deferCleanup(this, context);
+   }
 }

@@ -507,8 +507,8 @@ public class ContainerInfinispanServerDriver extends AbstractInfinispanServerDri
       if (image != null) {
          cleanup(image.getDockerImageName());
       }
-      // See https://github.com/testcontainers/testcontainers-java/issues/2276
-      ThreadLeakChecker.ignoreThreadsContaining("docker-java-stream-");
+      ThreadLeakChecker.checkForLeaks("ContainerInfinispanServerDriver",
+            thread -> thread.isAlive() && thread.getName().startsWith("docker-java-stream"));
       if (leakDetectionLoggingConsumer.leakDetected()) {
          throw new IllegalStateException("Leak detected");
       }

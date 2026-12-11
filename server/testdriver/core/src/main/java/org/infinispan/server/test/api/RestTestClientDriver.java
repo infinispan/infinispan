@@ -74,16 +74,27 @@ public class RestTestClientDriver extends AbstractTestClientDriver<RestTestClien
     * @return new {@link RestClient} instance
     */
    public RestClient create() {
-      RestClient restClient = get();
       String name = testClient.getMethodName(qualifiers);
-      CompletionStage<RestResponse> future;
       RestEntity configEntity;
       if (serverConfiguration != null) {
          configEntity = RestEntity.create(MediaType.APPLICATION_XML, serverConfiguration.toStringConfiguration(name));
       } else {
          configEntity = RestEntity.create(MediaType.APPLICATION_JSON, forCacheMode(mode != null ? mode : CacheMode.DIST_SYNC).toStringConfiguration(name));
       }
-      future = restClient.cache(name).createWithConfiguration(configEntity, flags.toArray(new CacheContainerAdmin.AdminFlag[0]));
+      return create(name, configEntity);
+   }
+
+   /**
+    * Create a named cache and register it for cleanup after the test method, including failed attempts.
+    *
+    * @param name cache name
+    * @param configuration cache configuration
+    * @return the client that owns the cache
+    */
+   public RestClient create(String name, RestEntity configuration) {
+      RestClient restClient = get();
+      CompletionStage<RestResponse> future = restClient.cache(name).createWithConfiguration(configuration,
+            flags.toArray(new CacheContainerAdmin.AdminFlag[0]));
       try (RestResponse response = Exceptions.unchecked(() -> future.toCompletableFuture().get(TIMEOUT, TimeUnit.SECONDS))) {
          if (response.status() != 200) {
             switch (response.status()) {

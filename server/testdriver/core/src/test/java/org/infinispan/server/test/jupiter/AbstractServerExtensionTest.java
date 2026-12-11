@@ -99,6 +99,7 @@ public class AbstractServerExtensionTest {
             (proxy, method, args) -> switch (method.getName()) {
                case "getRequiredTestClass" -> testClass;
                case "getTestClass" -> Optional.of(testClass);
+               case "getExecutionException" -> Optional.empty();
                default -> throw new UnsupportedOperationException(method.getName());
             });
    }
@@ -133,7 +134,7 @@ public class AbstractServerExtensionTest {
       }
 
       @Override
-      protected void onTestsComplete(ExtensionContext extensionContext) {
+      protected void onTestsComplete(CleanupContext extensionContext) {
          completedExecutions.incrementAndGet();
       }
    }
@@ -149,7 +150,7 @@ public class AbstractServerExtensionTest {
          }
 
          @Override
-         protected void onTestsComplete(ExtensionContext extensionContext) {
+         protected void onTestsComplete(CleanupContext extensionContext) {
          }
       };
 

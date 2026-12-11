@@ -58,12 +58,12 @@ public class RollingUpgradeHandlerXSiteExtension extends InfinispanXSiteServerEx
    }
 
    @Override
-   protected void onTestsComplete(ExtensionContext extensionContext) {
+   protected void onTestsComplete(CleanupContext extensionContext) {
       if (handler != null) {
          testServers.forEach(TestServer::afterListeners);
          try {
-            if (extensionContext.getExecutionException().isPresent()) {
-               handler.exceptionEncountered(extensionContext.getExecutionException().get());
+            if (extensionContext.executionException() != null) {
+               handler.exceptionEncountered(extensionContext.executionException());
             } else {
                handler.completeUpgrade(false);
             }

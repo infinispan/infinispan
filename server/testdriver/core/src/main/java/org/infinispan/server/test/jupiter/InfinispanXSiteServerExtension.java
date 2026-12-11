@@ -69,7 +69,7 @@ public class InfinispanXSiteServerExtension extends AbstractServerExtension impl
    }
 
    @Override
-   protected void onTestsComplete(ExtensionContext extensionContext) {
+   protected void onTestsComplete(CleanupContext extensionContext) {
       testServers.stream()
             .filter(TestServer::isDriverInitialized)
             .forEach(server -> {

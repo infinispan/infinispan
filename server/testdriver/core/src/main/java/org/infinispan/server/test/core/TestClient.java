@@ -25,6 +25,7 @@ import org.infinispan.client.hotrod.exceptions.HotRodClientException;
 import org.infinispan.client.hotrod.multimap.MultimapCacheManager;
 import org.infinispan.client.hotrod.multimap.RemoteMultimapCacheManagerFactory;
 import org.infinispan.client.rest.RestClient;
+import org.infinispan.client.rest.RestResponse;
 import org.infinispan.client.rest.configuration.RestClientConfigurationBuilder;
 import org.infinispan.commons.util.Util;
 import org.infinispan.counter.api.CounterManager;
@@ -139,7 +140,13 @@ public class TestClient {
          if (restCacheMap != null) {
             restCacheMap.forEach((n, rc) -> {
                try {
-                  rc.cache(n).delete();
+                  // Await deletion before closing the client or allowing a retry to recreate the cache.
+                  try (RestResponse response = rc.cache(n).delete().toCompletableFuture()
+                        .get(RestTestClientDriver.TIMEOUT, TimeUnit.SECONDS)) {
+                     if (response.status() != 200 && response.status() != 204 && response.status() != 404) {
+                        throw new IllegalStateException("Unable to remove REST cache " + n + ": " + response.status());
+                     }
+                  }
                } catch (Exception e) {
                   log.debugf(e, "Unable to remove REST cache %s", n);
                   exceptions.add(e);

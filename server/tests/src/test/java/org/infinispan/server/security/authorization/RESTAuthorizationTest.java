@@ -691,9 +691,7 @@ abstract class RESTAuthorizationTest {
             </local-cache>""");
 
       RestCacheClient userCache = ext.rest().withClientConfiguration(restBuilders.get(TestUser.ADMIN))
-            .get().cache("bla");
-      CompletionStage<RestResponse> createCache = userCache.createWithConfiguration(config);
-      ResponseAssertion.assertThat(createCache).isOk();
+            .create("bla", config).cache("bla");
 
       CompletionStage<RestResponse> categories = userCache
             .updateConfigurationAttribute("tracing.categories", "cluster x-site");
