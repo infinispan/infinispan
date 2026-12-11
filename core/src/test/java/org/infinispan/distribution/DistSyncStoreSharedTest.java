@@ -237,8 +237,8 @@ public class DistSyncStoreSharedTest<D extends DistSyncStoreSharedTest<D>> exten
    }
 
    public void testGetOnlyQueriesCacheOnOwners() throws PersistenceException {
-      // Make a key that own'ers is c1 and c2
-      final MagicKey k = getMagicKey();
+      // Make a key that is owned by c1 (primary) and not owned by c3
+      final MagicKey k = getMagicKeyOwnedByExcluding(c1, c3);
       final String v1 = "real-data";
       final String v2 = "stale-data";
 
