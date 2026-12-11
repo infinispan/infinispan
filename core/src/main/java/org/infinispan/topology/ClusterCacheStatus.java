@@ -26,6 +26,7 @@ import org.infinispan.commons.CacheException;
 import org.infinispan.commons.IllegalLifecycleStateException;
 import org.infinispan.commons.TimeoutException;
 import org.infinispan.commons.util.Immutables;
+import org.infinispan.commons.util.Util;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.conflict.impl.InternalConflictManager;
 import org.infinispan.distribution.ch.ConsistentHash;
@@ -52,6 +53,8 @@ import org.infinispan.util.logging.events.EventLogManager;
 import org.infinispan.util.logging.events.EventLogger;
 
 import com.google.errorprone.annotations.concurrent.GuardedBy;
+
+import io.reactivex.rxjava3.exceptions.CompositeException;
 
 /**
  * Keeps track of a cache's status: members, current/pending consistent hashes, and rebalance status
@@ -1591,13 +1594,23 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
                         rootCause = cause;
                      }
 
+                     // Concurrent segment-fetch failures are reported as a CompositeException, whose getCause()
+                     // is a synthetic overview rather than any of the real causes. Inspect the individual failures
+                     // so a suspected member still keeps the attempt alive for the new view.
+                     boolean suspected = rootCause instanceof SuspectException;
+                     if (!suspected && t instanceof CompositeException composite) {
+                        suspected = composite.getExceptions().stream()
+                              .map(Util::getRootCause)
+                              .anyMatch(SuspectException.class::isInstance);
+                     }
+
                      // TODO When CR fails because a node left the cluster, the new CR can start before we cancel the old one
                      Log.CLUSTER.failedConflictResolution(cacheName, topology, rootCause);
                      eventLogger.error(EventLogCategory.CLUSTER, MESSAGES.conflictResolutionFailed(
                              topology.getMembers(), topology.getTopologyId(), rootCause.getMessage()));
                      // If a node is suspected then we can't restart the CR until a new view is received, so we leave
                      // conflictResolution != null so that on a new view restartConflictResolution can return true
-                     if (!(rootCause instanceof SuspectException)) {
+                     if (!suspected) {
                         cancelConflictResolutionPhase(topology);
                      }
                   }
