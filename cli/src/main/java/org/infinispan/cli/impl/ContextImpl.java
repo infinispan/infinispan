@@ -22,9 +22,11 @@ import org.aesh.console.ReadlineConsole;
 import org.aesh.io.FileResource;
 import org.aesh.readline.prompt.Prompt;
 import org.aesh.terminal.utils.ANSI;
+import org.aesh.terminal.utils.Parser;
 import org.infinispan.cli.Context;
 import org.infinispan.cli.connection.Connection;
 import org.infinispan.cli.connection.ConnectionFactory;
+import org.infinispan.cli.connection.NoConnection;
 import org.infinispan.cli.logging.Messages;
 import org.infinispan.cli.resources.CacheKeyResource;
 import org.infinispan.cli.resources.Resource;
@@ -41,7 +43,8 @@ import org.infinispan.commons.util.Version;
  */
 public class ContextImpl implements Context, AeshContext, Closeable {
    private static final String CONFIG_FILE = "cli.properties";
-   private Connection connection;
+   private final Shell shell;
+   private Connection connection = NoConnection.INSTANCE;
    private final Properties properties;
    private org.aesh.io.Resource cwd;
    private ReadlineConsole console;
@@ -49,8 +52,17 @@ public class ContextImpl implements Context, AeshContext, Closeable {
    private CommandRegistry<? extends CommandInvocation> registry;
    private final Path configPath;
 
-   public ContextImpl(Properties defaults) {
+   public ContextImpl() {
+      this(System.getProperties());
+   }
+
+   public ContextImpl(Properties properties) {
+      this(properties, null);
+   }
+
+   public ContextImpl(Properties defaults, Shell shell) {
       this.properties = new Properties(defaults);
+      this.shell = shell;
       String userDir = properties.getProperty("user.dir");
       cwd = userDir != null ? new FileResource(userDir) : null;
       configPath = getConfigurationDirectory(properties);
@@ -62,17 +74,11 @@ public class ContextImpl implements Context, AeshContext, Closeable {
             System.err.println(Messages.MSG.configLoadFailed(configFile.toString()));
          }
       }
-
    }
 
    @Override
    public Path configPath() {
       return configPath;
-   }
-
-   @Override
-   public boolean isConnected() {
-      return connection != null && connection.isConnected();
    }
 
    @Override
@@ -123,9 +129,40 @@ public class ContextImpl implements Context, AeshContext, Closeable {
    }
 
    @Override
-   public void connect(Shell shell, String connectionString) {
+   public void setConnection(String connectionString) {
       disconnect();
       connection = ConnectionFactory.getConnection(this, connectionString, sslContext);
+   }
+
+   @Override
+   public void setConnection(String connectionString, String username, String password) {
+      disconnect();
+      connection = ConnectionFactory.getConnection(this, connectionString, sslContext);
+      if (username != null) {
+         // Apply the credentials before the connection is established lazily
+         connection.credentials(username, password);
+      }
+   }
+
+   @Override
+   public Connection connection() {
+      if (!connection.isConnected()) {
+         connect();
+      }
+      return connection;
+   }
+
+   @Override
+   public boolean hasConnection() {
+      return connection != NoConnection.INSTANCE;
+   }
+
+   @Override
+   public boolean isConnected() {
+      return connection.isConnected();
+   }
+
+   private void connect() {
       // Attempt a connection. If we receive an exception we might need credentials
       try {
          connection.connect();
@@ -134,53 +171,31 @@ public class ContextImpl implements Context, AeshContext, Closeable {
             Util.close(connection);
             String username = connection.getUsername();
             String password = null;
-            if (shell != null) {
+            java.io.Console sysConsole = System.console();
+            if (shell != null && shell.connection() != null && shell.connection().reading()) {
                if (username == null) {
                   username = shell.readLine(Messages.MSG.username());
                }
                password = username.isEmpty() ? "" : shell.readLine(new Prompt(Messages.MSG.password(), '*'));
-            } else {
-               java.io.Console sysConsole = System.console();
-               if (sysConsole != null) {
-                  if (username == null) {
-                     username = sysConsole.readLine(Messages.MSG.username());
-                  }
-                  password = username.isEmpty() ? "" : new String(sysConsole.readPassword(Messages.MSG.password()));
+            } else if (sysConsole != null) {
+               if (username == null) {
+                  username = sysConsole.readLine(Messages.MSG.username());
                }
+               password = username.isEmpty() ? "" : new String(sysConsole.readPassword(Messages.MSG.password()));
+            } else {
+               // There is no way to ask the user for credentials, so report the original failure
+               throw accessDenied;
             }
             connection.connect(username, password);
          } catch (Exception e) {
             disconnect();
             showError(shell, e);
          }
-      } catch (IOException e) {
+      } catch (Exception e) {
+         // Connection failures are not always reported as IOExceptions, e.g. the JDK REST client fails to
+         // create the client when the server is unreachable
          disconnect();
          showError(shell, e);
-      }
-      refreshPrompt();
-   }
-
-   private void showError(Shell shell, Throwable t) {
-      if (shell != null) {
-         shell.writeln(t.getMessage());
-      } else {
-         System.err.println(t.getMessage());
-      }
-   }
-
-   @Override
-   public void connect(Shell shell, String connectionString, String username, String password) {
-      disconnect();
-      connection = ConnectionFactory.getConnection(this, connectionString, sslContext);
-      try {
-         connection.connect(username, password);
-      } catch (IOException e) {
-         disconnect();
-         if (shell != null) {
-            shell.writeln(ANSI.RED_TEXT + e.getLocalizedMessage() + ANSI.DEFAULT_TEXT);
-         } else {
-            System.err.println(e.getLocalizedMessage());
-         }
       }
       refreshPrompt();
    }
@@ -196,7 +211,7 @@ public class ContextImpl implements Context, AeshContext, Closeable {
 
    public void refreshPrompt() {
       if (console != null) {
-         if (connection != null) {
+         if (connection.isConnected()) {
             StringBuilder prompt = new StringBuilder();
             prompt.append("[").append(ANSI.GREEN_TEXT).append(connection.getConnectionInfo()).append(ANSI.DEFAULT_TEXT);
             buildPrompt(connection.getActiveResource(), prompt);
@@ -230,7 +245,7 @@ public class ContextImpl implements Context, AeshContext, Closeable {
    @Override
    public void disconnect() {
       Util.close(connection);
-      connection = null;
+      connection = NoConnection.INSTANCE;
       refreshPrompt();
    }
 
@@ -258,11 +273,6 @@ public class ContextImpl implements Context, AeshContext, Closeable {
    @Override
    public void setRegistry(CommandRegistry<? extends CommandInvocation> registry) {
       this.registry = registry;
-   }
-
-   @Override
-   public Connection connection() {
-      return connection;
    }
 
    @Override
@@ -299,6 +309,50 @@ public class ContextImpl implements Context, AeshContext, Closeable {
          return Paths.get(cliDir);
       } else {
          return Paths.get(SystemUtils.getAppConfigFolder(Version.getBrandName().toLowerCase().replace(' ', '_')));
+      }
+   }
+
+   @Override
+   public String readPassword(String prompt, String confirmPrompt) throws InterruptedException {
+      String password = readLine(new Prompt(prompt, '*'));
+      if (password == null) {
+         throw Messages.MSG.cannotReadInputNonInteractive();
+      }
+      if (confirmPrompt != null) {
+         String confirm = null;
+         while (confirm == null || !confirm.equals(password)) {
+            confirm = readLine(new Prompt(confirmPrompt, '*'));
+            if (confirm == null) {
+               throw Messages.MSG.cannotReadInputNonInteractive();
+            }
+         }
+      }
+      return password;
+   }
+
+   private String readLine(Prompt prompt) throws InterruptedException {
+      if (shell != null) {
+         return shell.readLine(prompt);
+      }
+      // A context without a shell can still prompt when the process owns a console (e.g. Kubernetes mode)
+      java.io.Console console = System.console();
+      if (console == null) {
+         throw Messages.MSG.cannotReadInputNonInteractive();
+      }
+      console.writer().print(Parser.fromCodePoints(prompt.getANSI()));
+      console.writer().flush();
+      if (prompt.isMasking()) {
+         char[] password = console.readPassword();
+         return password == null ? null : new String(password);
+      }
+      return console.readLine();
+   }
+
+   private void showError(Shell shell, Throwable t) {
+      if (shell != null) {
+         shell.writeln(t.getMessage());
+      } else {
+         System.err.println(t.getMessage());
       }
    }
 }

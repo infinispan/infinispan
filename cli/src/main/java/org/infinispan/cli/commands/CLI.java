@@ -169,8 +169,6 @@ import org.wildfly.security.keystore.KeyStoreUtil;
       }, resultHandler = ExitCodeResultHandler.class)
 public class CLI extends CliCommand {
 
-   private Context context;
-
    @Option(completer = FileOptionCompleter.class, shortName = 't', name = "truststore", description = "A truststore to use when connecting to SSL/TLS-enabled servers")
    String truststore;
 
@@ -213,8 +211,60 @@ public class CLI extends CliCommand {
    @Option(description = "Whether to echo commands to the output", hasValue = false)
    boolean echo;
 
-
    private OnErrorCompleter.OnError oe;
+
+   @Override
+   public void afterParse() {
+      if (help || version) {
+         return;
+      }
+      if (propertyMap != null) {
+         propertyMap.forEach(context.properties()::putIfAbsent);
+      }
+      if (properties != null) {
+         try (Reader r = Files.newBufferedReader(Paths.get(properties))) {
+            Properties loaded = new Properties();
+            loaded.load(r);
+            loaded.forEach(context.properties()::putIfAbsent);
+         } catch (IOException e) {
+            throw new IllegalArgumentException(e);
+         }
+      }
+      String connectionString = connect != null ? connect : context.getProperty(Context.Property.AUTOCONNECT_URL);
+      // Resolve a bookmark, if any, before configuring the SSL context so that its settings are applied to the
+      // connection. Options specified on the command line take precedence over the values stored in the bookmark.
+      String resolvedTruststore = truststore;
+      String resolvedTruststorePassword = truststorePassword;
+      String resolvedKeystore = keystore;
+      String resolvedKeystorePassword = keystorePassword;
+      String resolvedHostnameVerifier = hostnameVerifier;
+      boolean resolvedTrustAll = trustAll;
+      Bookmark.ResolvedBookmark bookmark = null;
+      // If it doesn't look like a URL, try to resolve it as a bookmark. The internal bookmark is a
+      // shorthand for the local connection string, so it must be passed through to the connector unchanged.
+      if (connectionString != null && !connectionString.contains("://") && !Bookmark.INTERNAL_BOOKMARK.equals(connectionString)) {
+         bookmark = Bookmark.resolve(context, connectionString);
+         if (bookmark == null) {
+            throw new RuntimeException(Messages.MSG.bookmarkNotFound(connectionString));
+         }
+         resolvedTruststore = resolvedTruststore != null ? resolvedTruststore : bookmark.truststore();
+         resolvedTruststorePassword = resolvedTruststorePassword != null ? resolvedTruststorePassword : bookmark.truststorePassword();
+         resolvedKeystore = resolvedKeystore != null ? resolvedKeystore : bookmark.keystore();
+         resolvedKeystorePassword = resolvedKeystorePassword != null ? resolvedKeystorePassword : bookmark.keystorePassword();
+         resolvedHostnameVerifier = resolvedHostnameVerifier != null ? resolvedHostnameVerifier : bookmark.hostnameVerifier();
+         resolvedTrustAll = resolvedTrustAll || bookmark.trustAll();
+      }
+      try {
+         configureSslContext(context, resolvedTruststore, resolvedTruststorePassword, resolvedKeystore, resolvedKeystorePassword, provider, resolvedHostnameVerifier, resolvedTrustAll);
+      } catch (Exception e) {
+         throw new RuntimeException(Messages.MSG.keyStoreError(e.getMessage()));
+      }
+      if (bookmark != null) {
+         context.setConnection(bookmark.url(), bookmark.username(), bookmark.password());
+      } else if (connectionString != null) {
+         context.setConnection(connectionString);
+      }
+   }
 
    @Override
    public CommandResult exec(ContextAwareCommandInvocation invocation) {
@@ -227,67 +277,33 @@ public class CLI extends CliCommand {
          invocation.printf("License Apache License, v. 2.0. https://www.apache.org/licenses/LICENSE-2.0\n");
          return CommandResult.SUCCESS;
       }
-      oe = onError != null ? OnErrorCompleter.OnError.valueOf(onError) : OnErrorCompleter.OnError.FAIL_FAST;
-
       context = invocation.getContext();
-
-      if (propertyMap != null) {
-         propertyMap.forEach(context.properties()::putIfAbsent);
-      }
-
-      if (properties != null) {
-         try (Reader r = Files.newBufferedReader(Paths.get(properties))) {
-            Properties loaded = new Properties();
-            loaded.load(r);
-            loaded.forEach(context.properties()::putIfAbsent);
-         } catch (IOException e) {
-            throw new IllegalArgumentException(e);
-         }
-      }
-
+      oe = onError != null ? OnErrorCompleter.OnError.valueOf(onError) : OnErrorCompleter.OnError.FAIL_FAST;
+      boolean failAtEnd = false;
+      boolean connectionConfigured = context.hasConnection();
+      boolean connected = true;
       try {
-         configureSslContext(context, truststore, truststorePassword, keystore, keystorePassword, provider, hostnameVerifier, trustAll);
+         context.connection(); // connects in case of a pending connection
+         connected = context.isConnected();
       } catch (Exception e) {
-         invocation.getShell().writeln(Messages.MSG.keyStoreError(e));
-         return CommandResult.FAILURE;
+         // if an error occurs, leave in disconnected state
+         context.disconnect();
+         invocation.errorln(e.getMessage());
+         connected = false;
       }
-
-      String connectionString = connect != null ? connect : context.getProperty(Context.Property.AUTOCONNECT_URL);
-
-      if (connectionString != null) {
-         // If it doesn't look like a URL, try to resolve it as a bookmark
-         if (!connectionString.contains("://")) {
-            try {
-               Bookmark.ResolvedBookmark bookmark = Bookmark.resolve(invocation, connectionString);
-               if (bookmark != null) {
-                  // Reconfigure SSL if the bookmark has SSL settings
-                  String bmTruststore = bookmark.truststore();
-                  String bmKeystore = bookmark.keystore();
-                  if (bmTruststore != null || bmKeystore != null || bookmark.trustAll()) {
-                     configureSslContext(context, bmTruststore, bookmark.truststorePassword(), bmKeystore, bookmark.keystorePassword(), provider, bookmark.hostnameVerifier(), bookmark.trustAll());
-                  }
-                  if (bookmark.username() != null) {
-                     context.connect(null, bookmark.url(), bookmark.username(), bookmark.password());
-                  } else {
-                     context.connect(null, bookmark.url());
-                  }
-                  connectionString = null; // already connected
-               }
-            } catch (Exception e) {
-               invocation.getShell().writeln(Messages.MSG.keyStoreError(e));
-               return CommandResult.FAILURE;
-            }
-         }
-         if (connectionString != null) {
-            context.connect(null, connectionString);
+      if (connectionConfigured && !connected) {
+         // The failure has already been reported while establishing the connection
+         if (oe == OnErrorCompleter.OnError.FAIL_FAST) {
+            return CommandResult.FAILURE;
+         } else if (oe == OnErrorCompleter.OnError.FAIL_AT_END) {
+            failAtEnd = true;
          }
       }
-
       if (file != null) {
-         return batch(file, invocation.getShell());
+         return batch(file, invocation.getShell(), failAtEnd);
       } else {
          if (context.getProperty(Context.Property.AUTOEXEC) != null) {
-            batch(List.of(context.getProperty(Context.Property.AUTOEXEC)), invocation.getShell());
+            batch(List.of(context.getProperty(Context.Property.AUTOEXEC)), invocation.getShell(), failAtEnd);
          }
          return interactive(invocation.getShell());
       }
@@ -308,6 +324,7 @@ public class CLI extends CliCommand {
          }
       }
       String sslTrustStore = truststore != null ? truststore : context.getProperty(Context.Property.TRUSTSTORE);
+      HostnameVerifier verifier = hostnameVerifier != null ? new RegexHostnameVerifier(hostnameVerifier) : null;
 
       if (sslTrustStore != null) {
          TrustManagerFactory trustManagerFactory;
@@ -317,16 +334,20 @@ public class CLI extends CliCommand {
             trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             trustManagerFactory.init(ts);
          }
-         HostnameVerifier verifier = hostnameVerifier != null ? new RegexHostnameVerifier(hostnameVerifier) : null;
          SSLContextSettings sslContext = SSLContextSettings.getInstance("TLS", keyManagers, trustManagerFactory.getTrustManagers(), null, verifier);
          context.setSslContext(sslContext);
       } else if (trustAll || Boolean.parseBoolean(context.getProperty(Context.Property.TRUSTALL))) {
-         SSLContextSettings sslContext = SSLContextSettings.getInstance("TLS", keyManagers, new TrustManager[]{new ZeroSecurityTrustManager()}, null, new ZeroSecurityHostnameVerifier());
+         // An explicit hostname verifier still applies when all certificates are trusted
+         SSLContextSettings sslContext = SSLContextSettings.getInstance("TLS", keyManagers, new TrustManager[]{new ZeroSecurityTrustManager()}, null,
+               verifier != null ? verifier : new ZeroSecurityHostnameVerifier());
          context.setSslContext(sslContext);
+      } else if (verifier != null) {
+         // A hostname verifier can be applied without an explicit truststore, using the default trust managers
+         context.setSslContext(SSLContextSettings.getInstance("TLS", keyManagers, null, null, verifier));
       }
    }
 
-   private CommandResult batch(List<String> inputFiles, Shell shell) {
+   private CommandResult batch(List<String> inputFiles, Shell shell, boolean failAtEnd) {
       CommandRegistry<CommandInvocation> commandRegistry = initializeCommands(Batch.class);
 
       AeshCommandRuntimeBuilder<CommandInvocation> runtimeBuilder = AeshCommandRuntimeBuilder.builder();
@@ -350,7 +371,7 @@ public class CLI extends CliCommand {
             .args(args.toArray(EMPTY_STRING_ARRAY))
             .execute();
       context.disconnect();
-      return CommandResult.valueOf(exitCode);
+      return failAtEnd ? CommandResult.FAILURE : CommandResult.valueOf(exitCode);
    }
 
    private CommandResult interactive(Shell shell) {
@@ -425,7 +446,7 @@ public class CLI extends CliCommand {
          context = new KubernetesContext(properties);
          registryBuilder.command(Kube.class);
       } else {
-         context = new ContextImpl(properties);
+         context = new ContextImpl(properties, shell);
          registryBuilder.command(CLI.class);
       }
       AeshCommandRuntimeBuilder<CommandInvocation> runtimeBuilder = AeshCommandRuntimeBuilder.builder();
@@ -466,7 +487,8 @@ public class CLI extends CliCommand {
          runtime = initialCommandRuntimeBuilder(shell, properties, kube).build();
          return new CliRuntimeRunner(kube ? "kube" : "cli", runtime).args(args).execute();
       } catch (Exception e) {
-         throw new RuntimeException(e);
+         System.err.println(Util.getRootCauseWithMessage(e).getMessage());
+         return 1;
       } finally {
          if (runtime != null) {
             Util.close((AutoCloseable) runtime.getAeshContext());

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -32,6 +33,8 @@ public class DigestAuthenticator extends HttpAuthenticator {
    private static final int QOP_MISSING = 0;
    private static final int QOP_AUTH_INT = 1;
    private static final int QOP_AUTH = 2;
+   // An initial attempt plus a single retry after a stale nonce
+   private static final int MAX_ATTEMPTS = 2;
    private static final char[] HEXADECIMAL = {
          '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
    };
@@ -68,9 +71,10 @@ public class DigestAuthenticator extends HttpAuthenticator {
    }
 
    @Override
-   public <T> CompletionStage<HttpResponse<T>> authenticate(HttpResponse<T> response, HttpResponse.BodyHandler<?> bodyHandler) {
+   public <T> CompletionStage<Optional<HttpResponse<T>>> authenticate(HttpResponse<T> response,
+         HttpResponse.BodyHandler<?> bodyHandler, AuthenticationContext context) {
       if (configuration.username() == null || configuration.password() == null) {
-         return null;
+         return CompletableFuture.completedFuture(Optional.empty());
       }
       String header = findHeader(response, WWW_AUTH, "Digest");
       Matcher matcher = HEADER_REGEX.matcher(header);
@@ -84,16 +88,21 @@ public class DigestAuthenticator extends HttpAuthenticator {
       }
       String realm = parameters.get("realm");
       if (realm == null) {
-         return null;
+         return CompletableFuture.completedFuture(Optional.empty());
       }
       boolean isStale = Boolean.parseBoolean(parameters.get("stale"));
       HttpRequest request = response.request();
-      if (cachedParameters != null) {
+      Map<String, String> cached = cachedParameters;
+      if (cached == null && havePreviousDigestAuthorizationAndShouldAbort(request, isStale)) {
+         return CompletableFuture.completedFuture(Optional.empty());
+      }
+      if (!context.tryAttempt(this, MAX_ATTEMPTS)) {
+         return CompletableFuture.completedFuture(Optional.empty());
+      }
+      if (cached != null) {
          // A preauthenticated request was rejected (e.g. nonce expired or different server node).
          // Clear the cache and retry with the fresh challenge.
          cachedParameters = null;
-      } else if (havePreviousDigestAuthorizationAndShouldAbort(request, isStale)) {
-         return null;
       }
       parameters.put("methodname", request.method());
       parameters.put("uri", digestUri(request.uri()));
@@ -107,7 +116,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
                   // Cache challenge parameters for preauthentication on subsequent requests
                   cachedParameters = parameters;
                }
-               return r;
+               return Optional.of(r);
             });
    }
 

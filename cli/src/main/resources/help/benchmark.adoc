@@ -78,8 +78,10 @@ Performs a benchmark test with the Hot Rod protocol.
 `benchmark --value-size=10000 --cache=largecache hotrod://localhost:11222` +
 Performs a benchmark test with the Hot Rod protocol against the `largecache` cache using test values that are 10000 bytes in size.
 
-`benchmark --mode=All --threads=20 https://user:password@server:11222` +
-Performs a benchmark test with the HTTPS protocol using 20 threads and includes all modes in the report.
+`benchmark --mode=All --threads=20 prod` +
+Performs a benchmark test with the HTTPS protocol using 20 threads, includes
+all modes in the report, and uses the URL and credentials from the `prod`
+bookmark.
 
 `benchmark prod` +
 Performs a benchmark test using the `prod` bookmark. The URI and credentials

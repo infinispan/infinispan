@@ -20,18 +20,25 @@ For example, if you add a token realm, you need to provision OAuth services.
 
 This procedure demonstrates how to configure multiple property realms.
 Before you begin, you need to create properties files that add users and assign permissions with the Command Line Interface (CLI).
+The CLI prompts for a password when you omit the `-p` option.
 Use the [command]`user create` commands as follows:
 
 [source,shell,options="nowrap",subs="attributes+"]
 ----
-user create <username> -p <changeme> -g <role> \
+user create <username> -g <role> \
      --users-file=application-users.properties \
      --groups-file=application-groups.properties
 
-user create <username> -p <changeme> -g <role> \
+user create <username> -g <role> \
      --users-file=management-users.properties \
      --groups-file=management-groups.properties
 ----
+
+[WARNING]
+====
+Do not pass passwords as command-line arguments.
+Enter the password at the prompt instead.
+====
 
 [TIP]
 ====

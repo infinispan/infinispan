@@ -1,0 +1,91 @@
+[id='cli-managing-bookmarks_{context}']
+= Managing Connection Bookmarks
+
+Create, inspect, update, and remove connection bookmarks, and use them to connect to {brandname} servers.
+
+.Prerequisites
+
+* You have at least one running {brandname} server.
+* You have a {brandname} username and password with sufficient permissions to access the server.
+
+.Procedure
+
+. Create a bookmark with the [command]`bookmark set` command.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export ISPN_USERNAME=<username>
+export ISPN_PASSWORD=<password>
+bin/cli.sh bookmark set prod --url=https://server:11222
+----
++
+The command uses the `ISPN_USERNAME` and `ISPN_PASSWORD` environment variables for the bookmark credentials.
+If the bookmark credential store does not exist, the CLI prompts you to create and confirm a master password.
+The CLI updates the bookmark if a bookmark with the same name already exists.
++
+[WARNING]
+====
+Do not pass passwords or other secrets as command-line arguments.
+Command-line arguments can be captured in shell history, process listings, and logs.
+For more information, see <<cli-providing-credentials_getting-started>>.
+====
++
+[TIP]
+====
+If the CLI is already connected to a server, you can omit the URL and other connection settings.
+The CLI uses the settings from the current connection.
+====
+. List the available bookmarks.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh bookmark ls
+----
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+prod = https://server:11222 (user: admin)
+----
+. Inspect the properties of a bookmark.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh bookmark get prod
+----
++
+The output masks stored passwords.
+. Connect to the server that the bookmark stores.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh -c prod
+----
++
+You can also use the [command]`connect` command in an interactive session.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[disconnected]> connect prod
+----
+. To use different credentials without updating the bookmark, connect to the server URL directly and enter the credentials when prompted.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+[disconnected]> connect https://server:11222
+----
+. Update a bookmark by running [command]`bookmark set` with the same name and the values to change.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+export ISPN_USERNAME=<username>
+export ISPN_PASSWORD=<password>
+bin/cli.sh bookmark set prod
+----
++
+Use the `--clear-secrets` option to remove the passwords stored for a bookmark without deleting the bookmark itself.
+. Remove a bookmark and its stored credentials.
++
+[source,shell,options="nowrap",subs="attributes+"]
+----
+bin/cli.sh bookmark remove prod
+----

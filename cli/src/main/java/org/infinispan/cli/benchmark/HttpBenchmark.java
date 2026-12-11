@@ -14,7 +14,7 @@ import org.infinispan.client.rest.RestClient;
 import org.infinispan.client.rest.RestEntity;
 import org.infinispan.client.rest.RestResponse;
 import org.infinispan.client.rest.RestURI;
-import org.infinispan.client.rest.configuration.RestClientConfigurationBuilder;
+import org.infinispan.client.rest.configuration.RestClientConfiguration;
 import org.infinispan.commons.CacheException;
 import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.commons.util.Util;
@@ -26,6 +26,7 @@ public abstract class HttpBenchmark implements BenchmarkTask {
    private static final long BIG_DELAY_NANOS = TimeUnit.DAYS.toNanos(1);
 
    private final String uri;
+   private final RestClientConfiguration configuration;
    private final String cacheName;
    private final int keySize;
    private final int valueSize;
@@ -37,8 +38,9 @@ public abstract class HttpBenchmark implements BenchmarkTask {
    List<String> keySet;
    AtomicInteger nextIndex;
 
-   private HttpBenchmark(String uri, String cacheName, int keySize, int valueSize, int keySetSize) {
+   private HttpBenchmark(String uri, RestClientConfiguration configuration, String cacheName, int keySize, int valueSize, int keySetSize) {
       this.uri = uri;
+      this.configuration = configuration;
       this.cacheName = cacheName;
       this.keySize = keySize;
       this.valueSize = valueSize;
@@ -47,9 +49,11 @@ public abstract class HttpBenchmark implements BenchmarkTask {
 
    @Override
    public void setup() {
-      RestURI restUri = RestURI.create(this.uri);
-      RestClientConfigurationBuilder builder = restUri.toConfigurationBuilder();
-      client = RestClient.forConfiguration(builder.build());
+      RestClientConfiguration configuration = this.configuration;
+      if (configuration == null) {
+         configuration = RestURI.create(this.uri).toConfigurationBuilder().build();
+      }
+      client = RestClient.forConfiguration(configuration);
       cache = client.cache(cacheName);
       try (RestResponse response = uncheckedAwait(cache.exists())) {
          switch (response.status()) {
@@ -104,7 +108,15 @@ public abstract class HttpBenchmark implements BenchmarkTask {
    }
 
    public static HttpBenchmark get(String uri, String cacheName, int keySize, int valueSize, int keySetSize) {
-      return new HttpBenchmark(uri, cacheName, keySize, valueSize, keySetSize) {
+      return get(uri, null, cacheName, keySize, valueSize, keySetSize);
+   }
+
+   public static HttpBenchmark get(RestClientConfiguration configuration, String cacheName, int keySize, int valueSize, int keySetSize) {
+      return get(null, configuration, cacheName, keySize, valueSize, keySetSize);
+   }
+
+   private static HttpBenchmark get(String uri, RestClientConfiguration configuration, String cacheName, int keySize, int valueSize, int keySetSize) {
+      return new HttpBenchmark(uri, configuration, cacheName, keySize, valueSize, keySetSize) {
          @Override
          public void run() {
             try (RestResponse response = uncheckedAwait(cache.get(nextKey()))) {
@@ -120,7 +132,15 @@ public abstract class HttpBenchmark implements BenchmarkTask {
    }
 
    public static HttpBenchmark put(String uri, String cacheName, int keySize, int valueSize, int keySetSize) {
-      return new HttpBenchmark(uri, cacheName, keySize, valueSize, keySetSize) {
+      return put(uri, null, cacheName, keySize, valueSize, keySetSize);
+   }
+
+   public static HttpBenchmark put(RestClientConfiguration configuration, String cacheName, int keySize, int valueSize, int keySetSize) {
+      return put(null, configuration, cacheName, keySize, valueSize, keySetSize);
+   }
+
+   private static HttpBenchmark put(String uri, RestClientConfiguration configuration, String cacheName, int keySize, int valueSize, int keySetSize) {
+      return new HttpBenchmark(uri, configuration, cacheName, keySize, valueSize, keySetSize) {
          @Override
          public void run() {
             Util.close(uncheckedAwait(cache.put(nextKey(), value)));

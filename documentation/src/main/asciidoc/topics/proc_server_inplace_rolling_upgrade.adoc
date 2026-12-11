@@ -26,11 +26,13 @@ In this procedure you work from an interactive {brandname} CLI session connected
 bin/cli.sh
 ----
 
-Then connect it to any node in the cluster (replace `<username>`, `<password>`, and `<server-url>` with those of one of your nodes):
+Then connect it to any node in the cluster.
+Replace `<server-url>` with the URL of one of your nodes.
+The CLI prompts for a username and password.
 
 [source,shell,options="nowrap",subs=attributes+]
 ----
-[disconnected]> connect --username=<username> --password=<password> <server-url>
+[disconnected]> connect <server-url>
 ----
 
 Keep the session attached to a node other than the one you are restarting. In any curl command below, replace `<server-url>` with your server address including scheme and port (for example, `https://node1.example.com:9443`). The REST API is served under its `/rest` context path.

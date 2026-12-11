@@ -44,6 +44,13 @@ DESCRIPTION
 Manage users in property realms with the `ls`, `create`, `describe`, `remove`, `password`, `groups` and `encrypt-all` subcommands.
 List and modify principal to role mappings with the `roles` subcommand when using the cluster role mapper for authorization.
 
+WARNING: Do not pass passwords as command-line arguments.
+Command-line arguments can be captured in shell history, process listings, and
+logs.
+Omit the `--password` option and enter the password at the prompt instead.
+The `user` command also uses the `ISPN_USERNAME` and `ISPN_PASSWORD`
+environment variables when the corresponding values are not specified.
+
 
 COMMAND SYNOPSIS
 ----------------
