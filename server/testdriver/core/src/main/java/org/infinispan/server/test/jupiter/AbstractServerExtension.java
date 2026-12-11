@@ -108,8 +108,8 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
       testClient.setMethodName(methodName);
    }
 
-   protected void stopTestServer(ExtensionContext extensionContext, TestServer testServer) {
-      String testName = testName(extensionContext);
+   protected void stopTestServer(CleanupContext context, TestServer testServer) {
+      String testName = context.testName();
       testServer.stopServerDriver(testName);
    }
 
@@ -194,7 +194,7 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
          if (suiteTestClasses.isEmpty()) {
             if (!rerunFailingTestsEnabled() || !deferCleanup(context)) {
                try {
-                  onTestsComplete(context);
+                  onTestsComplete(cleanupContext(context));
                } finally {
                   if (rerunFailingTestsEnabled()) {
                      retryLifecycle(context).cleanupCompleted(this);
@@ -211,10 +211,18 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
       }
    }
 
-   protected abstract void onTestsComplete(ExtensionContext extensionContext);
+   /** Information needed for cleanup after the JUnit context has closed. */
+   protected record CleanupContext(String testName, Throwable executionException) {
+   }
 
-   final void completeDeferredCleanup(ExtensionContext extensionContext) {
-      onTestsComplete(extensionContext);
+   final CleanupContext cleanupContext(ExtensionContext context) {
+      return new CleanupContext(testName(context), context.getExecutionException().orElse(null));
+   }
+
+   protected abstract void onTestsComplete(CleanupContext context);
+
+   final void completeDeferredCleanup(CleanupContext context) {
+      onTestsComplete(context);
    }
 
    private ServerRetryLifecycle retryLifecycle(ExtensionContext context) {

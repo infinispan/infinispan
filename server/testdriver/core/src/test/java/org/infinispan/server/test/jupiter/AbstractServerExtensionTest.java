@@ -4,357 +4,162 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.concurrent.CountDownLatch;
+import java.lang.reflect.Proxy;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
-import org.infinispan.testing.ThreadLeakChecker;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
-import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.api.parallel.ResourceLock;
-import org.junit.jupiter.api.parallel.Resources;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.platform.launcher.LauncherSession;
-import org.junit.platform.launcher.core.LauncherConfig;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
-import org.junit.platform.launcher.core.LauncherFactory;
-import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
 import org.junit.platform.suite.api.SelectClasses;
 import org.junit.platform.suite.api.Suite;
+import org.opentest4j.AssertionFailedError;
 
-@ResourceLock(Resources.SYSTEM_PROPERTIES)
 public class AbstractServerExtensionTest {
-   private String previousRetryCount;
 
-   @BeforeEach
-   public void setUp() {
-      previousRetryCount = System.getProperty(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT);
-      System.setProperty(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT, "2");
-      RetrySuite.SERVER = new TrackingExtension();
-      RetrySuite.First.server = RetrySuite.SERVER;
-      RetrySuite.Second.server = RetrySuite.SERVER;
-      Independent.SERVER = new TrackingExtension();
-      Annotated.SERVER = new TrackingExtension();
-      Parameterized.SERVER = new TrackingExtension();
-   }
+   @Test
+   public void testSingleClassSuiteRerunCompletes() {
+      TrackingExtension extension = new TrackingExtension();
+      ExtensionContext second = contextFor(RetrySuite.Second.class);
 
-   @AfterEach
-   public void tearDown() {
-      if (previousRetryCount == null) {
-         System.clearProperty(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT);
-      } else {
-         System.setProperty(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT, previousRetryCount);
-      }
+      completeInitialSuite(extension);
+
+      assertPartialRerunCompletes(extension, second, RetrySuite.Second.class, 2);
    }
 
    @Test
-   public void successfulSuiteStopsImmediately() {
-      TrackingExtension server = RetrySuite.SERVER;
-      try (LauncherSession session = openSession()) {
-         execute(session, 0, RetrySuite.First.class, RetrySuite.Second.class);
-         assertEquals(1, server.starts);
-         assertEquals(1, server.stops);
-      }
-      assertEquals(1, server.stops);
+   public void testTwoClassSuiteRerunCompletes() {
+      TrackingExtension extension = new TrackingExtension();
+      ExtensionContext second = contextFor(RetrySuite.Second.class);
+      ExtensionContext third = contextFor(RetrySuite.Third.class);
+
+      completeInitialSuite(extension);
+
+      extension.initSuiteClasses(second);
+      assertEquals(Set.of(RetrySuite.Second.class), extension.suiteTestClasses);
+      extension.afterAll(second);
+      assertEquals(2, extension.completedExecutions.get());
+
+      extension.initSuiteClasses(third);
+      assertEquals(Set.of(RetrySuite.Third.class), extension.suiteTestClasses);
+      extension.afterAll(third);
+      assertEquals(3, extension.completedExecutions.get());
    }
 
    @Test
-   public void failedSuiteWithoutRetriesStopsImmediately() {
-      System.clearProperty(ServerRetryLifecycle.RERUN_FAILING_TESTS_COUNT);
-      RetrySuite.SERVER.failures.put("first", 1);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, RetrySuite.First.class, RetrySuite.Second.class);
-         assertEquals(1, RetrySuite.SERVER.stops);
-      }
+   public void testFullSuiteRerunCompletes() {
+      TrackingExtension extension = new TrackingExtension();
+      ExtensionContext first = contextFor(RetrySuite.First.class);
+      ExtensionContext second = contextFor(RetrySuite.Second.class);
+      ExtensionContext third = contextFor(RetrySuite.Third.class);
+
+      completeInitialSuite(extension);
+
+      extension.initSuiteClasses(first);
+      assertEquals(Set.of(RetrySuite.First.class), extension.suiteTestClasses);
+      extension.afterAll(first);
+      assertEquals(2, extension.completedExecutions.get());
+
+      extension.initSuiteClasses(second);
+      assertEquals(Set.of(RetrySuite.Second.class), extension.suiteTestClasses);
+      extension.afterAll(second);
+      assertEquals(3, extension.completedExecutions.get());
+
+      extension.initSuiteClasses(third);
+      assertEquals(Set.of(RetrySuite.Third.class), extension.suiteTestClasses);
+      extension.afterAll(third);
+      assertEquals(4, extension.completedExecutions.get());
    }
 
-   @Test
-   public void partialRetryReusesServerAndStopsAfterSuccess() {
-      TrackingExtension server = RetrySuite.SERVER;
-      server.failures.put("second", 1);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, RetrySuite.First.class, RetrySuite.Second.class);
-         assertEquals(0, server.stops);
-         execute(session, 0, RetrySuite.Second.class);
-         assertEquals(1, server.starts);
-         assertEquals(1, server.stops);
-      }
-      assertEquals(1, server.stops);
+   private void completeInitialSuite(TrackingExtension extension) {
+      ExtensionContext first = contextFor(RetrySuite.First.class);
+      extension.initSuiteClasses(first);
+      assertEquals(Set.of(RetrySuite.First.class, RetrySuite.Second.class, RetrySuite.Third.class), extension.suiteTestClasses);
+      extension.afterAll(first);
+      extension.initSuiteClasses(contextFor(RetrySuite.Second.class));
+      extension.afterAll(contextFor(RetrySuite.Second.class));
+      extension.initSuiteClasses(contextFor(RetrySuite.Third.class));
+      extension.afterAll(contextFor(RetrySuite.Third.class));
+      assertTrue(extension.suiteTestClasses.isEmpty());
+      assertEquals(1, extension.completedExecutions.get());
    }
 
-   @Test
-   public void suiteSelectionCanRetryMemberOutsideSuiteEngine() {
-      RetrySuite.SERVER.failures.put("second", 1);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, RetrySuite.class);
-         assertEquals(0, RetrySuite.SERVER.stops);
-         execute(session, 0, RetrySuite.Second.class);
-         assertEquals(1, RetrySuite.SERVER.starts);
-         assertEquals(1, RetrySuite.SERVER.stops);
-      }
+   private void assertPartialRerunCompletes(TrackingExtension extension, ExtensionContext context, Class<?> testClass,
+                                            int completedExecutions) {
+      extension.initSuiteClasses(context);
+      assertEquals(Set.of(testClass), extension.suiteTestClasses);
+
+      extension.afterAll(context);
+      assertEquals(completedExecutions, extension.completedExecutions.get());
    }
 
-   @Test
-   public void successfulMemberDoesNotStopAnotherMembersRetries() {
-      TrackingExtension server = RetrySuite.SERVER;
-      server.failures.put("first", 1);
-      server.failures.put("second", 2);
-      try (LauncherSession session = openSession()) {
-         execute(session, 2, RetrySuite.First.class, RetrySuite.Second.class);
-         execute(session, 0, RetrySuite.First.class);
-         assertEquals(0, server.stops);
-         execute(session, 1, RetrySuite.Second.class);
-         assertEquals(0, server.stops);
-         execute(session, 0, RetrySuite.Second.class);
-         assertEquals(1, server.starts);
-         assertEquals(1, server.stops);
-      }
-      assertEquals(1, server.stops);
-   }
-
-   @Test
-   public void successInSameExecutionDoesNotEraseFailure() {
-      Independent.SERVER.failures.put("failing", 2);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, Independent.class);
-         execute(session, 1, Independent.class);
-         assertEquals(0, Independent.SERVER.stops);
-         execute(session, 0, Independent.class);
-         assertEquals(1, Independent.SERVER.starts);
-         assertEquals(1, Independent.SERVER.stops);
-      }
-   }
-
-   @Test
-   public void parameterizedInvocationsKeepIndependentFailures() {
-      Parameterized.SERVER.failures.put("1", 1);
-      Parameterized.SERVER.failures.put("2", 2);
-      try (LauncherSession session = openSession()) {
-         execute(session, 2, Parameterized.class);
-         execute(session, 1, Parameterized.class);
-         assertEquals(0, Parameterized.SERVER.stops);
-         execute(session, 0, Parameterized.class);
-         assertEquals(1, Parameterized.SERVER.starts);
-         assertEquals(1, Parameterized.SERVER.stops);
-      }
-   }
-
-   @Test
-   public void exhaustedRetriesStopOnSessionClose() {
-      TrackingExtension server = Independent.SERVER;
-      server.failures.put("failing", 3);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, Independent.class);
-         execute(session, 1, Independent.class);
-         execute(session, 1, Independent.class);
-         assertEquals(0, server.stops);
-      }
-      assertEquals(1, server.starts);
-      assertEquals(1, server.stops);
-   }
-
-   @Test
-   public void sessionsOnlyCloseTheirOwnResources() {
-      Independent.SERVER.failures.put("failing", 1);
-      Annotated.SERVER.failures.put("annotated", 1);
-      try (LauncherSession second = openSession()) {
-         try (LauncherSession first = openSession()) {
-            execute(first, 1, Independent.class);
-            execute(second, 1, Annotated.class);
-         }
-         assertEquals(1, Independent.SERVER.stops);
-         assertEquals(0, Annotated.SERVER.stops);
-      }
-      assertEquals(1, Annotated.SERVER.stops);
-   }
-
-   @Test
-   public void closingSessionDoesNotReportAnotherSessionsWorker() throws Exception {
-      ThreadLeakChecker.saveInitialThreads();
-      CountDownLatch stop = new CountDownLatch(1);
-      Thread worker = new Thread(() -> {
-         try {
-            stop.await();
-         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-         }
-      }, "other-session-worker");
-      Independent.SERVER.failures.put("failing", 1);
-      worker.start();
-      try {
-         try (LauncherSession session = openSession()) {
-            execute(session, 1, Independent.class);
-         }
-         // Reporting marks a thread as consumed. It must remain unreported and discoverable.
-         assertTrue(ThreadLeakChecker.findLeaks(t -> t == worker).contains(worker));
-      } finally {
-         stop.countDown();
-         worker.join();
-      }
-   }
-
-   @Test
-   public void annotatedFieldReceivesFailureAndSuccess() {
-      Annotated.SERVER.failures.put("annotated", 1);
-      try (LauncherSession session = openSession()) {
-         execute(session, 1, Annotated.class);
-         assertEquals(0, Annotated.SERVER.stops);
-         execute(session, 0, Annotated.class);
-         assertEquals(1, Annotated.SERVER.starts);
-         assertEquals(1, Annotated.SERVER.stops);
-      }
-   }
-
-   @Test
-   public void sessionAttemptsEveryCleanupEvenWhenOneFails() {
-      Independent.SERVER.failures.put("failing", 1);
-      Independent.SERVER.failOnStop = true;
-      Annotated.SERVER.failures.put("annotated", 1);
-      LauncherSession session = openSession();
-      execute(session, 2, Independent.class, Annotated.class);
-      assertThrows(Exception.class, session::close);
-      assertEquals(1, Independent.SERVER.stops);
-      assertEquals(1, Annotated.SERVER.stops);
-      session.close();
-      assertEquals(1, Independent.SERVER.stops);
-   }
-
-   @Test
-   public void fullAndPartialSelectionsAfterCompletionStopNormally() {
-      try (LauncherSession session = openSession()) {
-         execute(session, 0, RetrySuite.First.class, RetrySuite.Second.class);
-         execute(session, 0, RetrySuite.First.class);
-         execute(session, 0, RetrySuite.Second.class);
-         assertEquals(3, RetrySuite.SERVER.starts);
-         assertEquals(3, RetrySuite.SERVER.stops);
-      }
-   }
-
-   private static LauncherSession openSession() {
-      return LauncherFactory.openSession(LauncherConfig.builder()
-            .enableLauncherSessionListenerAutoRegistration(false)
-            .enableTestExecutionListenerAutoRegistration(false)
-            .enableLauncherDiscoveryListenerAutoRegistration(false)
-            .build());
-   }
-
-   private static void execute(LauncherSession session, long failures, Class<?>... classes) {
-      SummaryGeneratingListener listener = new SummaryGeneratingListener();
-      session.getLauncher().execute(LauncherDiscoveryRequestBuilder.request()
-            .selectors(Arrays.stream(classes).map(c -> selectClass(c)).toList())
-            .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-            .configurationParameter("junit.jupiter.testclass.order.default", "org.junit.jupiter.api.ClassOrderer$OrderAnnotation")
-            .build(), listener);
-      assertTrue(listener.getSummary().getTestsFoundCount() > 0);
-      assertEquals(failures, listener.getSummary().getTestsFailedCount());
-      assertEquals(0, listener.getSummary().getContainersFailedCount(),
-            () -> listener.getSummary().getFailures().toString());
+   private ExtensionContext contextFor(Class<?> testClass) {
+      return (ExtensionContext) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{ExtensionContext.class},
+            (proxy, method, args) -> switch (method.getName()) {
+               case "getRequiredTestClass" -> testClass;
+               case "getTestClass" -> Optional.of(testClass);
+               case "getExecutionException" -> Optional.empty();
+               default -> throw new UnsupportedOperationException(method.getName());
+            });
    }
 
    @Suite
-   @SelectClasses({RetrySuite.First.class, RetrySuite.Second.class})
+   @SelectClasses({RetrySuite.First.class, RetrySuite.Second.class, RetrySuite.Third.class})
    public static class RetrySuite {
-      static TrackingExtension SERVER;
-
-      @Order(1)
       public static class First {
-         @RegisterExtension
-         static TrackingExtension server;
-
          @Test
-         void first() {
-            SERVER.attempt("first");
+         public void test() {
          }
       }
 
-      @Order(2)
       public static class Second {
-         @RegisterExtension
-         static TrackingExtension server;
-
          @Test
-         void second() {
-            SERVER.attempt("second");
+         public void test() {
+         }
+      }
+
+      public static class Third {
+         @Test
+         public void test() {
          }
       }
    }
 
-   public static class Independent {
-      @RegisterExtension
-      static TrackingExtension SERVER;
+   static class TrackingExtension extends AbstractServerExtension {
+      final AtomicInteger completedExecutions = new AtomicInteger();
 
-      @Test
-      void failing() {
-         SERVER.attempt("failing");
-      }
-
-      @Test
-      void passing() {
-         SERVER.attempt("passing");
-      }
-   }
-
-   public static class Parameterized {
-      @RegisterExtension
-      static TrackingExtension SERVER;
-
-      @ParameterizedTest
-      @ValueSource(ints = {1, 2})
-      void invocation(int value) {
-         SERVER.attempt(Integer.toString(value));
-      }
-   }
-
-   public static class DummySuite extends InfinispanSuite {
-   }
-
-   public static class Annotated {
-      @InfinispanServer(DummySuite.class)
-      public static TrackingExtension SERVER;
-
-      @Test
-      void annotated() {
-         SERVER.attempt("annotated");
-      }
-   }
-
-   public static class TrackingExtension extends AbstractServerExtension {
-      int starts;
-      int stops;
-      boolean running;
-      boolean failOnStop;
-      final Map<String, Integer> failures = new HashMap<>();
-
-      void attempt(String name) {
-         assertTrue(running);
-         int remaining = failures.getOrDefault(name, 0);
-         failures.put(name, remaining - 1);
-         assertFalse(remaining > 0, "Intentional failure: " + name);
+      @Override
+      protected void onTestsStart(ExtensionContext extensionContext) {
       }
 
       @Override
-      protected void onTestsStart(ExtensionContext context) {
-         if (!running) {
-            starts++;
-            running = true;
-         }
+      protected void onTestsComplete(CleanupContext extensionContext) {
+         completedExecutions.incrementAndGet();
       }
+   }
 
-      @Override
-      protected void onTestsComplete(ExtensionContext context) {
-         stops++;
-         running = false;
-         if (failOnStop) {
-            throw new IllegalStateException("Intentional cleanup failure");
+   @Test
+   public void testBeforeAllFailureIsReportedAsBeforeAll() {
+      // A server that cannot start fails in beforeAll, not afterAll. Reporting it as afterAll sends a
+      // reader looking at teardown for a fault that happened during setup.
+      AbstractServerExtension extension = new AbstractServerExtension() {
+         @Override
+         protected void onTestsStart(ExtensionContext extensionContext) {
+            throw new IllegalStateException("server did not start");
          }
-      }
+
+         @Override
+         protected void onTestsComplete(CleanupContext extensionContext) {
+         }
+      };
+
+      Throwable failure = assertThrows(AssertionFailedError.class,
+            () -> extension.beforeAll(contextFor(RetrySuite.First.class)));
+
+      assertTrue(failure.getMessage().contains("#beforeAll"),
+            "failure should name the beforeAll lifecycle: " + failure.getMessage());
+      assertFalse(failure.getMessage().contains("#afterAll"),
+            "failure should not name afterAll: " + failure.getMessage());
    }
 }

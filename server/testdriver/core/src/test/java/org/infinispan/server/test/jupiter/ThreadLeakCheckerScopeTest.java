@@ -19,9 +19,10 @@ public class ThreadLeakCheckerScopeTest {
             Thread.currentThread().interrupt();
          }
       }, "docker-java-stream-retry-scope-test");
-      reader.start();
       try {
          try (AutoCloseable first = ThreadLeakChecker.temporarilyIgnoreThreads(t -> t == reader)) {
+            // Readers can appear after retry retention starts.
+            reader.start();
             try (AutoCloseable second = ThreadLeakChecker.temporarilyIgnoreThreads(t -> t == reader)) {
                ThreadLeakChecker.saveInitialThreads();
                assertTrue(ThreadLeakChecker.findLeaks(t -> t == reader).isEmpty());

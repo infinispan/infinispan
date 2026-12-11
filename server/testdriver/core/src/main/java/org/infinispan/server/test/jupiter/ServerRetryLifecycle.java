@@ -19,10 +19,9 @@ final class ServerRetryLifecycle implements AutoCloseable {
    static final String RERUN_FAILING_TESTS_COUNT = "infinispan.server.test.rerunFailingTestsCount";
 
    private final Map<AbstractServerExtension, Set<TestKey>> failedTests = new IdentityHashMap<>();
-   private final Map<AbstractServerExtension, ExtensionContext> deferredExtensions = new IdentityHashMap<>();
+   private final Map<AbstractServerExtension, AbstractServerExtension.CleanupContext> deferredExtensions = new IdentityHashMap<>();
 
    private AutoCloseable threadIgnore;
-   private final Set<Thread> retainedReaders = new HashSet<>();
 
    private record TestKey(Class<?> testClass, Method method, UniqueId.Segment invocation) {
    }
@@ -51,10 +50,7 @@ final class ServerRetryLifecycle implements AutoCloseable {
 
    synchronized boolean deferCleanup(AbstractServerExtension extension, ExtensionContext context) {
       if (failedTests.containsKey(extension)) {
-         deferredExtensions.put(extension, context);
-         retainedReaders.addAll(Thread.getAllStackTraces().keySet().stream()
-               .filter(thread -> thread.getName().startsWith("docker-java-stream-"))
-               .toList());
+         deferredExtensions.put(extension, extension.cleanupContext(context));
          if (threadIgnore == null) {
             threadIgnore = ThreadLeakChecker.temporarilyIgnoreThreads(
                   thread -> thread.getName().startsWith("docker-java-stream-"));
@@ -67,7 +63,12 @@ final class ServerRetryLifecycle implements AutoCloseable {
    synchronized void cleanupCompleted(AbstractServerExtension extension) {
       deferredExtensions.remove(extension);
       if (deferredExtensions.isEmpty()) {
+         boolean deferred = threadIgnore != null;
          stopIgnoringThreads();
+         if (deferred) {
+            ThreadLeakChecker.checkForLeaks("ServerRetryLifecycle",
+                  thread -> thread.isAlive() && thread.getName().startsWith("docker-java-stream"));
+         }
       }
    }
 
@@ -86,7 +87,7 @@ final class ServerRetryLifecycle implements AutoCloseable {
    @Override
    public synchronized void close() {
       List<Throwable> failures = new ArrayList<>();
-      for (Map.Entry<AbstractServerExtension, ExtensionContext> entry : deferredExtensions.entrySet()) {
+      for (Map.Entry<AbstractServerExtension, AbstractServerExtension.CleanupContext> entry : deferredExtensions.entrySet()) {
          try {
             entry.getKey().completeDeferredCleanup(entry.getValue());
          } catch (Throwable t) {
@@ -99,12 +100,12 @@ final class ServerRetryLifecycle implements AutoCloseable {
       stopIgnoringThreads();
       if (deferred) {
          try {
-            ThreadLeakChecker.checkForLeaks("ServerRetryLifecycle", retainedReaders::contains);
+            ThreadLeakChecker.checkForLeaks("ServerRetryLifecycle",
+                  thread -> thread.isAlive() && thread.getName().startsWith("docker-java-stream"));
          } catch (Throwable t) {
             failures.add(t);
          }
       }
-      retainedReaders.clear();
       if (!failures.isEmpty()) {
          RuntimeException exception = new RuntimeException("Failed to clean up server test resources");
          failures.forEach(exception::addSuppressed);

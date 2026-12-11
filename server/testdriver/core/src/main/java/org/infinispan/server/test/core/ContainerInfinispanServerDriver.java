@@ -61,6 +61,7 @@ import org.infinispan.testcontainers.InfinispanGenericContainer;
 import org.infinispan.testing.Ansi;
 import org.infinispan.testing.Exceptions;
 import org.infinispan.testing.Testing;
+import org.infinispan.testing.ThreadLeakChecker;
 import org.infinispan.util.logging.LogFactory;
 import org.testcontainers.containers.BindMode;
 import org.testcontainers.containers.GenericContainer;
@@ -506,6 +507,8 @@ public class ContainerInfinispanServerDriver extends AbstractInfinispanServerDri
       if (image != null) {
          cleanup(image.getDockerImageName());
       }
+      ThreadLeakChecker.checkForLeaks("ContainerInfinispanServerDriver",
+            thread -> thread.isAlive() && thread.getName().startsWith("docker-java-stream"));
       if (leakDetectionLoggingConsumer.leakDetected()) {
          throw new IllegalStateException("Leak detected");
       }

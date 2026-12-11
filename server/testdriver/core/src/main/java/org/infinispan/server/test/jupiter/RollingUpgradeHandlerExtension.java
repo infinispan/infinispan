@@ -89,11 +89,11 @@ public class RollingUpgradeHandlerExtension extends AbstractServerExtension impl
    }
 
    @Override
-   protected void onTestsComplete(ExtensionContext extensionContext) {
+   protected void onTestsComplete(CleanupContext extensionContext) {
       if (handler != null) {
          testServer.afterListeners();
-         if (extensionContext.getExecutionException().isPresent()) {
-            handler.exceptionEncountered(extensionContext.getExecutionException().get());
+         if (extensionContext.executionException() != null) {
+            handler.exceptionEncountered(extensionContext.executionException());
          } else {
             handler.completeUpgrade(true);
          }

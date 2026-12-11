@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.launcher.LauncherSession;
 import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
@@ -33,12 +35,13 @@ import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
 
 @ResourceLock(Resources.SYSTEM_PROPERTIES)
 public class ServerRetryLifecycleIT {
-   @Test
-   public void cacheIsRemovedBetweenAttemptsAndContainersStopAfterRetry() {
+   @ParameterizedTest
+   @ValueSource(booleans = {false, true})
+   public void cacheCleanupAndContainerShutdownWithAndWithoutRetries(boolean retries) {
       String property = "infinispan.server.test.rerunFailingTestsCount";
       String previous = System.getProperty(property);
       Set<Thread> initialReaders = dockerReaders();
-      System.setProperty(property, "1");
+      System.setProperty(property, retries ? "1" : "0");
       RetryFixture.ids = null;
       RetryFixture.containers = null;
       RetryFixture.SERVER = InfinispanServerExtensionBuilder.config("configuration/AuthorizationPropertiesTest.xml")
@@ -54,16 +57,18 @@ public class ServerRetryLifecycleIT {
          assertEquals(1, first.getSummary().getTestsFailedCount());
          assertEquals("Intentional failure after cache creation", first.getSummary().getFailures().get(0)
                .getException().getMessage());
-         assertTrue(RetryFixture.SERVER.getTestServer().isDriverInitialized());
-         assertTrue(RetryFixture.containers.stream().allMatch(InfinispanGenericContainer::isRunning));
+         if (retries) {
+            assertTrue(RetryFixture.SERVER.getTestServer().isDriverInitialized());
+            assertTrue(RetryFixture.containers.stream().allMatch(InfinispanGenericContainer::isRunning));
 
-         var retry = execute(session);
-         assertEquals(0, retry.getSummary().getTotalFailureCount(),
-               () -> retry.getSummary().getFailures().toString());
-         assertEquals(1, retry.getSummary().getTestsSucceededCount());
+            var retry = execute(session);
+            assertEquals(0, retry.getSummary().getTotalFailureCount(),
+                  () -> retry.getSummary().getFailures().toString());
+            assertEquals(1, retry.getSummary().getTestsSucceededCount());
+         }
          assertFalse(RetryFixture.SERVER.getTestServer().isDriverInitialized());
          assertTrue(RetryFixture.containers.stream().noneMatch(InfinispanGenericContainer::isRunning));
-         eventually("Docker log readers must stop after the successful retry", () -> {
+         eventually("Docker log readers must stop after container cleanup", () -> {
             Set<Thread> remaining = dockerReaders();
             remaining.removeAll(initialReaders);
             return remaining.isEmpty();
