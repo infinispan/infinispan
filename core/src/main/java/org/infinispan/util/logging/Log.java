@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import org.infinispan.commons.CacheConfigurationException;
@@ -2532,4 +2533,9 @@ public interface Log extends BasicLogger {
          "a persistent store that is not write-only with passivation, or increase the memory limit, for caches that " +
          "use eviction with asynchronous backups. To synchronize the data again, run a cross-site state transfer.")
    void iracDiscardedUpdatesWithoutEntry(String cacheName, int count);
+
+   @LogMessage(level = WARN)
+   @Message(value = "Deferring join of node %s with persistent UUID %s for cache '%s': " +
+         "the node is not a member of the recovering topology", id = 737)
+   void deferJoinOutsideRecoveringTopology(Address joiner, UUID persistentUUID, String cacheName);
 }
