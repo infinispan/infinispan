@@ -1,0 +1,121 @@
+[id='monitoring-health-actuator_{context}']
+= Monitoring Cluster Health
+The embedded starter contributes a Spring Boot Actuator health indicator that reports the state of the Cache Manager, the health of each cache, and the version that each cluster member runs.
+
+Use this indicator to drive container orchestration probes and to verify in-place rolling upgrades from outside the application process.
+
+.Procedure
+
+. Add the following to your `pom.xml` file:
++
+[source,xml,options="nowrap",subs="attributes+"]
+----
+include::dependencies_maven/sb_actuator.xml[]
+----
++
+. Expose the health endpoint in your `application.properties` file:
++
+[source,properties,options="nowrap",subs="attributes+"]
+----
+management.endpoints.web.exposure.include=health
+management.endpoint.health.show-details=when-authorized
+----
++
+. Poll the `/actuator/health` endpoint.
+
+[IMPORTANT]
+====
+The health details include the address and the version of every cluster member, the physical addresses of the local node, and the names of your caches.
+Restrict the endpoint to callers that you authenticate and authorize, for example with the `when-authorized` policy and the `management.endpoint.health.roles` property, or expose the management port on a trusted network only.
+Set `management.endpoint.health.show-details` to `always` only when every caller that can reach the endpoint is allowed to learn the topology of your cluster.
+====
+
+.Verification
+
+The `infinispanEmbedded` component reports details such as the following:
+
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/spring_boot_embedded_health.json[]
+----
+
+The `members` array and the `rolling_upgrade` flag mirror the `GET /v2/cluster/members` endpoint of {brandname} Server, so the same tooling can verify an upgrade in both deployment modes.
+Each member advertises its own version, so {brandname} resolves the addresses and the versions from the local cluster view.
+By default, polling the endpoint sends no cluster-wide request and never blocks when a member is unreachable.
+
+[NOTE]
+====
+The `version` detail at the top level is the full version of the local node, such as `16.4.0.Final`.
+The `version` detail of each member is the `major.minor.patch` version that the address of the member advertises, such as `16.4.0`.
+The top-level `physical_addresses` detail lists the addresses of the local node.
+====
+
+Only a node knows the addresses it listens on, so the `physical_addresses` of each member are left out of the `members` array unless you ask for them.
+Set `infinispan.embedded.health.membership.physical-addresses` to `true` to include them:
+
+[source,properties,options="nowrap",subs="attributes+"]
+----
+infinispan.embedded.health.membership.physical-addresses=true
+infinispan.embedded.health.membership.timeout=3s
+----
+
+{brandname} then resolves them the same way the server endpoint does, by asking every node for its own addresses with a cluster-wide request.
+
+[IMPORTANT]
+====
+Enabling this setting makes each poll of the health endpoint send a cluster-wide request, so do not enable it for a liveness-style probe that runs frequently.
+A member that does not answer within `infinispan.embedded.health.membership.timeout`, which defaults to three seconds, is reported with an empty `physical_addresses` list instead of failing the health check, so polling cannot hang while a member is unreachable.
+====
+
+The indicator maps the health of the cluster onto the status of the component as follows:
+
+|===
+|Cluster health |Status
+
+|`HEALTHY`
+|`UP`
+
+|`HEALTHY_REBALANCING`
+|`UP`
+
+|`INITIALIZING`
+|`OUT_OF_SERVICE`
+
+|`DEGRADED`
+|`DOWN`
+
+|`FAILED`
+|`DOWN`
+|===
+
+A rebalancing cluster continues to serve requests, so the default mapping keeps the application up for the duration of a rolling upgrade.
+Set `infinispan.embedded.health.rebalancing-status` to `OUT_OF_SERVICE` or to `DOWN` if you want readiness probes to remove the node from the load balancer while the cluster rebalances.
+
+A Cache Manager that is not running yet, or that is shutting down, cannot report the health of the cluster.
+The indicator maps the state of the Cache Manager itself onto the status of the component as follows:
+
+|===
+|Cache Manager status |Status
+
+|`RUNNING`
+|Derived from the health of the cluster, as above
+
+|`INSTANTIATED`, `INITIALIZING`, `STOPPING`, `TERMINATED`
+|`OUT_OF_SERVICE`
+
+|`FAILED`
+|`DOWN`
+|===
+
+Starting up and shutting down are states that every restart passes through, so they are reported as `OUT_OF_SERVICE` rather than as `DOWN`.
+Only a Cache Manager that failed a lifecycle transition is `DOWN`, which keeps an orchestrator from restarting a node that is already stopping on purpose.
+
+[TIP]
+====
+Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `management.health.infinispan.enabled` to `false` to disable the built-in indicator and register your own bean instead.
+Setting `management.health.defaults.enabled` to `false` disables this indicator along with every other one.
+====
+
+[role="_additional-resources"]
+.Additional resources
+* link:#spring-application-properties[Application Properties]
