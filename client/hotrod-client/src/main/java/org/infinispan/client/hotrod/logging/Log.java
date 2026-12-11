@@ -133,6 +133,9 @@ public interface Log extends BasicLogger {
    @Message(value = "Invalid max_retries (value=%s). Value should be greater or equal than zero.", id = 4029)
    CacheConfigurationException invalidMaxRetries(int retriesPerServer);
 
+   @Message(value = "Invalid long_running_operation_timeout (value=%d). Value should be greater than zero.", id = 4135)
+   CacheConfigurationException invalidLongRunningOperationTimeout(int timeout);
+
    @Message(value = "Cannot enable authentication without specifying either a username, a token, a client Subject or a CallbackHandler", id = 4030)
    CacheConfigurationException invalidAuthenticationConfiguration();
 
