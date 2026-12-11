@@ -1,11 +1,10 @@
 package org.infinispan.testing;
 
+import java.lang.annotation.Annotation;
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.Set;
-
-import org.junit.platform.commons.annotation.Testable;
-import org.junit.platform.commons.support.AnnotationSupport;
 
 /**
  * Detects which test framework a test class is written for.
@@ -15,10 +14,17 @@ import org.junit.platform.commons.support.AnnotationSupport;
  * frameworks, so each engine only picks up its own annotations. This helper is for the few code paths that cannot be
  * expressed with annotations (e.g. TestNG keeps test instances alive forever and Jupiter does not) and to fail fast if
  * a class accidentally declares tests for both engines, which would make it run twice.
+ * <p>
+ * The annotations are matched by name rather than with direct class references: Jupiter-only modules do not have TestNG
+ * on their test classpath (and TestNG-only modules may not have Jupiter), and loading this class must not fail there.
  */
 public enum TestFramework {
    TESTNG,
    JUPITER;
+
+   private static final String TESTNG_TEST = "org.testng.annotations.Test";
+   // @Test, @TestFactory, @TestTemplate, @RepeatedTest and @ParameterizedTest are all meta-annotated with @Testable
+   private static final String JUPITER_TEST = "org.junit.platform.commons.annotation.Testable";
 
    /**
     * @return the framework the given test class is written for; defaults to {@link #TESTNG} for classes that do not
@@ -46,17 +52,39 @@ public enum TestFramework {
       for (Class<?> iface : type.getInterfaces()) {
          scan(iface, visited, found);
       }
-      if (type.isAnnotationPresent(org.testng.annotations.Test.class)) {
+      if (hasAnnotation(type, TESTNG_TEST)) {
          found[0] = true;
       }
       for (Method method : type.getDeclaredMethods()) {
-         if (method.isAnnotationPresent(org.testng.annotations.Test.class)) {
+         if (hasAnnotation(method, TESTNG_TEST)) {
             found[0] = true;
          }
-         // @Test, @TestFactory, @TestTemplate, @RepeatedTest and @ParameterizedTest are all meta-annotated
-         if (AnnotationSupport.isAnnotated(method, Testable.class)) {
+         if (hasAnnotation(method, JUPITER_TEST)) {
             found[1] = true;
          }
       }
+   }
+
+   private static boolean hasAnnotation(AnnotatedElement element, String annotationName) {
+      try {
+         return hasAnnotation(element, annotationName, new HashSet<>());
+      } catch (LinkageError | RuntimeException e) {
+         // An annotation type is not available on this module's test classpath, so it cannot be present
+         return false;
+      }
+   }
+
+   private static boolean hasAnnotation(AnnotatedElement element, String annotationName,
+         Set<Class<? extends Annotation>> visited) {
+      for (Annotation annotation : element.getAnnotations()) {
+         Class<? extends Annotation> annotationType = annotation.annotationType();
+         if (annotationType.getName().equals(annotationName)) {
+            return true;
+         }
+         if (visited.add(annotationType) && hasAnnotation(annotationType, annotationName, visited)) {
+            return true;
+         }
+      }
+      return false;
    }
 }
