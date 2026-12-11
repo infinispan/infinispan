@@ -63,6 +63,7 @@ import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.commons.util.EnumUtil;
 import org.infinispan.commons.util.InfinispanCollections;
 import org.infinispan.commons.util.Version;
+import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.configuration.cache.Configuration;
 import org.infinispan.configuration.cache.Configurations;
 import org.infinispan.configuration.cache.ExpirationConfiguration;
@@ -890,6 +891,53 @@ public class CacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache<K, V>
          if (log.isDebugEnabled()) log.debug("Caught exception while doing putForExternalRead()", e);
       } finally {
          resumePreviousOngoingTransaction(ongoingTransaction, "Had problems trying to resume a transaction after putForExternalRead()");
+      }
+   }
+
+   @Override
+   public final CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      return putForExternalReadAsync(key, value, EnumUtil.EMPTY_BIT_SET);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit) {
+      return putForExternalReadAsync(key, value, lifespan, lifespanUnit, defaultMetadata.maxIdle(), MILLISECONDS);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdleTime, TimeUnit idleTimeUnit) {
+      Metadata metadata = new EmbeddedMetadata.Builder()
+            .lifespan(lifespan, lifespanUnit)
+            .maxIdle(maxIdleTime, idleTimeUnit).build();
+      return putForExternalReadAsync(key, value, metadata);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      Metadata merged = applyDefaultMetadata(metadata);
+      return putForExternalReadAsync(key, value, merged, EnumUtil.EMPTY_BIT_SET);
+   }
+
+   final CompletableFuture<Void> putForExternalReadAsync(K key, V value, long explicitFlags) {
+      return putForExternalReadAsync(key, value, defaultMetadata, explicitFlags);
+   }
+
+   final CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata, long explicitFlags) {
+      Transaction ongoingTransaction = null;
+      try {
+         ongoingTransaction = suspendOngoingTransactionIfExists();
+         // if the entry exists then this should be a no-op.
+         // The invocation context is created before the transaction is resumed, so the write is not part of it.
+         return putIfAbsentAsync(key, value, metadata, EnumUtil.mergeBitSets(PFER_FLAGS, explicitFlags), nonTxContextBuilder)
+               .handle((ignore, t) -> {
+                  if (t != null && log.isDebugEnabled()) log.debug("Caught exception while doing putForExternalReadAsync()", t);
+                  return null;
+               });
+      } catch (Exception e) {
+         if (log.isDebugEnabled()) log.debug("Caught exception while doing putForExternalReadAsync()", e);
+         return CompletableFutures.completedNull();
+      } finally {
+         resumePreviousOngoingTransaction(ongoingTransaction, "Had problems trying to resume a transaction after putForExternalReadAsync()");
       }
    }
 

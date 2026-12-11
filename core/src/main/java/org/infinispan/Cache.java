@@ -134,6 +134,61 @@ public interface Cache<K, V> extends BasicCache<K, V>, BatchingCache, FilteringL
    void putForExternalRead(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit);
 
    /**
+    * Asynchronous version of {@link #putForExternalRead(Object, Object)}, with the same semantics: it never overwrites
+    * an existing entry, does not invalidate the key on other nodes, is not part of any ongoing transaction, and
+    * failures are silent.
+    * <p>
+    * The returned future completes at the point where {@link #putForExternalRead(Object, Object)} would return, so it
+    * does not wait for the asynchronous replication to other nodes. Failures of the write are logged at debug level
+    * and the future completes normally.
+    * <p>
+    * The default implementation invokes {@link #putForExternalRead(Object, Object)} on the calling thread;
+    * implementations should override it with a non-blocking one.
+    *
+    * @param key   key with which the specified value is to be associated.
+    * @param value value to be associated with the specified key.
+    * @return a future that completes when the operation completes
+    * @since 16.4
+    */
+   default CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      putForExternalRead(key, value);
+      return CompletableFuture.completedFuture(null);
+   }
+
+   /**
+    * An overloaded form of {@link #putForExternalReadAsync(Object, Object)}, which takes in lifespan parameters.
+    *
+    * @param key      key to use
+    * @param value    value to store
+    * @param lifespan lifespan of the entry.  Negative values are interpreted as unlimited lifespan.
+    * @param unit     unit of measurement for the lifespan
+    * @return a future that completes when the operation completes
+    * @since 16.4
+    */
+   default CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit unit) {
+      putForExternalRead(key, value, lifespan, unit);
+      return CompletableFuture.completedFuture(null);
+   }
+
+   /**
+    * An overloaded form of {@link #putForExternalReadAsync(Object, Object)}, which takes in lifespan parameters.
+    *
+    * @param key          key to use
+    * @param value        value to store
+    * @param lifespan     lifespan of the entry.  Negative values are interpreted as unlimited lifespan.
+    * @param lifespanUnit time unit for lifespan
+    * @param maxIdle      the maximum amount of time this key is allowed to be idle for before it is considered as
+    *                     expired
+    * @param maxIdleUnit  time unit for max idle time
+    * @return a future that completes when the operation completes
+    * @since 16.4
+    */
+   default CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit) {
+      putForExternalRead(key, value, lifespan, lifespanUnit, maxIdle, maxIdleUnit);
+      return CompletableFuture.completedFuture(null);
+   }
+
+   /**
     * Evicts an entry from the memory of the cache.  Note that the entry is <i>not</i> removed from any configured cache
     * stores or any other caches in the cluster (if used in a clustered mode).  Use {@link #remove(Object)} to remove an
     * entry from the entire cache system.
