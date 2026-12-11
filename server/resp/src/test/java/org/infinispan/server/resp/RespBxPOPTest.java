@@ -2,48 +2,62 @@ package org.infinispan.server.resp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.infinispan.server.resp.test.RespTestingUtil.ADMIN;
 import static org.infinispan.server.resp.test.RespTestingUtil.assertWrongType;
+import static org.infinispan.test.TestingUtil.extractInterceptorChain;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.infinispan.Cache;
+import org.infinispan.commands.functional.ReadWriteKeyCommand;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.commons.util.concurrent.CompletionStages;
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.context.InvocationContext;
+import org.infinispan.interceptors.DDAsyncInterceptor;
+import org.infinispan.multimap.impl.function.list.PollFunction;
 import org.infinispan.notifications.Listener;
 import org.infinispan.notifications.cachelistener.CacheNotifier;
 import org.infinispan.notifications.cachelistener.CacheNotifierImpl;
 import org.infinispan.notifications.cachelistener.annotation.CacheEntryCreated;
 import org.infinispan.notifications.cachelistener.annotation.CacheEntryModified;
 import org.infinispan.notifications.cachelistener.event.CacheEntryEvent;
+import org.infinispan.security.Security;
 import org.infinispan.server.resp.commands.list.blocking.AbstractBlockingPop;
 import org.infinispan.server.resp.commands.list.blocking.BLMOVEM;
 import org.infinispan.test.TestingUtil;
+import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
 import io.lettuce.core.KeyValue;
 import io.lettuce.core.LMPopArgs;
+import io.lettuce.core.LMoveArgs;
 import io.lettuce.core.RedisCommandExecutionException;
 import io.lettuce.core.RedisFuture;
+import io.lettuce.core.TransactionResult;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.async.RedisAsyncCommands;
 import io.lettuce.core.api.sync.RedisCommands;
 import io.lettuce.core.codec.RedisCodec;
 import io.lettuce.core.codec.StringCodec;
 import io.lettuce.core.output.ArrayOutput;
+import io.lettuce.core.output.StatusOutput;
 import io.lettuce.core.protocol.CommandArgs;
 import io.lettuce.core.protocol.ProtocolKeyword;
 
@@ -822,4 +836,250 @@ public class RespBxPOPTest extends SingleNodeRespBaseTest {
       assertThat(execResult).hasSize(1);
       assertThat((List<Object>) execResult.get(0)).isEmpty();
    }
+
+   // BLMOVE tests
+
+   private RedisFuture<String> blmoveAsync(String source, String dest, LMoveArgs args, double timeout) {
+      RedisAsyncCommands<String, String> async = newConnection().async();
+      return registerListener(() -> async.blmove(source, dest, args, timeout));
+   }
+
+   public void testBLMOVE() throws Exception {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      LMoveArgs args = isRight() ? LMoveArgs.Builder.rightLeft() : LMoveArgs.Builder.leftRight();
+      RedisFuture<String> cf = blmoveAsync("blm-src", "blm-dst", args, 0);
+      redis.rpush("blm-src", "a", "b", "c");
+      String expected = isRight() ? "c" : "a";
+      assertThat(cf.get(10, TimeUnit.SECONDS)).isEqualTo(expected);
+      assertThat(redis.lrange("blm-src", 0, -1)).containsExactly(isRight() ? new String[]{"a", "b"} : new String[]{"b", "c"});
+      assertThat(redis.lrange("blm-dst", 0, -1)).containsExactly(expected);
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVEWithExistingData() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      redis.rpush("blm-exist-src", "a", "b", "c");
+      redis.rpush("blm-exist-dst", "x");
+      assertThat(redis.blmove("blm-exist-src", "blm-exist-dst", LMoveArgs.Builder.rightLeft(), 0)).isEqualTo("c");
+      assertThat(redis.lrange("blm-exist-src", 0, -1)).containsExactly("a", "b");
+      assertThat(redis.lrange("blm-exist-dst", 0, -1)).containsExactly("c", "x");
+   }
+
+   public void testBLMOVESameListRotates() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      redis.rpush("blm-rot", "a", "b", "c");
+      assertThat(redis.blmove("blm-rot", "blm-rot", LMoveArgs.Builder.leftRight(), 0)).isEqualTo("a");
+      assertThat(redis.lrange("blm-rot", 0, -1)).containsExactly("b", "c", "a");
+   }
+
+   public void testBLMOVETimeout() throws Exception {
+      RedisFuture<String> cf = blmoveAsync("blm-to-src", "blm-to-dst", LMoveArgs.Builder.leftRight(), 1);
+      timeService.advance(TimeUnit.SECONDS.toMillis(2));
+      eventually(cf::isDone);
+      assertThat(cf.get()).isNull();
+      assertThat(redisConnection.sync().exists("blm-to-dst")).isZero();
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVEFractionalTimeout() throws Exception {
+      // Like BLPOP/BLMPOP, the BLMOVE timeout is a double
+      RedisFuture<String> cf = blmoveAsync("blm-frac-src", "blm-frac-dst", LMoveArgs.Builder.leftRight(), 0.5);
+      assertThat(cf.isDone()).isFalse();
+      timeService.advance(TimeUnit.SECONDS.toMillis(1));
+      eventually(cf::isDone);
+      assertThat(cf.get()).isNull();
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVESubMillisecondTimeoutExpires() throws Exception {
+      // A positive timeout below 1ms is rounded up, not truncated to 0 (which would block forever)
+      RedisFuture<String> cf = blmoveAsync("blm-subms-src", "blm-subms-dst", LMoveArgs.Builder.leftRight(), 0.0001);
+      timeService.advance(TimeUnit.SECONDS.toMillis(1));
+      eventually(cf::isDone);
+      assertThat(cf.get()).isNull();
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVETimeoutOutOfRange() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      RedisCodec<String, String> codec = StringCodec.UTF8;
+      for (String timeout : new String[]{"+inf", "1e300"}) {
+         assertThatThrownBy(() -> redis.dispatch(BLMOVE_CMD, new StatusOutput<>(codec),
+               new CommandArgs<>(codec).addKey("blm-oor-src").addKey("blm-oor-dst").add("LEFT").add("RIGHT").add(timeout)))
+               .isInstanceOf(RedisCommandExecutionException.class)
+               .hasMessageContaining("ERR timeout is out of range");
+      }
+   }
+
+   public void testBLMOVEDestinationBecomesWrongTypeWhileBlocked() throws Exception {
+      // Like Redis, a blocked BLMOVE fails with WRONGTYPE when the destination is no longer a list
+      RedisCommands<String, String> redis = redisConnection.sync();
+      RedisFuture<String> cf = blmoveAsync("blm-dwt-src", "blm-dwt-dst", LMoveArgs.Builder.leftRight(), 0);
+      redis.set("blm-dwt-dst", "value");
+      redis.rpush("blm-dwt-src", "a");
+      assertThatThrownBy(() -> cf.get(10, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .hasMessageContaining("WRONGTYPE");
+      assertThat(redis.lrange("blm-dwt-src", 0, -1)).containsExactly("a");
+      assertThat(redis.get("blm-dwt-dst")).isEqualTo("value");
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVESourceBecomesWrongTypeKeepsBlocking() throws Exception {
+      // Like Redis, a blocked BLMOVE keeps waiting when the source is overwritten with a non-list
+      RedisCommands<String, String> redis = redisConnection.sync();
+      RedisFuture<String> cf = blmoveAsync("blm-swt-src", "blm-swt-dst", LMoveArgs.Builder.leftRight(), 0);
+      redis.set("blm-swt-src", "value");
+      assertThat(cf.isDone()).isFalse();
+      redis.del("blm-swt-src");
+      redis.rpush("blm-swt-src", "a");
+      assertThat(cf.get(10, TimeUnit.SECONDS)).isEqualTo("a");
+      assertThat(redis.lrange("blm-swt-dst", 0, -1)).containsExactly("a");
+      verifyListenerUnregistered();
+   }
+
+   public void testBLMOVETimeoutDuringAttemptRepliesWithAttemptResult() throws Exception {
+      // A timeout that fires while an attempt is moving an element must not reply nil: that attempt decides the reply
+      if (simpleCache) throw new SkipException("Simple caches have no interceptor chain to hold the poll");
+      RedisCommands<String, String> redis = redisConnection.sync();
+      HoldNonEmptyPoll hold = Security.doAs(ADMIN, () -> {
+         HoldNonEmptyPoll interceptor = new HoldNonEmptyPoll();
+         extractInterceptorChain(cache).addInterceptor(interceptor, 0);
+         return interceptor;
+      });
+      try {
+         CompletableFuture<String> cf = blmoveAsync("blm-tda-src", "blm-tda-dst", LMoveArgs.Builder.leftRight(), 0.5)
+               .toCompletableFuture();
+         redis.rpush("blm-tda-src", "a");
+         // The attempt took "a" from the source and is held before pushing it to the destination
+         hold.reached().get(10, TimeUnit.SECONDS);
+         // The timeout fires while the attempt is held: the listener goes away, so no further attempt starts
+         verifyListenerUnregistered();
+         assertThat(cf).isNotCompleted();
+         hold.release();
+
+         assertThat(cf).succeedsWithin(10, TimeUnit.SECONDS).isEqualTo("a");
+         assertThat(redis.lrange("blm-tda-src", 0, -1)).as("source").isEmpty();
+         assertThat(redis.lrange("blm-tda-dst", 0, -1)).as("destination").containsExactly("a");
+      } finally {
+         Security.doAs(ADMIN, () -> extractInterceptorChain(cache).removeInterceptor(HoldNonEmptyPoll.class));
+      }
+   }
+
+   public void testBLMOVENegativeTimeout() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      assertThatThrownBy(() -> redis.blmove("blm-neg-src", "blm-neg-dst", LMoveArgs.Builder.leftRight(), -1))
+            .isInstanceOf(RedisCommandExecutionException.class)
+            .hasMessageContaining("ERR value is out of range, must be positive");
+   }
+
+   public void testBLMOVEInvalidDirection() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      RedisCodec<String, String> codec = StringCodec.UTF8;
+      assertThatThrownBy(() -> redis.dispatch(BLMOVE_CMD, new StatusOutput<>(codec),
+            new CommandArgs<>(codec).addKey("blm-dir-src").addKey("blm-dir-dst").add("UP").add("RIGHT").add("0")))
+            .isInstanceOf(RedisCommandExecutionException.class)
+            .hasMessageContaining("ERR syntax error");
+   }
+
+   public void testBLMOVERejectsCountArguments() {
+      // Unlike BLMOVEM, BLMOVE takes no COUNT|EXACTLY block
+      RedisCommands<String, String> redis = redisConnection.sync();
+      RedisCodec<String, String> codec = StringCodec.UTF8;
+      assertThatThrownBy(() -> redis.dispatch(BLMOVE_CMD, new StatusOutput<>(codec),
+            new CommandArgs<>(codec).addKey("blm-cnt-src").addKey("blm-cnt-dst")
+                  .add("LEFT").add("RIGHT").add("0").add("COUNT").add("2").add("OBO")))
+            .isInstanceOf(RedisCommandExecutionException.class)
+            .hasMessageContaining("ERR wrong number of arguments for 'blmove' command");
+   }
+
+   public void testBLMOVEWrongTypeSource() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      assertWrongType(() -> redis.set("blm-wt-src", "value"),
+            () -> redis.blmove("blm-wt-src", "blm-wt-dst", LMoveArgs.Builder.leftRight(), 0));
+   }
+
+   public void testBLMOVEInsideMulti() {
+      // Inside MULTI a blocking command must not block: empty source replies nil immediately
+      RedisCommands<String, String> redis = redisConnection.sync();
+      redis.rpush("blm-multi-full", "a");
+      redis.multi();
+      redis.blmove("blm-multi-empty", "blm-multi-dst", LMoveArgs.Builder.leftRight(), 0);
+      redis.blmove("blm-multi-full", "blm-multi-dst", LMoveArgs.Builder.leftRight(), 0);
+      TransactionResult execResult = redis.exec();
+      assertThat(execResult).hasSize(2);
+      assertThat((String) execResult.get(0)).isNull();
+      assertThat((String) execResult.get(1)).isEqualTo("a");
+      assertThat(redis.lrange("blm-multi-dst", 0, -1)).containsExactly("a");
+   }
+
+   /**
+    * Interceptor that holds back the reply of one list poll.
+    *
+    * <p>
+    * The first poll that removes elements from a list has its reply held until {@link #release()} is called. The
+    * elements are already out of the list while the reply is held, and the caller sees the poll as still running.
+    * Polls that remove nothing, later polls and every other command pass through without delay.
+    * </p>
+    *
+    * <p>
+    * Instances are single use and safe to use from the test thread while the cache's threads run the commands.
+    * </p>
+    */
+   static class HoldNonEmptyPoll extends DDAsyncInterceptor {
+      private final AtomicBoolean armed = new AtomicBoolean(true);
+      private final CompletableFuture<Void> reached = new CompletableFuture<>();
+      private final CompletableFuture<Void> release = new CompletableFuture<>();
+
+      /**
+       * Signals that a poll is being held.
+       *
+       * <p>The returned future completes once a poll has removed elements and its reply is being held. It never
+       * completes when no poll removes elements, and it never completes exceptionally.</p>
+       *
+       * @return a future that completes when a poll's reply starts being held
+       */
+      CompletableFuture<Void> reached() {
+         return reached;
+      }
+
+      /**
+       * Lets the held poll reply.
+       *
+       * <p>The held poll then replies with the elements it removed. Calling this before any poll is held makes the
+       * first poll that removes elements reply without delay. Calling it more than once has no further effect.</p>
+       */
+      void release() {
+         release.complete(null);
+      }
+
+      @Override
+      public Object visitReadWriteKeyCommand(InvocationContext ctx, ReadWriteKeyCommand command) throws Throwable {
+         if (!(command.getFunction() instanceof PollFunction)) {
+            return invokeNext(ctx, command);
+         }
+         return invokeNextThenApply(ctx, command, (rCtx, rCommand, rv) -> {
+            if (!(rv instanceof Collection<?> polled) || polled.isEmpty() || !armed.compareAndSet(true, false)) {
+               return rv;
+            }
+            reached.complete(null);
+            // The elements are already out of the source; only the reply to the caller waits
+            return asyncValue(release.thenApply(ignore -> rv));
+         });
+      }
+   }
+
+   private static final ProtocolKeyword BLMOVE_CMD = new ProtocolKeyword() {
+      private final byte[] bytes = "BLMOVE".getBytes(StandardCharsets.US_ASCII);
+
+      @Override
+      public byte[] getBytes() {
+         return bytes;
+      }
+
+      @Override
+      public String name() {
+         return "BLMOVE";
+      }
+   };
 }
