@@ -26,7 +26,22 @@ Where accesses are counted depends on how requests reach the cluster:
 * Hot Rod clients send most requests directly to the owners of each key, so the owners report the keys that they hold.
 * REST, RESP, and Memcached clients can send requests to any node, so the accesses to a key are spread across the nodes that receive them.
 
-To find the hot keys of the whole cluster, combine the results from every node.
+== Cluster view
+
+The REST API reports the hot keys of a single node or of the whole cluster.
+For the whole cluster, the node that receives the request combines the results from every node in two steps:
+
+. Every node returns its access counts and its most frequently accessed keys.
+. Every node counts each key that any node returned, including keys that are not among its own most frequent keys.
+
+The node that receives the request adds the counts together and lists the most frequently accessed keys.
+The second step matters when the accesses to a key are spread across nodes: a key that is frequent on one node and less frequent on others is listed with the accesses from all of them, not only from the nodes that ranked it.
+
+The cluster view has the same accuracy as a single node.
+With `top-k` set to 10, a key that receives more than 1/11 (about 9%) of the accesses in the cluster receives more than 1/11 of the accesses on at least one node, so that node very likely returns it in the first step.
+A key below that share whose accesses are spread evenly across nodes may not be returned by any node, and is then not listed.
+
+The access counts of each node are read at slightly different times, and accesses that happen while the request runs may or may not be included.
 
 == Accuracy and memory
 

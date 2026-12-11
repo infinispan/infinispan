@@ -104,6 +104,16 @@ public final class DefaultHotKeyTracker implements HotKeyTracker {
       return limit(writes.topKeys(), TrackerSegments.requireValidLimit(n));
    }
 
+   @Override
+   public long[] readCounts(List<?> keys) {
+      return reads.count(keys);
+   }
+
+   @Override
+   public long[] writeCounts(List<?> keys) {
+      return writes.count(keys);
+   }
+
    private static List<HeavyKeeper.KeyFrequency<Object>> limit(List<HeavyKeeper.KeyFrequency<Object>> keys, int n) {
       return keys.size() <= n ? keys : keys.subList(0, n);
    }

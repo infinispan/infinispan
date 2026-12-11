@@ -190,4 +190,12 @@ public interface RestContainerClient {
     * @param values the new value(s) to apply
     */
    CompletionStage<RestResponse> updateGlobalConfigurationAttribute(String attribute, String... values);
+
+   /**
+    * Obtains the access counts of every cache that tracks hot keys, per node, with imbalance scores.
+    *
+    * @param cluster {@code true} for every member, {@code false} for the node that receives the request
+    * @return the overview, as JSON
+    */
+   CompletionStage<RestResponse> hotKeys(boolean cluster);
 }

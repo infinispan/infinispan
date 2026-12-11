@@ -203,4 +203,11 @@ public interface Log extends BasicLogger {
    @LogMessage(level = INFO)
    @Message(value = "Update schema finished", id = 12054)
    void updateSchemaFinished();
+
+   @LogMessage(level = WARN)
+   @Message(value = "Failed to convert a hot key of cache '%s'; rendering it as hex instead", id = 12057)
+   void hotKeyConversionFailed(String cacheName, @Cause Throwable t);
+
+   @Message(value = "Hot key tracking is not enabled for cache '%s'", id = 12058)
+   NoSuchElementException hotKeysNotEnabled(String cacheName);
 }
