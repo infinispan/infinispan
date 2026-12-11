@@ -3,6 +3,7 @@ package org.infinispan.topology;
 import static java.util.Collections.singletonList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -125,18 +126,22 @@ public class ClusterCacheStatusTest extends AbstractInfinispanTest {
       verifyNoMoreInteractions(topologyManager);
    }
 
-   @DataProvider
-   public Object[][] recoveryCacheModes() {
-      return new Object[][]{{CacheMode.DIST_SYNC}, {CacheMode.REPL_SYNC}};
-   }
-
    /**
-    * A node without state must not join while the members restored from persistent state have not yet confirmed the
+    * An outsider must not join while the members restored from persistent state have not yet confirmed the
     * stable topology. The coordinator rejects it with an empty response, and the joiner is responsible for retrying.
     * Once every member confirms, the retried join is accepted and starts a rebalance.
     */
-   @Test(dataProvider = "recoveryCacheModes")
-   public void testJoinerWithoutStateRetriesAfterStableTopologyConfirmation(CacheMode cacheMode) throws Exception {
+   @DataProvider(name = "recoveryJoiners")
+   public Object[][] recoveryJoiners() {
+      return new Object[][] {
+            {CacheMode.DIST_SYNC, "none"}, {CacheMode.REPL_SYNC, "none"},
+            {CacheMode.DIST_SYNC, "matching"}, {CacheMode.REPL_SYNC, "matching"},
+            {CacheMode.DIST_SYNC, "different"}, {CacheMode.REPL_SYNC, "different"},
+      };
+   }
+
+   @Test(dataProvider = "recoveryJoiners")
+   public void testOutsiderRetriesAfterStableTopologyConfirmation(CacheMode cacheMode, String savedState) throws Exception {
       ConsistentHashFactory<?> factory = cacheMode.isDistributed()
             ? DefaultConsistentHashFactory.getInstance()
             : ReplicatedConsistentHashFactory.getInstance();
@@ -146,7 +151,27 @@ public class ClusterCacheStatusTest extends AbstractInfinispanTest {
       ConsistentHash ch = factory.create(2, 8, List.of(A, B), Map.of(A, 1.0f, B, 1.0f));
       ch.toScopedState(state, a -> makeJoinInfo(a).getPersistentUUID());
       status = createCacheStatus(Optional.of(state));
+      Optional<Integer> checksum = switch (savedState) {
+         case "matching" -> Optional.of(state.getChecksum());
+         case "different" -> Optional.of(state.getChecksum() + 1);
+         default -> Optional.empty();
+      };
+      CacheJoinInfo outsider = new CacheJoinInfo(factory, 8, 2, 1000, cacheMode, 1.0f,
+            makeJoinInfo(C).getPersistentUUID(), checksum);
+      if ("different".equals(savedState)) {
+         assertThrows(CacheJoinException.class, () -> status.doJoin(C, outsider));
+         assertFalse(status.getExpectedMembers().contains(C));
+         // Rejection must not prevent the legitimate members from recovering their topology.
+         for (Address member : List.of(A, B)) {
+            status.doJoin(member, new CacheJoinInfo(factory, 8, 2, 1000, cacheMode, 1.0f,
+                  makeJoinInfo(member).getPersistentUUID(), Optional.of(state.getChecksum())));
+         }
+         assertTrue(status.getCurrentTopology().wasTopologyRestoredFromState());
+         return;
+      }
       when(topologyManager.isRebalancingEnabled()).thenReturn(true);
+      assertTrue(status.doJoin(C, outsider).isEmpty());
+      assertFalse(status.getExpectedMembers().contains(C));
 
       for (Address member : List.of(A, B)) {
          status.doJoin(member, new CacheJoinInfo(factory, 8, 2, 1000, cacheMode, 1.0f,
@@ -155,25 +180,23 @@ public class ClusterCacheStatusTest extends AbstractInfinispanTest {
       CacheTopology restoredTopology = status.getCurrentTopology();
       assertTrue(restoredTopology.wasTopologyRestoredFromState());
 
-      // C has no state. It joins while the stable topology confirmations from A and B are still in flight.
-      CacheJoinInfo joinerWithoutState = new CacheJoinInfo(factory, 8, 2, 1000, cacheMode, 1.0f,
-            makeJoinInfo(C).getPersistentUUID(), Optional.empty());
-      assertTrue(status.doJoin(C, joinerWithoutState).isEmpty());
+      // C is outside the saved topology, regardless of whether it carries a state checksum.
+      assertTrue(status.doJoin(C, outsider).isEmpty());
       assertFalse(status.getExpectedMembers().contains(C));
       assertEquals(restoredTopology, status.getCurrentTopology());
 
       // B has not confirmed yet, so the recovery is still in progress and C is rejected again.
       status.stableTopologyInstallConfirmation(
             new StableTopologyConfirmationCollector.StableTopologyConfirmationResult(Set.of(B)));
-      assertTrue(status.doJoin(C, joinerWithoutState).isEmpty());
+      assertTrue(status.doJoin(C, outsider).isEmpty());
       assertFalse(status.getExpectedMembers().contains(C));
       assertEquals(restoredTopology, status.getCurrentTopology());
 
-      // Every member confirmed: the stable topology is committed and C's retry is accepted.
+      // Every member confirmed. C retries with its original join information.
       status.stableTopologyInstallConfirmation(
             new StableTopologyConfirmationCollector.StableTopologyConfirmationResult(Set.of()));
       assertFalse(status.getStableTopology().wasTopologyRestoredFromState());
-      assertFalse(status.doJoin(C, joinerWithoutState).isEmpty());
+      assertFalse(status.doJoin(C, outsider).isEmpty());
 
       assertEquals(CacheTopology.Phase.READ_OLD_WRITE_ALL, status.getCurrentTopology().getPhase());
       assertEquals(List.of(A, B, C), status.getCurrentTopology().getPendingCH().getMembers());

@@ -840,6 +840,17 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
             } else if (persistentState.get().getChecksum() != joinInfo.getPersistentStateChecksum().get()) {
                throw CLUSTER.nodeWithIncompatibleStateJoiningCache(joiner, cacheName);
             }
+            // Matching state does not imply membership in the saved topology. Let outsiders retry
+            // after recovery, while preserving the existing checksum mismatch exception above.
+            if (joinInfo.getPersistentStateChecksum().isPresent() &&
+                  (status == ComponentStatus.INSTANTIATED || isRestoringStableTopology())) {
+               PersistedConsistentHash<?> persisted = joinInfo.getConsistentHashFactory()
+                     .fromPersistentState(persistentState.get(), uuid -> null);
+               if (!persisted.missingUuids().contains(joinInfo.getPersistentUUID())) {
+                  CLUSTER.deferJoinOutsideRecoveringTopology(joiner, joinInfo.getPersistentUUID(), cacheName);
+                  return CacheStatusResponse.empty();
+               }
+            }
          } else {
             // A joiner with state can not join a cache without a state.
             // We only allow this in case the nodes were restoring and a partition happened.
