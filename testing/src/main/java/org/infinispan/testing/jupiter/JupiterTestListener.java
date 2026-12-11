@@ -25,8 +25,10 @@ public class JupiterTestListener implements TestExecutionListener {
    @Override
    public void testPlanExecutionStarted(TestPlan plan) {
       TestSuiteProgress.printTestJDKInformation();
-      checkForMixedEngines(plan);
+      // Save the initial threads before anything else can fail, otherwise a broken check would turn every JVM thread
+      // into a reported leak at the end of the plan
       ThreadLeakChecker.saveInitialThreads();
+      checkForMixedEngines(plan);
    }
 
    /**
