@@ -4,6 +4,10 @@
 #   VERSION    - release version (e.g. 16.2.0)
 #   NFPM_ARCH  - target architecture in Go format: amd64, arm64
 #
+# Optional env vars for signing the packages with the project OpenPGP key:
+#   NFPM_SIGNING_KEY_FILE - ASCII-armored secret key file; packages are unsigned when unset
+#   NFPM_PASSPHRASE       - passphrase of the signing key
+#
 # The working directory must contain the native binary (infinispan-cli).
 #
 # Usage:
@@ -50,7 +54,18 @@ scripts:
 
 rpm:
   group: Development/Tools
+  # Sign the RPM header with the project OpenPGP key. Verification: rpm --checksig.
+  # The passphrase is read from NFPM_PASSPHRASE (or NFPM_RPM_PASSPHRASE).
+  signature:
+    key_file: ${NFPM_SIGNING_KEY_FILE}
 
 deb:
   fields:
     Bugs: https://github.com/infinispan/infinispan/issues
+  # Embed an origin signature (_gpgorigin) in the package.
+  # Verification: debsig-verify. The passphrase is read from NFPM_PASSPHRASE
+  # (or NFPM_DEB_PASSPHRASE).
+  signature:
+    method: debsign
+    key_file: ${NFPM_SIGNING_KEY_FILE}
+    type: origin
