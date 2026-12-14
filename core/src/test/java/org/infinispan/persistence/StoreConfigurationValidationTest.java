@@ -5,7 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.EnumSet;
 import java.util.Set;
-import java.util.stream.StreamSupport;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.layout.PatternLayout;
@@ -102,8 +103,7 @@ public class StoreConfigurationValidationTest extends AbstractInfinispanTest {
             // Asserting on its presence (rather than an exact count) avoids flakes from concurrent emissions
             // logged by other cache managers sharing the same JVM.
             eventually(() -> "Expected the ISPN000728 warning for a non-shared store without purgeOnStartup to be logged",
-                  () -> StreamSupport.stream(logAppender.spliterator(), false)
-                        .anyMatch(s -> s.contains("ISPN000728")));
+                  () -> logLines(logAppender).anyMatch(s -> s.contains("ISPN000728")));
          } finally {
             killCacheManagers(cm);
          }
@@ -122,12 +122,13 @@ public class StoreConfigurationValidationTest extends AbstractInfinispanTest {
       try {
          ConfigurationBuilder builder = new ConfigurationBuilder();
          builder.persistence()
-               .addStore(DummyInMemoryStoreConfigurationBuilder.class);
+               .addStore(OwnDummyStoreConfigurationBuilder.class);
          EmbeddedCacheManager cm = TestCacheManagerFactory.createCacheManager(builder);
          try {
             cm.getCache();
-            long warnCount = StreamSupport.stream(logAppender.spliterator(), false)
-                  .filter(s -> s.contains("ISPN000728")).count();
+            long warnCount = logLines(logAppender)
+                  .filter(s -> s.contains("ISPN000728") && s.contains(OwnDummyStoreConfiguration.class.getSimpleName()))
+                  .count();
             assertEquals(0, warnCount);
          } finally {
             killCacheManagers(cm);
@@ -149,21 +150,74 @@ public class StoreConfigurationValidationTest extends AbstractInfinispanTest {
          internalCacheConfig.clustering()
                .cacheMode(CacheMode.DIST_SYNC)
                .persistence()
-               .addStore(DummyInMemoryStoreConfigurationBuilder.class);
+               .addStore(OwnDummyStoreConfigurationBuilder.class);
          EmbeddedCacheManager cm = TestCacheManagerFactory.createClusteredCacheManager();
          try {
             InternalCacheRegistry icr = TestingUtil.extractGlobalComponent(cm, InternalCacheRegistry.class);
             icr.registerInternalCache("__internal_test__", internalCacheConfig.build(),
                   EnumSet.of(InternalCacheRegistry.Flag.EXCLUSIVE));
             cm.getCache("__internal_test__");
-            long warnCount = StreamSupport.stream(logAppender.spliterator(), false)
-                  .filter(s -> s.contains("ISPN000728")).count();
+            long warnCount = logLines(logAppender)
+                  .filter(s -> s.contains("ISPN000728") && s.contains(OwnDummyStoreConfiguration.class.getSimpleName()))
+                  .count();
             assertEquals(0, warnCount);
          } finally {
             killCacheManagers(cm);
          }
       } finally {
          logAppender.uninstall();
+      }
+   }
+
+   /**
+    * Returns the lines captured so far.
+    * <p>
+    * The configuration logger is shared by the whole JVM, so tests running in parallel keep appending while this test
+    * reads. Each line is read by index, which never fails on a concurrent append.
+    * </p>
+    *
+    * @param logAppender the installed appender.
+    * @return the captured lines, in order.
+    */
+   private static Stream<String> logLines(StringLogAppender logAppender) {
+      return IntStream.range(0, logAppender.size()).mapToObj(logAppender::get);
+   }
+
+   /**
+    * The configuration of a {@link DummyInMemoryStore} under a name of its own.
+    * <p>
+    * The store behaves exactly like the dummy store. Only the configuration's name differs, which identifies the
+    * warnings logged for this test's caches.
+    * </p>
+    */
+   @BuiltBy(OwnDummyStoreConfigurationBuilder.class)
+   @ConfigurationFor(DummyInMemoryStore.class)
+   static class OwnDummyStoreConfiguration extends DummyInMemoryStoreConfiguration {
+
+      public static AttributeSet attributeDefinitionSet() {
+         return new AttributeSet(OwnDummyStoreConfiguration.class, DummyInMemoryStoreConfiguration.attributeDefinitionSet());
+      }
+
+      OwnDummyStoreConfiguration(AttributeSet attributes, AsyncStoreConfiguration async) {
+         super(attributes, async);
+      }
+   }
+
+   public static class OwnDummyStoreConfigurationBuilder
+         extends AbstractStoreConfigurationBuilder<OwnDummyStoreConfiguration, OwnDummyStoreConfigurationBuilder> {
+
+      public OwnDummyStoreConfigurationBuilder(PersistenceConfigurationBuilder builder) {
+         super(builder, OwnDummyStoreConfiguration.attributeDefinitionSet());
+      }
+
+      @Override
+      public OwnDummyStoreConfiguration create() {
+         return new OwnDummyStoreConfiguration(attributes.protect(), async.create());
+      }
+
+      @Override
+      public OwnDummyStoreConfigurationBuilder self() {
+         return this;
       }
    }
 
