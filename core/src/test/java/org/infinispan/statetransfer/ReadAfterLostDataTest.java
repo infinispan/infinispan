@@ -24,6 +24,7 @@ import org.infinispan.Cache;
 import org.infinispan.commands.topology.TopologyUpdateCommand;
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.configuration.internal.PrivateCacheConfigurationBuilder;
 import org.infinispan.factories.GlobalComponentRegistry;
 import org.infinispan.functional.EntryView.ReadEntryView;
 import org.infinispan.functional.EntryView.ReadWriteEntryView;
@@ -34,13 +35,13 @@ import org.infinispan.marshall.core.MarshallableFunctions;
 import org.infinispan.partitionhandling.PartitionHandling;
 import org.infinispan.registry.InternalCacheRegistry;
 import org.infinispan.test.MultipleCacheManagersTest;
-import org.infinispan.test.TestDataSCI;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.test.fwk.CleanupAfterMethod;
 import org.infinispan.test.fwk.InCacheMode;
 import org.infinispan.test.fwk.TransportFlags;
 import org.infinispan.topology.ClusterTopologyManager;
 import org.infinispan.topology.HeartBeatCommand;
+import org.infinispan.util.ControlledConsistentHashFactory;
 import org.infinispan.util.ControlledTransport;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
@@ -57,9 +58,15 @@ public class ReadAfterLostDataTest extends MultipleCacheManagersTest {
    @Override
    protected void createCacheManagers() throws Throwable {
       ConfigurationBuilder cb = new ConfigurationBuilder();
+      // One segment per key in test(): owners {0,1}, {0,2}, {2,1} and {2,3}.
+      // A random consistent hash may give a node pair no segment, and then the key can't be created.
       cb.clustering().cacheMode(cacheMode)
+            .hash().numSegments(4)
             .partitionHandling().whenSplit(PartitionHandling.ALLOW_READ_WRITES);
-      createClusteredCaches(4, TestDataSCI.INSTANCE, cb, new TransportFlags().withFD(true).withMerge(true));
+      cb.addModule(PrivateCacheConfigurationBuilder.class)
+            .consistentHashFactory(new ControlledConsistentHashFactory.Default(new int[][]{{0, 1}, {0, 2}, {2, 1}, {2, 3}}));
+      // The controlled factory's schema depends on TestDataSCI, so MagicKey stays registered.
+      createClusteredCaches(4, ControlledConsistentHashFactory.SCI.INSTANCE, cb, new TransportFlags().withFD(true).withMerge(true));
    }
 
    @AfterMethod
