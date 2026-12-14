@@ -52,6 +52,9 @@ public class Intrinsics {
    }
 
    private static void assertArrayLength(int length, int lengthMaximum) {
+      // A 5-byte vint can carry the sign bit, so a malformed frame can decode to a negative length.
+      if (length < 0)
+         throw new TooLongFrameException("Array length " + length + " is negative");
       if (lengthMaximum >= 0 && length > lengthMaximum) {
          throw new TooLongFrameException("Array length " + length + " exceeded " + lengthMaximum);
       }
@@ -59,10 +62,10 @@ public class Intrinsics {
 
    public static byte[] array(ByteBuf buf, int lengthMaximum) {
       buf.markReaderIndex();
+      int pos = buf.readerIndex();
       int length = ExtendedByteBufJava.readMaybeVInt(buf);
-      if (length == Integer.MIN_VALUE) {
+      if (buf.readerIndex() == pos)
          return null;
-      }
       assertArrayLength(length, lengthMaximum);
       return ExtendedByteBufJava.readMaybeRangedBytes(buf, length);
    }
@@ -75,8 +78,9 @@ public class Intrinsics {
 
    public static String string(ByteBuf buf, int lengthMaximum) {
       buf.markReaderIndex();
+      int pos = buf.readerIndex();
       int length = ExtendedByteBufJava.readMaybeVInt(buf);
-      if (length == Integer.MIN_VALUE) {
+      if (buf.readerIndex() == pos) {
          return null;
       } else if (length == 0) {
          return "";
