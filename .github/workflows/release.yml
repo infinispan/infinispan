@@ -150,10 +150,19 @@ jobs:
             GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
 
       - name: Attach server distribution
-        run: |
-          gh release upload ${{ steps.resolve-versions.outputs.RELEASE_VERSION }} distribution/target/distribution/infinispan-server-${{ steps.resolve-versions.outputs.RELEASE_VERSION }}.zip
         env:
           GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+          GPG_KEY: ${{ secrets.INFINISPAN_MAVEN_GPG_ARMORED }}
+          GPG_PASSPHRASE: ${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}
+          RELEASE: ${{ steps.resolve-versions.outputs.RELEASE_VERSION }}
+        run: |
+          set -euo pipefail
+          zip="distribution/target/distribution/infinispan-server-$RELEASE.zip"
+          echo "$GPG_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+            --detach-sign --armor "$zip"
+          # --clobber so that a re-run replaces an already attached ZIP and signature.
+          gh release upload --clobber "$RELEASE" "$zip" "$zip.asc"
 
       - name: Check SBOM availability
         id: sbom-check
@@ -165,7 +174,8 @@ jobs:
       - name: Attach SBOM
         if: steps.sbom-check.outputs.exists == 'true'
         run: |
-          gh release upload ${{ steps.resolve-versions.outputs.RELEASE_VERSION }} "distribution/target/bom.json#infinispan-sbom-${{ steps.resolve-versions.outputs.RELEASE_VERSION }}.cdx.json"
+          # --clobber so a retry does not fail on the already-attached SBOM.
+          gh release upload --clobber ${{ steps.resolve-versions.outputs.RELEASE_VERSION }} "distribution/target/bom.json#infinispan-sbom-${{ steps.resolve-versions.outputs.RELEASE_VERSION }}.cdx.json"
         env:
           GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
 
@@ -260,11 +270,44 @@ jobs:
         run: ./mvnw package -Pdistribution -Pnative -am -pl ${{ steps.detect-cli.outputs.module }} ${{ matrix.native_extra_args }}
 
       - name: Upload CLI native executable
-        id: upload-cli-native-executable
-        run: |
-          gh release upload ${{ needs.release.outputs.version }} ${{ steps.detect-cli.outputs.module }}/target/infinispan-cli-${{ needs.release.outputs.version }}-${{ matrix.asset_name }}.zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: infinispan-cli-${{ matrix.asset_name }}
+          path: ${{ steps.detect-cli.outputs.module }}/target/infinispan-cli-${{ needs.release.outputs.version }}-${{ matrix.asset_name }}.zip
+          if-no-files-found: error
+          # Re-running the job after an artifact of this name was already uploaded
+          # would otherwise fail on the duplicate name.
+          overwrite: true
+
+  # Sign the CLI archives in a single Ubuntu job: the matrix builds them on five operating
+  # systems, this way none of those runners needs GnuPG installed. The archives are taken
+  # from the immutable workflow artifacts produced by the matrix, so each signature always
+  # covers the bytes that were built.
+  sign-cli-assets:
+    needs: [native-cli, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download CLI native executables
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: cli-assets
+          pattern: infinispan-cli-*
+
+      - name: Sign and attach CLI native executables
         env:
-          GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GPG_KEY: ${{ secrets.INFINISPAN_MAVEN_GPG_ARMORED }}
+          GPG_PASSPHRASE: ${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          echo "$GPG_KEY" | gpg --batch --import
+          for zip in cli-assets/*/*.zip; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
+              --detach-sign --armor "$zip"
+          done
+          gh release upload --clobber "$VERSION" cli-assets/*/*.zip cli-assets/*/*.zip.asc
 
   images:
     needs: [published, release]
@@ -302,16 +345,16 @@ jobs:
 
 
   cli-packages:
-    needs: [native-cli, release]
-    if: needs.native-cli.result == 'success'
+    needs: [sign-cli-assets, release]
+    if: needs.sign-cli-assets.result == 'success'
     uses: ./.github/workflows/release_cli_packages.yml
     secrets: inherit
     with:
       version: ${{ needs.release.outputs.version }}
 
   update-website:
-    needs: [published, native-cli, release]
-    if: always() && needs.published.result == 'success'
+    needs: [published, sign-cli-assets, release]
+    if: always() && needs.published.result == 'success' && needs.sign-cli-assets.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Update website release data
@@ -348,3 +391,43 @@ jobs:
         run: |
           gh variable set RELEASE -b "$(echo ${{ needs.release.outputs.nextVersion }} | cut -f 1 -d '-')" --org infinispan  --visibility all;
           gh variable set "RELEASE_$(echo '${{ needs.release.outputs.version }}' | cut -f 1-2 -d '.' | tr . _)_VERSION" -b "$(echo '${{ needs.release.outputs.version }}' | cut -f 1-2 -d '.').1" --org infinispan --visibility all;
+
+  # Best effort: keep the example artifact version in the signing statement current.
+  # Runs only for a latest release whose artifacts are confirmed on Maven Central, and
+  # never blocks or fails the release.
+  update-keys:
+    needs: [published, release]
+    if: ${{ inputs.type == 'latest' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: main
+          token: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+
+      - name: Update example artifact version in KEYS
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2}(\.[A-Za-z][A-Za-z0-9]*)?(-[A-Za-z0-9._-]+)?$ ]]; then
+            echo "::error::Invalid release version: $VERSION"
+            exit 1
+          fi
+          old=$(grep -oE 'infinispan-bom-[0-9][^ ]*\.pom' KEYS | sed -n '1{s/^infinispan-bom-//;s/\.pom$//;p}') || true
+          if [ -z "$old" ]; then
+            echo "::warning::No example artifact version found in KEYS; skipping"
+            exit 0
+          fi
+          if [ "$old" = "$VERSION" ]; then
+            echo "KEYS already references $VERSION; nothing to do"
+            exit 0
+          fi
+          git config user.name "Infinispan"
+          git config user.email "infinispan@infinispan.org"
+          sed -i "s/infinispan-bom-$old/infinispan-bom-$VERSION/g" KEYS
+          git commit -am "[#18429] Update signing statement example to $VERSION"
+          # main may have moved since the checkout; rebase before pushing.
+          git pull --rebase origin main
+          git push origin HEAD:main

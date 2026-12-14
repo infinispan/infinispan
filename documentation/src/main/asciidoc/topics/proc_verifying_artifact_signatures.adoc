@@ -2,10 +2,15 @@
 = Verifying {brandname} artifact signatures
 Verify that a downloaded artifact is authentic and has not been altered by checking its OpenPGP signature against the project's signing key.
 
-Release artifacts published by this project are signed with an OpenPGP (GnuPG) key in two places:
+Release artifacts published by this project are signed with an OpenPGP (GnuPG) key in the following places:
 
 * Artifacts under groupId `org.infinispan` on Maven Central, including POM files and JAR files
+* The server distribution ZIP and the native CLI ZIPs attached to GitHub releases, each with a detached `.asc` signature
+* The CLI RPM and DEB packages attached to GitHub releases, which carry native package signatures
 * Repository metadata of the {brandname} package repositories at link:https://download.jboss.org/infinispan/packages/[download.jboss.org], namely the YUM repository's `repomd.xml` file and the APT repository's `Release.gpg` and `InRelease` files
+
+Release-asset signing applies to releases cut with the release workflow that introduced it.
+Earlier GitHub releases may not carry these signatures.
 
 == Signing key statement
 
@@ -35,14 +40,14 @@ GnuPG must be installed on the system to verify signatures manually.
 
 .Procedure
 
-* Download the artifact and its `.asc` signature file from Maven Central for example `infinispan-bom-16.1.4.pom` and `infinispan-bom-16.1.4.pom.asc`.
+* Download the artifact and its `.asc` signature file from Maven Central for example `infinispan-bom-{ispn_version}.pom` and `infinispan-bom-{ispn_version}.pom.asc`.
 +
-[source,bash,options="nowrap"]
+[source,bash,options="nowrap",subs="attributes+"]
 ----
-curl -fsSL https://repo1.maven.org/maven2/org/infinispan/infinispan-bom/16.1.4/infinispan-bom-16.1.4.pom \
-  --output infinispan-bom-16.1.4.pom
-curl -fsSL https://repo1.maven.org/maven2/org/infinispan/infinispan-bom/16.1.4/infinispan-bom-16.1.4.pom.asc \
-  --output infinispan-bom-16.1.4.pom.asc
+curl -fsSL https://repo1.maven.org/maven2/org/infinispan/infinispan-bom/{ispn_version}/infinispan-bom-{ispn_version}.pom \
+  --output infinispan-bom-{ispn_version}.pom
+curl -fsSL https://repo1.maven.org/maven2/org/infinispan/infinispan-bom/{ispn_version}/infinispan-bom-{ispn_version}.pom.asc \
+  --output infinispan-bom-{ispn_version}.pom.asc
 ----
 
 * Import the public part of the signing key from one of its official sources, for example:
@@ -61,9 +66,9 @@ gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys F5FEBA84EB26C56457B2CF81
 
 * Verify that the signature was made by the documented key and matches the artifact.
 +
-[source,bash,options="nowrap"]
+[source,bash,options="nowrap",subs="attributes+"]
 ----
-gpg --verify infinispan-bom-16.1.4.pom.asc infinispan-bom-16.1.4.pom
+gpg --verify infinispan-bom-{ispn_version}.pom.asc infinispan-bom-{ispn_version}.pom
 ----
 
 A successful verification displays a message similar to the following output:
@@ -79,3 +84,56 @@ Primary key fingerprint: F5FE BA84 EB26 C564 57B2 CF81 9E31 AB27 4454 78DB
 GnuPG reports that the key is not certified with a trusted signature.
 This warning is expected because {brandname} does not use web-of-trust certification; trust in this key comes from its publication in an official channel of the project, as documented above.
 ====
+
+== Verifying a GitHub release asset
+
+The server distribution ZIP and the native CLI ZIPs are attached to GitHub releases with a detached `.asc` signature.
+
+.Procedure
+
+* Download the asset and its `.asc` signature file from the release.
+* Import the public part of the signing key as described in the previous section.
+* Verify the signature.
++
+[source,bash,options="nowrap",subs="attributes+"]
+----
+gpg --verify infinispan-server-{ispn_version}.zip.asc infinispan-server-{ispn_version}.zip
+----
+
+A successful verification reports a good signature from the key in the statement above.
+
+== Verifying a CLI package
+
+The CLI RPM and DEB packages carry a native package signature instead of a separate `.asc` file.
+
+.RPM packages
+
+* Import the public key into the RPM keyring.
++
+[source,bash,options="nowrap"]
+----
+sudo rpm --import https://download.jboss.org/infinispan/packages/signing.key
+----
+
+* Verify the package signature.
++
+[source,bash,options="nowrap",subs="attributes+"]
+----
+rpm --checksig infinispan-cli-{ispn_version}-1.x86_64.rpm
+----
+
+.DEB packages
+
+A DEB package contains an embedded `_gpgorigin` signature, which is a detached signature over the `debian-binary`, control archive, and data archive members.
+Verify it directly with GnuPG:
+
+[source,bash,options="nowrap",subs="attributes+"]
+----
+deb="$(pwd)/infinispan-cli_{ispn_version}_amd64.deb"
+tmp=$(mktemp -d)
+(cd "$tmp" && ar x "$deb")
+gpg --verify "$tmp/_gpgorigin" <(cat "$tmp"/debian-binary "$tmp"/control.tar.* "$tmp"/data.tar.*)
+----
+
+Alternatively, install `debsig-verify` and configure a verification policy for the {brandname} key.
+The `debsigs --list` command shows the embedded signature types but does not verify them.

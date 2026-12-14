@@ -18,7 +18,11 @@ Scope of the Key
 The key above signs:
 
 * All artifacts published under groupId org.infinispan on Maven Central (https://central.sonatype.com/namespace/org.infinispan), including POM and JAR files. Each signature is published alongside its artifact as a file with an .asc extension; for example, infinispan-bom-16.1.4.pom.asc signs infinispan-bom-16.1.4.pom.
-* Repository metadata of the Infinispan package repositories at https://download.jboss.org/infinispan/packages/ : repodata/repomd.xml for each YUM repository and Release.gpg / InRelease for the APT repository, so that clients can verify the integrity of those repositories (repo_gpgcheck=1 in yum/dnf; built-in verification by apt). Individual RPM and DEB packages are not GPG-signed.
+* The binary assets attached to GitHub Releases (https://github.com/infinispan/infinispan/releases): the server distribution ZIP and the native CLI ZIP for each supported platform. A detached signature with an .asc extension is published alongside each one.
+* The CLI RPM and DEB packages attached to GitHub Releases. These carry a native package signature instead of a separate .asc file: the RPM header signature for RPM packages and the _gpgorigin signature for DEB packages. Verify an RPM package with "rpm --checksig" and a DEB package with debsig-verify.
+* Repository metadata of the Infinispan package repositories at https://download.jboss.org/infinispan/packages/ : repodata/repomd.xml for each YUM repository and Release.gpg / InRelease for the APT repository, so that clients can verify the integrity of those repositories (repo_gpgcheck=1 in yum/dnf; built-in verification by apt).
+
+GitHub release-asset signing and native RPM/DEB package signing apply to releases cut with the release workflow that introduced them. Earlier GitHub releases may not carry these signatures.
 
 Key Rotation
 ------------

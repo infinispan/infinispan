@@ -23,7 +23,24 @@ on:
         type: string
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Validate release version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2}(\.[A-Za-z][A-Za-z0-9]*)?(-[A-Za-z0-9._-]+)?$ ]]; then
+            echo "::error::Invalid release version: $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
   linux-packages:
+    needs: validate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -37,28 +54,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Install nfpm
+        env:
+          # Pin the packager and verify the package digest: nfpm receives the signing
+          # key and passphrase below, so it must not be installed from an unverified
+          # package index (the repository is configured with trusted=yes).
+          NFPM_VERSION: "2.49.2"
+          NFPM_SHA256: "e0bdebb4da741c4aa36a807543769fef350f0c9c444e4838b57477162af75456"
         run: |
           echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
           sudo apt-get update
-          sudo apt-get install -y nfpm
+          cd "$RUNNER_TEMP"
+          apt-get download "nfpm=$NFPM_VERSION"
+          echo "$NFPM_SHA256  nfpm_${NFPM_VERSION}_amd64.deb" | sha256sum -c -
+          sudo dpkg -i "nfpm_${NFPM_VERSION}_amd64.deb"
+
+      - name: Write package signing key
+        env:
+          GPG_KEY: ${{ secrets.INFINISPAN_MAVEN_GPG_ARMORED }}
+        run: |
+          umask 077
+          printf '%s\n' "$GPG_KEY" > "${{ runner.temp }}/nfpm-signing-key.asc"
 
       - name: Download native CLI artifact
-        run: |
-          mkdir -p artifacts
-          gh release download ${{ inputs.version }} \
-            --pattern "infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}.zip" \
-            --dir artifacts/
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          mkdir -p artifacts
+          gh release download "$VERSION" \
+            --pattern "infinispan-cli-$VERSION-${{ matrix.asset_name }}.zip" \
+            --dir artifacts/
 
       - name: Extract binary
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           cd artifacts
-          unzip infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}.zip
-          chmod +x infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}/infinispan-cli
+          unzip "infinispan-cli-$VERSION-${{ matrix.asset_name }}.zip"
+          chmod +x "infinispan-cli-$VERSION-${{ matrix.asset_name }}/infinispan-cli"
 
       - name: Build deb package
-        working-directory: artifacts/infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}
+        working-directory: artifacts/infinispan-cli-${{ needs.validate.outputs.version }}-${{ matrix.asset_name }}
         run: |
           cp ../../distribution/src/main/packaging/cli/postinstall.sh .
           cp ../../distribution/src/main/packaging/cli/preremove.sh .
@@ -67,30 +103,35 @@ jobs:
             --packager deb \
             --target ../
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
           NFPM_ARCH: ${{ matrix.nfpm_arch }}
+          NFPM_SIGNING_KEY_FILE: ${{ runner.temp }}/nfpm-signing-key.asc
+          NFPM_PASSPHRASE: ${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}
 
       - name: Build rpm package
-        working-directory: artifacts/infinispan-cli-${{ inputs.version }}-${{ matrix.asset_name }}
+        working-directory: artifacts/infinispan-cli-${{ needs.validate.outputs.version }}-${{ matrix.asset_name }}
         run: |
           nfpm package \
             --config ../../distribution/src/main/packaging/cli/nfpm.yaml \
             --packager rpm \
             --target ../
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.validate.outputs.version }}
           NFPM_ARCH: ${{ matrix.nfpm_arch }}
+          NFPM_SIGNING_KEY_FILE: ${{ runner.temp }}/nfpm-signing-key.asc
+          NFPM_PASSPHRASE: ${{ secrets.INFINISPAN_MAVEN_GPG_PASSPHRASE }}
 
       - name: Upload packages to release
-        run: |
-          gh release upload ${{ inputs.version }} \
-            artifacts/*.deb artifacts/*.rpm \
-            --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          gh release upload "$VERSION" \
+            artifacts/*.deb artifacts/*.rpm \
+            --clobber
 
   publish-linux-repos:
-    needs: linux-packages
+    needs: [validate, linux-packages]
     runs-on: ubuntu-latest
     # Serialize across releases: two overlapping runs would sync the same server
     # state and the later upload's repository indexes would omit the other
@@ -218,14 +259,15 @@ jobs:
           verify_dir "${REMOTE_BASE}/apt/pool/main" repo/apt/pool/main '*.deb'
 
       - name: Download new packages from release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           mkdir -p packages
-          gh release download ${{ inputs.version }} \
+          gh release download "$VERSION" \
             --repo infinispan/infinispan \
             --pattern "*.deb" --pattern "*.rpm" \
             --dir packages/
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build YUM repository
         run: |
@@ -304,20 +346,22 @@ jobs:
         run: rm -f ~/.ssh/id_rsa
 
   publish-package-managers:
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
       - name: Download all native CLI artifacts
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           mkdir -p artifacts
           for platform in linux-x86_64 linux-aarch_64 osx-aarch_64 osx-x86_64 windows-x86_64; do
-            gh release download ${{ inputs.version }} \
-              --pattern "infinispan-cli-${{ inputs.version }}-${platform}.zip" \
+            gh release download "$VERSION" \
+              --pattern "infinispan-cli-$VERSION-${platform}.zip" \
               --dir artifacts/ || echo "::warning::${platform} artifact not found, skipping"
           done
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run JReleaser
         uses: jreleaser/release-action@97b5e2f0e845de2fe1dbbdf451ac6a21233fafff # v2
@@ -325,7 +369,7 @@ jobs:
           arguments: full-release --basedir . --config-file distribution/src/main/packaging/cli/jreleaser/jreleaser.yml
         env:
           JRELEASER_GITHUB_TOKEN: ${{ secrets.INFINISPAN_RELEASE_TOKEN }}
-          JRELEASER_PROJECT_VERSION: ${{ inputs.version }}
+          JRELEASER_PROJECT_VERSION: ${{ needs.validate.outputs.version }}
 
       - name: Upload JReleaser output on failure
         if: failure()
@@ -337,6 +381,7 @@ jobs:
             out/jreleaser/output.properties
 
   publish-aur:
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -344,9 +389,11 @@ jobs:
           sparse-checkout: distribution/src/main/packaging/cli/aur
 
       - name: Compute checksums
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           for arch in x86_64 aarch_64; do
-            url="https://github.com/infinispan/infinispan/releases/download/${{ inputs.version }}/infinispan-cli-${{ inputs.version }}-linux-${arch}.zip"
+            url="https://github.com/infinispan/infinispan/releases/download/$VERSION/infinispan-cli-$VERSION-linux-${arch}.zip"
             sha=$(curl -sL "$url" | sha256sum | cut -d' ' -f1)
             echo "SHA_${arch}=${sha}" >> "$GITHUB_ENV"
           done
@@ -363,17 +410,21 @@ jobs:
         run: git clone ssh://aur@aur.archlinux.org/infinispan-cli-bin.git aur
 
       - name: Update PKGBUILD
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           cp distribution/src/main/packaging/cli/aur/PKGBUILD aur/PKGBUILD
           cd aur
-          sed -i "s/^pkgver=.*/pkgver=${{ inputs.version }}/" PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/" PKGBUILD
           sed -i "s/SHA_X86_64_PLACEHOLDER/${SHA_x86_64}/" PKGBUILD
           sed -i "s/SHA_AARCH64_PLACEHOLDER/${SHA_aarch_64}/" PKGBUILD
 
       - name: Generate .SRCINFO
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           cd aur
-          VER="${{ inputs.version }}"
+          VER="$VERSION"
           printf 'pkgbase = infinispan-cli-bin\n' > .SRCINFO
           printf '\t%s\n' \
             "pkgdesc = Command-line interface for Infinispan data grid" \
@@ -393,12 +444,14 @@ jobs:
           printf '\npkgname = infinispan-cli-bin\n' >> .SRCINFO
 
       - name: Push to AUR
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
           cd aur
           git config user.email "aur@infinispan.org"
           git config user.name "Infinispan"
           git add PKGBUILD .SRCINFO
-          git commit -m "infinispan-cli-bin ${{ inputs.version }}"
+          git commit -m "infinispan-cli-bin $VERSION"
           git push
 
       - name: Cleanup SSH key
