@@ -20,6 +20,15 @@
           "description": "The RESP `DIGEST` command now returns the standard XXH3-64 digest, so digests computed by older nodes do not match those computed by upgraded nodes; `DELEX` and `SET` with `IFDEQ` or `IFDNE` can fail to match, or match an unchanged value, when the digest comes from a node running a different version - obtain digests again after all nodes have been upgraded and do not reuse digests across versions",
           "issue": "https://github.com/infinispan/infinispan/issues/18546",
           "test-failures": []
+        },
+        {
+          "description": "Ickle query expressions in UPDATE statements and SELECT projections were introduced in 16.4; during mixed-version operation queries containing such expressions fail on older nodes; defer using query expressions until the upgrade completes",
+          "issue": "https://github.com/infinispan/infinispan/issues/18076",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheQueryExpressions"
+            }
+          ]
         }
       ]
     },
@@ -167,3 +176,4 @@
     }
   ]
 }
+
