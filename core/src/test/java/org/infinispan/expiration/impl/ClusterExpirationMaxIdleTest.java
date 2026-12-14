@@ -25,15 +25,16 @@ import org.infinispan.commons.util.CloseableIterator;
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
 import org.infinispan.configuration.cache.StorageType;
+import org.infinispan.configuration.internal.PrivateCacheConfigurationBuilder;
 import org.infinispan.container.entries.CacheEntry;
 import org.infinispan.container.entries.InternalCacheEntry;
 import org.infinispan.context.Flag;
 import org.infinispan.distribution.LocalizedCacheTopology;
 import org.infinispan.expiration.TouchMode;
 import org.infinispan.test.MultipleCacheManagersTest;
-import org.infinispan.test.TestDataSCI;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.testing.skip.SkipTestNG;
+import org.infinispan.util.ControlledConsistentHashFactory;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 import org.testng.annotations.Test;
@@ -83,12 +84,22 @@ public class ClusterExpirationMaxIdleTest extends MultipleCacheManagersTest {
    protected void createCacheManagers() throws Throwable {
       configurationBuilder = new ConfigurationBuilder();
       configurationBuilder.clustering().cacheMode(cacheMode);
+      if (cacheMode.isDistributed()) {
+         // Segment 0 for the keys of the 3-node tests, (cache0, cache1).
+         // Segments 1 and 2 for testMaxIdleNodeDies, with the joining node as primary and as backup of cache0.
+         // A random consistent hash may give the joining node no segment shared with cache0.
+         // Only the first two owners present are used, so segments 1 and 2 fall back to (cache0, cache1) with 3 nodes.
+         configurationBuilder.clustering().hash().numSegments(3);
+         configurationBuilder.addModule(PrivateCacheConfigurationBuilder.class)
+               .consistentHashFactory(new ControlledConsistentHashFactory.Default(new int[][]{{0, 1}, {3, 0, 1}, {0, 3, 1}}));
+      }
       configurationBuilder.transaction().transactionMode(transactionMode()).lockingMode(lockingMode);
       configurationBuilder.expiration().disableReaper().touch(touchMode);
       if (storageType != null) {
          configurationBuilder.memory().storage(storageType);
       }
-      createCluster(TestDataSCI.INSTANCE, configurationBuilder, 3);
+      // The controlled factory's schema depends on TestDataSCI, so MagicKey stays registered.
+      createCluster(ControlledConsistentHashFactory.SCI.INSTANCE, configurationBuilder, 3);
       waitForClusterToForm();
       injectTimeServices();
 
@@ -363,7 +374,7 @@ public class ClusterExpirationMaxIdleTest extends MultipleCacheManagersTest {
    }
 
    private void testMaxIdleNodeDies(boolean isPrimary) {
-      addClusterEnabledCacheManager(TestDataSCI.INSTANCE, configurationBuilder);
+      addClusterEnabledCacheManager(ControlledConsistentHashFactory.SCI.INSTANCE, configurationBuilder);
       waitForClusterToForm();
 
       Cache<Object, String> cache3 = cache(3);
