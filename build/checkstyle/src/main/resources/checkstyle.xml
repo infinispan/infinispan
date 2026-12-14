@@ -180,6 +180,12 @@
       <property name="message" value="White spaces at the end of line"/>
    </module>
 
+   <!-- Jazzer fuzzes a single @FuzzTest per JVM and skips the others -->
+   <module name="RegexpMultiline">
+      <property name="format" value="@FuzzTest\b[\s\S]*@FuzzTest\b"/>
+      <property name="message" value="Only one @FuzzTest per class, since Jazzer fuzzes a single target per JVM"/>
+   </module>
+
    <!-- Allow for some code sanity rules to be violated by test code -->
    <module name="org.infinispan.checkstyle.filters.ExcludeTestPackages"/>
    <module name="org.infinispan.checkstyle.filters.ExcludeGeneratedTestPackages"/>

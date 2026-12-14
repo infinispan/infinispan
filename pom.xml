@@ -2709,6 +2709,20 @@
             <jazzer.fuzz>1</jazzer.fuzz>
             <jazzer.coverage>1</jazzer.coverage>
          </properties>
+         <build>
+            <plugins>
+               <plugin>
+                  <groupId>org.apache.maven.plugins</groupId>
+                  <artifactId>maven-surefire-plugin</artifactId>
+                  <configuration>
+                     <!-- Jazzer fuzzes a single @FuzzTest per JVM and skips the others, so every test class gets its own JVM. -->
+                     <reuseForks>false</reuseForks>
+                     <!-- Each target uses one core for its whole maxDuration, so run one fork per core. -->
+                     <forkCount>1C</forkCount>
+                  </configuration>
+               </plugin>
+            </plugins>
+         </build>
       </profile>
       <profile>
          <id>customForkJvmArgs</id>
