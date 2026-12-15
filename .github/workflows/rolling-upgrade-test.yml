@@ -43,6 +43,10 @@ jobs:
 
       - name: Setup Java
         uses: ./.github/actions/setup-java
+        with:
+          # This job consumes artifacts built from PR code, so never persist them
+          # into the trusted cache: a PR-supplied wrapper could run in a later build.
+          cache-read-only: ${{ github.event.workflow_run.event == 'pull_request' }}
 
       - name: Extract Maven Artifacts
         uses: ./.github/actions/extract-maven-artifacts

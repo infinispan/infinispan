@@ -19,6 +19,10 @@ inputs:
     description: "Java distribution to setup"
     required: false
     default: "zulu"
+  cache-read-only:
+    description: "Restore caches without saving them, for jobs that consume untrusted PR artifacts"
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -57,12 +61,25 @@ runs:
       run: |
         JAVA_VERSION=$(cat ./java-setup/version.txt)
         JAVA_DIST=$(cat ./java-setup/distribution.txt)
-        echo "JAVA_VERSION=$JAVA_VERSION" >> $GITHUB_ENV
-        echo "JAVA_DIST=$JAVA_DIST" >> $GITHUB_ENV
+        echo "JAVA_VERSION=$JAVA_VERSION" >> "$GITHUB_ENV"
+        echo "JAVA_DIST=$JAVA_DIST" >> "$GITHUB_ENV"
         echo "::notice::from ./java-setup distro=$JAVA_DIST version=$JAVA_VERSION"
 
+    # The Maven Wrapper downloads the Maven distribution with a single, un-retried wget.
+    # Maven Central sits behind a CDN which occasionally rejects requests from CI runners,
+    # failing the job before Maven even starts. See https://github.com/infinispan/infinispan/issues/18718
+    - name: Configure wget retries
+      shell: bash
+      run: |
+        cat > ~/.wgetrc <<'EOF'
+        tries = 5
+        waitretry = 10
+        timeout = 60
+        retry_on_http_error = 403, 408, 429, 500, 502, 503, 504
+        EOF
+
     - name: Setup Java
-      uses: actions/setup-java@v5
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
       with:
         java-version: ${{ env.JAVA_VERSION || inputs.version }}
         distribution: ${{ env.JAVA_DIST || inputs.distribution }}
@@ -70,21 +87,16 @@ runs:
         server-username: MAVEN_USERNAME
         server-password: MAVEN_PASSWORD
         gpg-private-key: ${{ inputs.gpg-private-key }}
-
-    # Explicitly configure the maven cache instead of using the built-in setup-java cache so that we can exclude
-    # all Infinispan modules
-    - id: weekly-cache-key
-      name: Key for weekly rotation of cache
-      shell: bash
-      run: echo "key=mvn-`date -u "+%Y-%U"`" >> $GITHUB_OUTPUT
-
-    - id: cache-maven-repository
-      name: Maven cache
-      uses: actions/cache@v5
-      with:
+        # Cache both the local Maven repository and the Maven Wrapper distribution
+        # (~/.m2/wrapper/dists). The wrapper cache is a separate entry keyed only on
+        # .mvn/wrapper/maven-wrapper.properties, so it survives the frequent pom.xml changes.
+        cache: maven
+        cache-read-only: ${{ inputs.cache-read-only }}
         # Two asterisks are needed to make the follow-up exclusion work
         # see https://github.com/actions/toolkit/issues/713 for the upstream issue
-        path: |
+        cache-path: |
           ~/.m2/repository/*/*
           !~/.m2/repository/org/infinispan
-        key: ${{ steps.weekly-cache-key.outputs.key }}
+        # Infinispan modules are built for each commit and provided by the
+        # m2-infinispan.tzts artifact, so they must not be cached here.
+        cache-jdk: 'false'

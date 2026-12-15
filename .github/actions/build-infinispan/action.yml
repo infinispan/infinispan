@@ -26,9 +26,12 @@ runs:
     - name: Compress Infinispan Maven artifacts
       shell: bash
       run: |
+        # Also include the Maven Wrapper distribution so the downstream jobs that build
+        # from the source zip do not download it again. See issue #18718.
         tar -C ~/ --use-compress-program zstd -cf m2-infinispan.tzts \
         --exclude '*.tar.gz' \
-        .m2/repository/org/infinispan
+        .m2/repository/org/infinispan \
+        .m2/wrapper
 
     - name: Upload Infinispan Maven artifacts
       uses: actions/upload-artifact@v7
