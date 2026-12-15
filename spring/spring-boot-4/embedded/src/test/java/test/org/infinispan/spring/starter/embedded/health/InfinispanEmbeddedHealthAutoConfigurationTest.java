@@ -7,9 +7,10 @@ import java.util.List;
 import java.util.Map;
 
 import org.infinispan.commons.util.Version;
+import org.infinispan.configuration.global.GlobalConfigurationBuilder;
 import org.infinispan.health.HealthStatus;
 import org.infinispan.lifecycle.ComponentStatus;
-import org.infinispan.manager.CacheManagerInfo;
+import org.infinispan.manager.DefaultCacheManager;
 import org.infinispan.remoting.transport.NodeVersion;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedAutoConfiguration;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedCacheManagerAutoConfiguration;
@@ -25,6 +26,7 @@ import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 
 public class InfinispanEmbeddedHealthAutoConfigurationTest {
 
@@ -57,10 +59,8 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
                .containsEntry("cache_manager_status", ComponentStatus.RUNNING.toString())
                .containsEntry("version", Version.getVersion())
                .containsEntry("rolling_upgrade", false);
-         assertThat(members(health)).containsExactly(Map.of(
-               "node_address", "local",
-               "version", NodeVersion.INSTANCE.toString(),
-               "physical_addresses", CacheManagerInfo.LOCAL_NODE));
+         assertThat(members(health)).containsExactly(
+               Map.of("node_address", "local", "version", NodeVersion.INSTANCE.toString()));
       });
    }
 
@@ -116,6 +116,32 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
       });
    }
 
+   /**
+    * An application can switch off the cache integration of the starter and define Cache Managers of its own. With
+    * more than one and none of them primary, the indicator cannot tell which one to report on, so it must step aside
+    * rather than fail the startup of the application.
+    */
+   @Test
+   public void testHealthIndicatorIsAbsentWithSeveralCacheManagers() {
+      contextRunner.withPropertyValues("infinispan.embedded.cache.enabled=false")
+            .withUserConfiguration(SeveralCacheManagersConfiguration.class)
+            .run(context -> {
+               assertThat(context).hasNotFailed();
+               assertThat(context).doesNotHaveBean(InfinispanEmbeddedHealthIndicator.class);
+            });
+   }
+
+   @Test
+   public void testHealthIndicatorReportsOnThePrimaryCacheManager() {
+      contextRunner.withPropertyValues("infinispan.embedded.cache.enabled=false")
+            .withUserConfiguration(SeveralCacheManagersConfiguration.class, PrimaryCacheManagerConfiguration.class)
+            .run(context -> {
+               assertThat(context).hasNotFailed();
+               assertThat(context.getBean(InfinispanEmbeddedHealthIndicator.class).health().getDetails())
+                     .containsEntry("cluster_name", "primary-cluster");
+            });
+   }
+
    @Test
    public void testUserDefinedIndicatorWins() {
       contextRunner.withUserConfiguration(CustomHealthIndicatorConfiguration.class).run(context -> {
@@ -137,6 +163,37 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
       public InfinispanGlobalConfigurationCustomizer jmxDisabledCustomizer() {
          return builder -> builder.jmx().disable();
       }
+   }
+
+   @Configuration(proxyBeanMethods = false)
+   static class SeveralCacheManagersConfiguration {
+
+      @Bean
+      public DefaultCacheManager firstCacheManager() {
+         return cacheManager("first-cluster");
+      }
+
+      @Bean
+      public DefaultCacheManager secondCacheManager() {
+         return cacheManager("second-cluster");
+      }
+   }
+
+   @Configuration(proxyBeanMethods = false)
+   static class PrimaryCacheManagerConfiguration {
+
+      @Bean
+      @Primary
+      public DefaultCacheManager primaryCacheManager() {
+         return cacheManager("primary-cluster");
+      }
+   }
+
+   private static DefaultCacheManager cacheManager(String clusterName) {
+      GlobalConfigurationBuilder global = new GlobalConfigurationBuilder();
+      global.transport().clusterName(clusterName);
+      global.jmx().disable();
+      return new DefaultCacheManager(global.build());
    }
 
    @Configuration(proxyBeanMethods = false)

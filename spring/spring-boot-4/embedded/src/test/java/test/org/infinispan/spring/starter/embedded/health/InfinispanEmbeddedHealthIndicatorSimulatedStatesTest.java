@@ -2,7 +2,6 @@ package test.org.infinispan.spring.starter.embedded.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -64,7 +63,6 @@ public class InfinispanEmbeddedHealthIndicatorSimulatedStatesTest {
       when(cacheManagerInfo.getNodeName()).thenReturn("node-a");
       when(cacheManagerInfo.getVersion()).thenReturn(Version.getVersion());
       when(cacheManagerInfo.getPhysicalAddressesRaw()).thenReturn(List.of("127.0.0.1:7800"));
-      when(cacheManagerInfo.getPhysicalAddressesRaw(any())).thenReturn(List.of());
    }
 
    @Test

@@ -40,12 +40,13 @@ include::json/spring_boot_embedded_health.json[]
 ----
 
 The `members` array and the `rolling_upgrade` flag mirror the `GET /v2/cluster/members` endpoint of {brandname} Server, so the same tooling can verify an upgrade in both deployment modes.
-Each member advertises its own version, and the physical addresses of each member come from what the local transport already knows, so polling the endpoint never sends a cluster-wide request and never blocks when a member is unreachable.
+Each member advertises its own version, so {brandname} resolves the addresses and the versions from the local cluster view.
+Polling the endpoint never sends a cluster-wide request and never blocks when a member is unreachable.
 
 [NOTE]
 ====
-The top-level `physical_addresses` detail lists the addresses of the local node.
-The `physical_addresses` of the other members are best effort: a member that has only just joined the cluster can be reported with an empty list until the local node learns its addresses.
+Unlike `GET /v2/cluster/members`, the `members` array does not include the physical addresses of each member, because only a node knows the addresses it listens on.
+The top-level `physical_addresses` detail lists the addresses of the node that handles the request.
 ====
 
 The indicator maps the health of the cluster onto the status of the component as follows:
@@ -101,6 +102,8 @@ Add it to the readiness health group with `management.endpoint.health.group.read
 ====
 Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `management.health.infinispanEmbedded.enabled` to `false` to disable the built-in indicator and register your own bean instead.
 Setting `management.health.defaults.enabled` to `false` disables this indicator along with every other one.
+
+If your application defines more than one Cache Manager, the indicator is registered only when one of them is marked as `@Primary`, and it reports on that one.
 ====
 
 [role="_additional-resources"]

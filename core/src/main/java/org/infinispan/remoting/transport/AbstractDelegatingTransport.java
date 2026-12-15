@@ -99,11 +99,6 @@ public abstract class AbstractDelegatingTransport implements Transport {
    }
 
    @Override
-   public List<PhysicalAddress> getPhysicalAddresses(Address member) {
-      return actual.getPhysicalAddresses(member);
-   }
-
-   @Override
    public boolean isMulticastCapable() {
       return actual.isMulticastCapable();
    }

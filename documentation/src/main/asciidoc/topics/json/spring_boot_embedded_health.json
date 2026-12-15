@@ -21,17 +21,11 @@
         "members": [
           {
             "node_address": "node-a",
-            "version": "16.4.0",
-            "physical_addresses": [
-              "192.0.2.10:7800"
-            ]
+            "version": "16.4.0"
           },
           {
             "node_address": "node-b",
-            "version": "16.3.0",
-            "physical_addresses": [
-              "192.0.2.11:7800"
-            ]
+            "version": "16.3.0"
           }
         ],
         "rolling_upgrade": true
