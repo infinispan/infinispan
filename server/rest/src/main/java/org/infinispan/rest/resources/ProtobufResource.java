@@ -28,10 +28,10 @@ import org.infinispan.commons.internal.InternalCacheNames;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.container.entries.InternalCacheEntry;
 import org.infinispan.protostream.FileDescriptorSource;
+import org.infinispan.protostream.ProtobufUtil;
 import org.infinispan.protostream.config.Configuration;
 import org.infinispan.protostream.descriptors.Descriptor;
 import org.infinispan.protostream.descriptors.FileDescriptor;
-import org.infinispan.protostream.impl.parser.ProtostreamProtoParser;
 import org.infinispan.query.remote.client.ProtobufMetadataManagerConstants;
 import org.infinispan.rest.InvocationHelper;
 import org.infinispan.rest.NettyRestResponse;
@@ -226,8 +226,7 @@ public class ProtobufResource extends BaseCacheResource implements ResourceHandl
       List<Descriptor> types;
       try {
          FileDescriptorSource fileDescriptorSource = new FileDescriptorSource().addProtoFile(schemaName, schemaContent);
-         ProtostreamProtoParser parser = new ProtostreamProtoParser(Configuration.builder().build());
-         FileDescriptor fileDescriptor = parser.parse(fileDescriptorSource).get(schemaName);
+         FileDescriptor fileDescriptor = ProtobufUtil.parseProtoFiles(Configuration.builder().build(), fileDescriptorSource).get(schemaName);
          types = fileDescriptor.getMessageTypes();
       } catch (Exception parseError) {
          // If the content can't be parsed, empty list

@@ -13,10 +13,10 @@ import org.infinispan.commons.api.CacheContainerAdmin;
 import org.infinispan.commons.internal.InternalCacheNames;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.protostream.FileDescriptorSource;
+import org.infinispan.protostream.ProtobufUtil;
 import org.infinispan.protostream.config.Configuration;
 import org.infinispan.protostream.descriptors.Descriptor;
 import org.infinispan.protostream.descriptors.FileDescriptor;
-import org.infinispan.protostream.impl.parser.ProtostreamProtoParser;
 import org.infinispan.server.core.admin.AdminServerTask;
 
 /**
@@ -62,8 +62,7 @@ public class SchemaSafeDeleteTask extends AdminServerTask<byte[]> {
       List<Descriptor> types;
       try {
          FileDescriptorSource fileDescriptorSource = new FileDescriptorSource().addProtoFile(schemaName, schema);
-         ProtostreamProtoParser parser = new ProtostreamProtoParser(Configuration.builder().build());
-         FileDescriptor fileDescriptor = parser.parse(fileDescriptorSource).get(schemaName);
+         FileDescriptor fileDescriptor = ProtobufUtil.parseProtoFiles(Configuration.builder().build(), fileDescriptorSource).get(schemaName);
          types = fileDescriptor.getMessageTypes();
       } catch (Exception parseError) {
          log.error(parseError);
