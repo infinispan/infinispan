@@ -452,6 +452,23 @@ public class JGroupsTransport implements Transport {
    }
 
    @Override
+   public List<PhysicalAddress> getPhysicalAddresses(Address member) {
+      if (channel == null || member == null) {
+         return List.of();
+      }
+      if (member.equals(address)) {
+         return getPhysicalAddresses();
+      }
+      // Reads the logical to physical address cache of the JGroups transport, which never sends a message
+      org.jgroups.PhysicalAddress physicalAddress = channel.getProtocolStack().getTransport()
+            .getPhysicalAddressFromCache(new ExtendedUUID(member.getMostSignificantBits(), member.getLeastSignificantBits()));
+      if (!(physicalAddress instanceof IpAddress ipAddress)) {
+         return List.of();
+      }
+      return List.of(new PhysicalAddress(ipAddress.getIpAddress(), ipAddress.getPort()));
+   }
+
+   @Override
    public boolean isMulticastCapable() {
       return channel.getProtocolStack().getTransport().supportsMulticasting();
    }

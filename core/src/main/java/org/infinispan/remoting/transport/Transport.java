@@ -175,6 +175,18 @@ public interface Transport extends Lifecycle {
    List<PhysicalAddress> getMembersPhysicalAddresses();
 
    /**
+    * Returns the physical addresses of a single member, as far as this node already knows them. The lookup is local
+    * and never issues a remote request, so it is best effort: a member that has only just joined may not be known
+    * yet, in which case the list is empty.
+    *
+    * @param member the logical address of a cluster member.
+    * @return the physical addresses of the member, or an empty list when they are not known.
+    */
+   default List<PhysicalAddress> getPhysicalAddresses(Address member) {
+      return List.of();
+   }
+
+   /**
     * Tests whether the transport supports true multicast
     *
     * @return true if the transport supports true multicast

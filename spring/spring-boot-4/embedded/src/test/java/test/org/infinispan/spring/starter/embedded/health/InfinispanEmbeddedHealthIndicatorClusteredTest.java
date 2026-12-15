@@ -82,31 +82,29 @@ public class InfinispanEmbeddedHealthIndicatorClusteredTest {
             .containsExactlyInAnyOrder(true, false);
    }
 
-   @Test
-   public void testPhysicalAddressesAreLeftOutByDefault() {
-      assertThat(members(health(first, new HealthProperties())))
-            .allSatisfy(member -> assertThat(member).doesNotContainKey("physical_addresses"));
-   }
-
    /**
-    * Resolving the physical addresses of the other members runs a function on every node, so this also covers that
-    * the function marshals: a single node could never catch that.
+    * The physical addresses of the other members come from what the local transport already knows, so every node
+    * must report them for the whole membership without asking its peers.
     */
    @Test
-   public void testPhysicalAddressesOfEveryMemberAreResolved() {
-      HealthProperties properties = new HealthProperties();
-      properties.getMembership().setPhysicalAddresses(true);
+   public void testPhysicalAddressesOfEveryMemberAreReported() {
+      for (EmbeddedCacheManager cacheManager : List.of(first, second)) {
+         Health health = health(cacheManager, new HealthProperties());
 
-      Health health = health(first, properties);
-
-      assertThat(health.getStatus()).isEqualTo(Status.UP);
-      assertThat(members(health)).hasSize(2);
-      assertThat(members(health)).allSatisfy(member -> assertThat(physicalAddresses(member))
-            .isNotEmpty()
-            .allSatisfy(address -> assertThat(address).contains(":")));
-      // Each member listens on its own port, so the two must not be reported with the same addresses.
-      assertThat(members(health)).map(InfinispanEmbeddedHealthIndicatorClusteredTest::physicalAddresses)
-            .doesNotHaveDuplicates();
+         assertThat(members(health)).hasSize(2);
+         assertThat(members(health)).allSatisfy(member -> assertThat(physicalAddresses(member))
+               .isNotEmpty()
+               .allSatisfy(address -> assertThat(address).contains(":")));
+         // Each member listens on its own port, so the two must not be reported with the same addresses.
+         assertThat(members(health)).map(InfinispanEmbeddedHealthIndicatorClusteredTest::physicalAddresses)
+               .doesNotHaveDuplicates();
+         // The entry of the local node agrees with the physical addresses it reports for itself.
+         assertThat(members(health))
+               .filteredOn(member -> member.get("node_address").equals(cacheManager.getAddress().toString()))
+               .singleElement()
+               .satisfies(member -> assertThat(physicalAddresses(member))
+                     .isEqualTo(health.getDetails().get("physical_addresses")));
+      }
    }
 
    @Test
