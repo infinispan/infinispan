@@ -57,6 +57,16 @@ jobs:
           java-version: ${{ needs.resolve-ea-jdk.outputs.ea-version }}
           distribution: 'temurin'
 
+      - name: Configure wget retries
+        shell: bash
+        run: |
+          cat > ~/.wgetrc <<'EOF'
+          tries = 5
+          waitretry = 10
+          timeout = 60
+          retry_on_http_error = 403, 408, 429, 500, 502, 503, 504
+          EOF
+
       - name: Build Infinispan
         run: ./mvnw -B install -DskipTests
 

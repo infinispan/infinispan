@@ -78,14 +78,48 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
 
+      # Avoid downloading the Maven distribution on every run (issue #18718).
+      # The wrapper cache is keyed only on the wrapper properties, so pom changes do not evict it.
+      - name: Cache Maven Wrapper distribution
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
+        with:
+          path: ~/.m2/wrapper
+          key: ${{ runner.os }}-maven-wrapper-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+
+      # The composite setup action is not used here because the build needs GraalVM,
+      # so prime the wrapper with retries in case the cache misses and Central
+      # transiently rejects the download. See issue #18718.
+      - if: ${{ matrix.os != 'windows-2022' }}
+        name: Prime Maven Wrapper
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4 5; do
+            ./mvnw -v && exit 0
+            echo "Maven wrapper download failed (attempt $attempt); retrying..."
+            sleep $((attempt * 10))
+          done
+          exit 1
+
+      - if: ${{ matrix.os == 'windows-2022' }}
+        name: Prime Maven Wrapper
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            .\mvnw.cmd -v
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "Maven wrapper download failed (attempt $attempt); retrying..."
+            Start-Sleep -Seconds ($attempt * 10)
+          }
+          exit 1
+
       - name: Detect CLI module path
         id: detect-cli
         shell: bash
         run: |
           if [ -f graalvm/cli/pom.xml ]; then
-            echo "module=graalvm/cli" >> $GITHUB_OUTPUT
+            echo "module=graalvm/cli" >> "$GITHUB_OUTPUT"
           else
-            echo "module=quarkus/cli" >> $GITHUB_OUTPUT
+            echo "module=quarkus/cli" >> "$GITHUB_OUTPUT"
           fi
 
       - if: ${{ matrix.os == 'windows-2022' }}
