@@ -70,11 +70,16 @@ public class InfinispanXSiteServerExtension extends AbstractServerExtension impl
 
    @Override
    protected void onTestsComplete(ExtensionContext extensionContext) {
+      completeDeferredCleanup(extensionContext.getRequiredTestClass());
+   }
+
+   @Override
+   protected void completeDeferredCleanup(Class<?> testClass) {
       testServers.stream()
             .filter(TestServer::isDriverInitialized)
             .forEach(server -> {
                if (server.isDriverInitialized())
-                  stopTestServer(extensionContext, server);
+                  server.stopServerDriver(testClass.getName().replace('$', '-'));
                server.afterListeners();
             });
    }
