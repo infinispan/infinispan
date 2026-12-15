@@ -189,7 +189,7 @@ public class EvictionConfigurationTest extends AbstractInfinispanTest {
 
    @Test
    public void testParseJSON() {
-      ConfigurationBuilderHolder holder = new ParserRegistry().parse("{\"local-cache\":{ \"memory\":{\"storage\":\"HEAP\",\"when-full\":\"REMOVE\",\"max-count\":5000}}}}", MediaType.APPLICATION_JSON);
+      ConfigurationBuilderHolder holder = new ParserRegistry().parse("{\"local-cache\":{ \"memory\":{\"storage\":\"HEAP\",\"when-full\":\"REMOVE\",\"max-count\":5000}}}", MediaType.APPLICATION_JSON);
       Configuration fromJson = holder.getCurrentConfigurationBuilder().build();
       assertEquals(-1, fromJson.memory().maxSizeBytes());
       assertEquals(5000, fromJson.memory().maxCount());
