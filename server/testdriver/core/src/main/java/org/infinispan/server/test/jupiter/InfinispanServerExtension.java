@@ -58,8 +58,13 @@ public class InfinispanServerExtension extends AbstractServerExtension implement
 
    @Override
    protected void onTestsComplete(ExtensionContext extensionContext) {
+      completeDeferredCleanup(extensionContext.getRequiredTestClass());
+   }
+
+   @Override
+   protected void completeDeferredCleanup(Class<?> testClass) {
       if (testServer.isDriverInitialized())
-         stopTestServer(extensionContext, testServer);
+         testServer.stopServerDriver(testClass.getName().replace('$', '-'));
       testServer.afterListeners();
    }
 
