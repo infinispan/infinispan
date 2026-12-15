@@ -102,15 +102,18 @@ public class GracefulShutdownNetworkPartitionTest extends BaseStatefulPartitionH
       createStatefulCacheManagers(false);
 
       log.info("Waiting for cluster to form again");
-      // All members join and recovery completes (Phase 1 + Phase 2).
+      // The current topology can be installed before the restored stable topology.
       waitForClusterToForm(CACHE_NAME);
+      eventually(() -> cacheManagers.stream()
+            .map(ecm -> extractGlobalComponent(ecm, LocalTopologyManager.class))
+            .allMatch(ltm -> !ltm.isCacheRecoveringShutdown(CACHE_NAME)), 30, TimeUnit.SECONDS);
       checkData();
 
       // Verify state files are deleted (Phase 2 completed).
       for (int i = 0; i < numMembersInCluster; i++) {
          String loc = manager(i).getCacheManagerConfiguration().globalState().persistentLocation();
-         File[] stateFiles = new File(loc).listFiles((dir, name) -> name.equals(CACHE_NAME + ".state"));
-         assertThat(stateFiles).as("State file should be deleted after Phase 2").isNullOrEmpty();
+         File stateFile = new File(loc, CACHE_NAME + ".state");
+         eventually(() -> !stateFile.exists(), 30, TimeUnit.SECONDS);
       }
 
       // Kill the coordinator.
