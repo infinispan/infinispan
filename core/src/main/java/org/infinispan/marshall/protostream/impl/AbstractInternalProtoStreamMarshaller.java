@@ -23,7 +23,6 @@ import org.infinispan.factories.scopes.Scopes;
 import org.infinispan.protostream.ImmutableSerializationContext;
 import org.infinispan.protostream.ProtobufUtil;
 import org.infinispan.protostream.RandomAccessOutputStream;
-import org.infinispan.protostream.impl.RandomAccessOutputStreamImpl;
 import org.infinispan.util.logging.Log;
 
 /**
@@ -63,7 +62,7 @@ public abstract class AbstractInternalProtoStreamMarshaller implements Marshalle
 
    protected RandomAccessOutputStream objectToOutputStream(Object obj, int estimatedSize) {
       try {
-         RandomAccessOutputStream os = new RandomAccessOutputStreamImpl(estimatedSize);
+         RandomAccessOutputStream os = RandomAccessOutputStream.withCapacity(estimatedSize);
          ProtobufUtil.toWrappedStream(getSerializationContext(), os, obj);
          return os;
       } catch (Throwable t) {

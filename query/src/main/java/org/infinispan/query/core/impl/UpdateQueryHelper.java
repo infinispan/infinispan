@@ -28,15 +28,10 @@ import org.infinispan.marshall.protostream.impl.SerializationContextRegistry;
 import org.infinispan.protostream.ImmutableSerializationContext;
 import org.infinispan.protostream.ProtobufFieldUpdater;
 import org.infinispan.protostream.ProtobufUtil;
-import org.infinispan.protostream.WrappedMessage;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
 import org.infinispan.protostream.annotations.ProtoTypeId;
 import org.infinispan.protostream.descriptors.Descriptor;
-import org.infinispan.protostream.descriptors.WireType;
-import org.infinispan.protostream.impl.RandomAccessOutputStreamImpl;
-import org.infinispan.protostream.impl.TagReaderImpl;
-import org.infinispan.protostream.impl.TagWriterImpl;
 import org.infinispan.query.impl.QueryEngine;
 import org.infinispan.query.objectfilter.impl.syntax.ConstantValueExpr;
 import org.infinispan.query.objectfilter.impl.syntax.parser.IckleParsingResult;
@@ -300,33 +295,19 @@ public final class UpdateQueryHelper {
 
    static byte[] applyProtobufUpdateToBytes(byte[] wrappedBytes, ImmutableSerializationContext serCtx,
                                                      List<ProtobufFieldUpdater.UpdateOperation> ops) throws IOException {
-      String typeName = null;
-      Integer typeId = null;
-      byte[] innerBytes = null;
-
-      TagReaderImpl reader = TagReaderImpl.newInstance(serCtx, wrappedBytes);
-      int tag;
-      while ((tag = reader.readTag()) != 0) {
-         int fieldNumber = WireType.getTagFieldNumber(tag);
-         if (fieldNumber == WrappedMessage.WRAPPED_TYPE_NAME) {
-            typeName = reader.readString();
-         } else if (fieldNumber == WrappedMessage.WRAPPED_TYPE_ID) {
-            typeId = reader.readUInt32();
-         } else if (fieldNumber == WrappedMessage.WRAPPED_MESSAGE) {
-            innerBytes = reader.readByteArray();
-         } else {
-            reader.skipField(tag);
-         }
-      }
-
-      if (innerBytes == null) return null;
+      var partsOpt = ProtobufUtil.trySplitWrappedMessage(wrappedBytes);
+      if (partsOpt.isEmpty()) return null;
+      var parts = partsOpt.get();
+      byte[] innerBytes = parts.message();
+      String typeName = parts.typeName();
+      Integer typeId = parts.typeId();
 
       String resolvedTypeName = typeName != null ? typeName
             : serCtx.getDescriptorByTypeId(typeId).getFullName();
       Descriptor descriptor = serCtx.getMessageDescriptor(resolvedTypeName);
 
-      byte[] updatedInner = ProtobufFieldUpdater.update(descriptor, innerBytes, ops);
-      return rewrap(serCtx, typeName, typeId, updatedInner);
+      byte[] updatedInner = ProtobufFieldUpdater.update(serCtx, descriptor, innerBytes, ops);
+      return ProtobufUtil.joinWrappedMessage(typeName, typeId, updatedInner);
    }
 
    private static Object getPropertyValue(Object obj, String propertyName) throws Exception {
@@ -390,19 +371,5 @@ public final class UpdateQueryHelper {
       if (value == null) return null;
       if (targetType.isInstance(value)) return value;
       return Util.fromString(targetType, value.toString());
-   }
-
-   private static byte[] rewrap(ImmutableSerializationContext ctx, String typeName, Integer typeId, byte[] innerBytes) throws IOException {
-      var baos = new RandomAccessOutputStreamImpl(innerBytes.length + 20);
-      var writer = TagWriterImpl.newInstance(ctx, (org.infinispan.protostream.RandomAccessOutputStream) baos);
-
-      if (typeId != null) {
-         writer.writeUInt32(WrappedMessage.WRAPPED_TYPE_ID, typeId);
-      } else if (typeName != null) {
-         writer.writeString(WrappedMessage.WRAPPED_TYPE_NAME, typeName);
-      }
-      writer.writeBytes(WrappedMessage.WRAPPED_MESSAGE, innerBytes);
-      writer.flush();
-      return baos.toByteArray();
    }
 }

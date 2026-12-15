@@ -19,7 +19,6 @@ import org.infinispan.protostream.annotations.ProtoAdapter;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
 import org.infinispan.protostream.annotations.ProtoTypeId;
-import org.infinispan.protostream.impl.SerializationContextImpl;
 import org.springframework.session.MapSession;
 
 /**
@@ -200,7 +199,7 @@ public class MapSessionProtoAdapter {
                // The attribute value is an application class that can be marshalled with Protostream
                final WrappedMessage wrappedMessage = new WrappedMessage(value);
                if (wrappedMessageDelegate == null) {
-                  wrappedMessageDelegate = ((SerializationContextImpl) ctx.getSerializationContext()).getMarshallerDelegate(WrappedMessage.class);
+                  wrappedMessageDelegate = ctx.getSerializationContext().getMarshallerDelegate(WrappedMessage.class);
                }
                writeNestedMessage(wrappedMessageDelegate, ctx, 2, wrappedMessage);
             } else {

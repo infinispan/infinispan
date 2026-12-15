@@ -367,7 +367,7 @@ public abstract class AbstractSchemaJdbcStore<K, V, C extends AbstractSchemaJdbc
       DATE("fixed64");
 
       /**
-       * This field matches {@link org.infinispan.protostream.impl.JsonUtils} types
+       * This field matches ProtoStream JSON types
        */
       private final String protostreamType;
 

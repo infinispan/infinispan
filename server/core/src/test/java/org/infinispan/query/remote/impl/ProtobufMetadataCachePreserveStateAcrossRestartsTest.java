@@ -19,7 +19,6 @@ import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.marshall.protostream.impl.SerializationContextRegistry;
 import org.infinispan.protostream.ImmutableSerializationContext;
 import org.infinispan.protostream.descriptors.Descriptor;
-import org.infinispan.protostream.impl.AnnotatedDescriptorImpl;
 import org.infinispan.server.core.query.ProtobufMetadataManager;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.infinispan.test.CacheManagerCallable;
@@ -117,7 +116,7 @@ public class ProtobufMetadataCachePreserveStateAcrossRestartsTest extends Abstra
       Descriptor mDescriptor = serializationContext.getMessageDescriptor("D.M");
       assertNotNull(mDescriptor);
       List<String> fields = mDescriptor.getFields().stream()
-                                       .map(AnnotatedDescriptorImpl::getName)
+                                       .map(field -> field.getName())
                                        .collect(Collectors.toList());
       assertEquals(singletonList("s"), fields);
    }
