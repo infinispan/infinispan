@@ -40,31 +40,12 @@ include::json/spring_boot_embedded_health.json[]
 ----
 
 The `members` array and the `rolling_upgrade` flag mirror the `GET /v2/cluster/members` endpoint of {brandname} Server, so the same tooling can verify an upgrade in both deployment modes.
-Each member advertises its own version, so {brandname} resolves the addresses and the versions from the local cluster view.
-By default, polling the endpoint sends no cluster-wide request and never blocks when a member is unreachable.
+Each member advertises its own version, and the physical addresses of each member come from what the local transport already knows, so polling the endpoint never sends a cluster-wide request and never blocks when a member is unreachable.
 
 [NOTE]
 ====
-The `version` detail at the top level is the full version of the local node, such as `16.4.0.Final`.
-The `version` detail of each member is the `major.minor.patch` version that the address of the member advertises, such as `16.4.0`.
 The top-level `physical_addresses` detail lists the addresses of the local node.
-====
-
-Only a node knows the addresses it listens on, so the `physical_addresses` of each member are left out of the `members` array unless you ask for them.
-Set `infinispan.embedded.health.membership.physical-addresses` to `true` to include them:
-
-[source,properties,options="nowrap",subs="attributes+"]
-----
-infinispan.embedded.health.membership.physical-addresses=true
-infinispan.embedded.health.membership.timeout=3s
-----
-
-{brandname} then resolves them the same way the server endpoint does, by asking every node for its own addresses with a cluster-wide request.
-
-[IMPORTANT]
-====
-Enabling this setting makes each poll of the health endpoint send a cluster-wide request, so do not enable it for a liveness-style probe that runs frequently.
-A member that does not answer within `infinispan.embedded.health.membership.timeout`, which defaults to three seconds, is reported with an empty `physical_addresses` list instead of failing the health check, so polling cannot hang while a member is unreachable.
+The `physical_addresses` of the other members are best effort: a member that has only just joined the cluster can be reported with an empty list until the local node learns its addresses.
 ====
 
 The indicator maps the health of the cluster onto the status of the component as follows:
@@ -88,8 +69,7 @@ The indicator maps the health of the cluster onto the status of the component as
 |`DOWN`
 |===
 
-A rebalancing cluster continues to serve requests, so the default mapping keeps the application up for the duration of a rolling upgrade.
-Set `infinispan.embedded.health.rebalancing-status` to `OUT_OF_SERVICE` or to `DOWN` if you want readiness probes to remove the node from the load balancer while the cluster rebalances.
+A rebalancing cluster continues to serve requests, so it is reported as `UP`, which keeps the application up for the duration of a rolling upgrade.
 
 A Cache Manager that is not running yet, or that is shutting down, cannot report the health of the cluster.
 The indicator maps the state of the Cache Manager itself onto the status of the component as follows:
@@ -108,11 +88,18 @@ The indicator maps the state of the Cache Manager itself onto the status of the 
 |===
 
 Starting up and shutting down are states that every restart passes through, so they are reported as `OUT_OF_SERVICE` rather than as `DOWN`.
-Only a Cache Manager that failed a lifecycle transition is `DOWN`, which keeps an orchestrator from restarting a node that is already stopping on purpose.
+Only a Cache Manager that failed a lifecycle transition is `DOWN`.
+By default, Spring Boot Actuator answers `503 Service Unavailable` for both `OUT_OF_SERVICE` and `DOWN`, the same way the `/health/ready` endpoint of {brandname} Server answers while its Cache Manager is not running.
+
+[IMPORTANT]
+====
+Use this indicator for readiness checks only.
+Add it to the readiness health group with `management.endpoint.health.group.readiness.include=readinessState,infinispanEmbedded` and do not add it to the liveness group, otherwise an orchestrator restarts nodes that are only starting, stopping, or degraded.
+====
 
 [TIP]
 ====
-Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `management.health.infinispan.enabled` to `false` to disable the built-in indicator and register your own bean instead.
+Set `infinispan.embedded.health.membership.enabled` to `false` to leave the membership out of the details, or set `management.health.infinispanEmbedded.enabled` to `false` to disable the built-in indicator and register your own bean instead.
 Setting `management.health.defaults.enabled` to `false` disables this indicator along with every other one.
 ====
 

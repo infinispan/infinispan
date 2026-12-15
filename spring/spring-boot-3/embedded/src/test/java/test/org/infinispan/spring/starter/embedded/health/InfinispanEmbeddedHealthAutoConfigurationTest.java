@@ -9,24 +9,20 @@ import java.util.Map;
 import org.infinispan.commons.util.Version;
 import org.infinispan.health.HealthStatus;
 import org.infinispan.lifecycle.ComponentStatus;
+import org.infinispan.manager.CacheManagerInfo;
 import org.infinispan.remoting.transport.NodeVersion;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedAutoConfiguration;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedCacheManagerAutoConfiguration;
-import org.infinispan.spring.starter.embedded.InfinispanEmbeddedConfigurationProperties;
-import org.infinispan.spring.starter.embedded.InfinispanEmbeddedConfigurationProperties.RebalancingStatus;
 import org.infinispan.spring.starter.embedded.InfinispanEmbeddedHealthAutoConfiguration;
 import org.infinispan.spring.starter.embedded.InfinispanGlobalConfigurationCustomizer;
 import org.infinispan.spring.starter.embedded.health.InfinispanEmbeddedHealthIndicator;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.boot.actuate.health.Status;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -61,8 +57,10 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
                .containsEntry("cache_manager_status", ComponentStatus.RUNNING.toString())
                .containsEntry("version", Version.getVersion())
                .containsEntry("rolling_upgrade", false);
-         assertThat(members(health)).containsExactly(
-               Map.of("node_address", "local", "version", NodeVersion.INSTANCE.toString()));
+         assertThat(members(health)).containsExactly(Map.of(
+               "node_address", "local",
+               "version", NodeVersion.INSTANCE.toString(),
+               "physical_addresses", CacheManagerInfo.LOCAL_NODE));
       });
    }
 
@@ -77,28 +75,8 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
    }
 
    @Test
-   public void testRebalancingStatusDefaultsToUp() {
-      contextRunner.run(context -> assertThat(rebalancingStatus(context)).isEqualTo(RebalancingStatus.UP));
-   }
-
-   /**
-    * The mapping of each value onto an Actuator status is covered by {@code InfinispanEmbeddedHealthIndicatorTest};
-    * what matters here is that the property reaches the indicator at all.
-    */
-   @ParameterizedTest
-   @CsvSource({
-         "up, UP",
-         "out-of-service, OUT_OF_SERVICE",
-         "down, DOWN"
-   })
-   public void testRebalancingStatusIsConfigurable(String property, RebalancingStatus expected) {
-      contextRunner.withPropertyValues("infinispan.embedded.health.rebalancing-status=" + property)
-            .run(context -> assertThat(rebalancingStatus(context)).isEqualTo(expected));
-   }
-
-   @Test
    public void testHealthIndicatorCanBeDisabled() {
-      contextRunner.withPropertyValues("management.health.infinispan.enabled=false")
+      contextRunner.withPropertyValues("management.health.infinispanEmbedded.enabled=false")
             .run(context -> assertThat(context).doesNotHaveBean(InfinispanEmbeddedHealthIndicator.class));
    }
 
@@ -112,7 +90,7 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
    public void testHealthIndicatorStaysEnabledWhenItOptsOutOfTheDefaults() {
       contextRunner
             .withPropertyValues("management.health.defaults.enabled=false",
-                  "management.health.infinispan.enabled=true")
+                  "management.health.infinispanEmbedded.enabled=true")
             .run(context -> assertThat(context).hasSingleBean(InfinispanEmbeddedHealthIndicator.class));
    }
 
@@ -145,10 +123,6 @@ public class InfinispanEmbeddedHealthAutoConfigurationTest {
          assertThat(context.getBean(HEALTH_INDICATOR_NAME, HealthIndicator.class).health().getDetails())
                .containsEntry("custom", true);
       });
-   }
-
-   private static RebalancingStatus rebalancingStatus(ApplicationContext context) {
-      return context.getBean(InfinispanEmbeddedConfigurationProperties.class).getHealth().getRebalancingStatus();
    }
 
    @SuppressWarnings("unchecked")

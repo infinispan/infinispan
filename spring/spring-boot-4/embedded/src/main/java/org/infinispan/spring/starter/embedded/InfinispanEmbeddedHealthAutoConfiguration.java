@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Configuration;
  * Contributes an Actuator health indicator for the embedded Cache Manager when Actuator is on the classpath.
  * <p>
  * The indicator follows the Actuator convention for switching a health indicator off, so it is disabled with
- * {@code management.health.infinispan.enabled=false} or, together with every other indicator, with
+ * {@code management.health.infinispanEmbedded.enabled=false} or, together with every other indicator, with
  * {@code management.health.defaults.enabled=false}.
  * </p>
  */
@@ -35,10 +35,17 @@ public class InfinispanEmbeddedHealthAutoConfiguration {
 
    public static final String HEALTH_INDICATOR_NAME = "infinispanEmbeddedHealthIndicator";
 
+   /**
+    * The name Actuator derives from {@link #HEALTH_INDICATOR_NAME} by dropping the {@code HealthIndicator} suffix. It
+    * is the key of the component in the health response and the name of the
+    * {@code management.health.<name>.enabled} property.
+    */
+   public static final String HEALTH_CONTRIBUTOR_NAME = "infinispanEmbedded";
+
    @Bean(HEALTH_INDICATOR_NAME)
    @ConditionalOnBean(type = "org.infinispan.manager.EmbeddedCacheManager")
    @ConditionalOnMissingBean(name = HEALTH_INDICATOR_NAME)
-   @ConditionalOnEnabledHealthIndicator("infinispan")
+   @ConditionalOnEnabledHealthIndicator(HEALTH_CONTRIBUTOR_NAME)
    public InfinispanEmbeddedHealthIndicator infinispanEmbeddedHealthIndicator(EmbeddedCacheManager cacheManager,
                                                                              InfinispanEmbeddedConfigurationProperties properties) {
       return new InfinispanEmbeddedHealthIndicator(cacheManager, properties.getHealth());

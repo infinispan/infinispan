@@ -21,6 +21,7 @@ import org.infinispan.distribution.DistributionManager;
 import org.infinispan.factories.ComponentRegistry;
 import org.infinispan.factories.GlobalComponentRegistry;
 import org.infinispan.registry.InternalCacheRegistry;
+import org.infinispan.remoting.transport.Address;
 import org.infinispan.remoting.transport.Transport;
 import org.infinispan.security.actions.SecurityActions;
 import org.infinispan.topology.LocalTopologyManager;
@@ -128,6 +129,18 @@ public class CacheManagerInfo implements JsonSerialization {
       return address == null
             ? LOCAL_NODE
             : address.stream().map(Object::toString).collect(Collectors.toList());
+   }
+
+   /**
+    * The physical addresses of a single cluster member, as far as the local transport already knows them. This never
+    * issues a remote request, so it is best effort and returns an empty list for a member that is not known yet.
+    *
+    * @see Transport#getPhysicalAddresses(Address)
+    */
+   public List<String> getPhysicalAddressesRaw(Address member) {
+      Transport transport = getTransport();
+      if (transport == null) return LOCAL_NODE;
+      return transport.getPhysicalAddresses(member).stream().map(Object::toString).toList();
    }
 
    public List<String> getClusterMembers() {
