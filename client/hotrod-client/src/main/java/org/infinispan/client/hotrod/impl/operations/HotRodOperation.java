@@ -53,14 +53,14 @@ public interface HotRodOperation<T> {
     * administration operations, bulk operations, queries, iteration or server task execution.
     * <p>
     * When no explicit {@link #timeout()} is provided, a long running operation is given
-    * {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#longRunningOperationTimeout(org.infinispan.client.hotrod.configuration.Configuration)},
-    * a multiple of {@link org.infinispan.client.hotrod.configuration.Configuration#socketTimeout()}, rather than the
-    * socket timeout itself. This is deliberately not a separate configuration knob for now; a user facing timeout for
-    * long running operations is expected to be designed together with the per invocation timeouts of the new API.
+    * {@link org.infinispan.client.hotrod.configuration.Configuration#longRunningOperationTimeout()} rather than
+    * {@link org.infinispan.client.hotrod.configuration.Configuration#socketTimeout()}.
     *
     * @return {@code true} if this is a long running operation
     */
-   boolean isLongRunning();
+   default boolean isLongRunning() {
+      return false;
+   }
 
    boolean isInstanceOf(Class<? extends HotRodOperation<?>> klass);
 

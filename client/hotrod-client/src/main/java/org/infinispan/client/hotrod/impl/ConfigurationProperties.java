@@ -39,6 +39,7 @@ public class ConfigurationProperties {
    public static final String HASH_FUNCTION_PREFIX = ICH + "hash_function_impl";
    // Connection properties
    public static final String SO_TIMEOUT = ICH + "socket_timeout";
+   public static final String LONG_RUNNING_OPERATION_TIMEOUT = ICH + "long_running_operation_timeout";
    public static final String CONNECT_TIMEOUT = ICH + "connect_timeout";
    public static final String PROTOCOL_VERSION = ICH + "protocol_version";
    public static final String TRANSPORT_FACTORY = ICH + "transport_factory";
@@ -137,11 +138,12 @@ public class ConfigurationProperties {
    public static final int DEFAULT_SERVER_FAILURE_TIMEOUT = 30_000;
    public static final long DEFAULT_TRANSACTION_TIMEOUT = 60_000L;
    /**
-    * Multiplier applied to {@link #SO_TIMEOUT} to obtain the timeout used by operations flagged as
-    * {@link org.infinispan.client.hotrod.impl.operations.HotRodOperation#isLongRunning() long running}, see
-    * {@link #longRunningOperationTimeout(Configuration)}.
+    * Default timeout, in milliseconds, for operations flagged as
+    * {@link org.infinispan.client.hotrod.impl.operations.HotRodOperation#isLongRunning() long running}. Deliberately
+    * much larger than {@link #DEFAULT_SO_TIMEOUT}, since the duration of those operations depends on the amount of
+    * data involved or on server side processing rather than on network latency.
     */
-   public static final int LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER = 5;
+   public static final long DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT = 60_000L;
 
    private final TypedProperties props;
 
@@ -265,6 +267,14 @@ public class ConfigurationProperties {
 
    public void setSocketTimeout(int socketTimeout) {
       props.setProperty(SO_TIMEOUT, socketTimeout);
+   }
+
+   public long getLongRunningOperationTimeout() {
+      return props.getLongProperty(LONG_RUNNING_OPERATION_TIMEOUT, DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT);
+   }
+
+   public void setLongRunningOperationTimeout(long longRunningOperationTimeout) {
+      props.setProperty(LONG_RUNNING_OPERATION_TIMEOUT, longRunningOperationTimeout);
    }
 
    public String getProtocolVersion() {
@@ -529,22 +539,6 @@ public class ConfigurationProperties {
 
    public void setTracingPropagationEnabled(boolean tracingPropagationEnabled) {
       props.setProperty(TRACING_PROPAGATION_ENABLED, tracingPropagationEnabled);
-   }
-
-   /**
-    * The timeout to apply to operations flagged as
-    * {@link org.infinispan.client.hotrod.impl.operations.HotRodOperation#isLongRunning() long running}.
-    * <p>
-    * Rather than introducing a separate user facing knob, it is derived from the configured
-    * {@link Configuration#socketTimeout()} by applying {@link #LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER}. Callers
-    * which need a different value for an individual operation can still provide one explicitly via
-    * {@link org.infinispan.client.hotrod.impl.operations.HotRodOperation#timeout()}.
-    *
-    * @param cfg the client configuration
-    * @return the timeout in milliseconds
-    */
-   public static long longRunningOperationTimeout(Configuration cfg) {
-      return (long) cfg.socketTimeout() * LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER;
    }
 
    /**

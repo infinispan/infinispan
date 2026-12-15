@@ -28,7 +28,6 @@ import org.infinispan.client.hotrod.counter.impl.HotRodCounterEvent;
 import org.infinispan.client.hotrod.event.impl.AbstractClientEvent;
 import org.infinispan.client.hotrod.exceptions.HotRodClientException;
 import org.infinispan.client.hotrod.exceptions.TransportException;
-import org.infinispan.client.hotrod.impl.ConfigurationProperties;
 import org.infinispan.client.hotrod.impl.operations.AddClientListenerOperation;
 import org.infinispan.client.hotrod.impl.operations.ByteBufCacheUnmarshaller;
 import org.infinispan.client.hotrod.impl.operations.HotRodOperation;
@@ -176,8 +175,7 @@ public class HeaderDecoder extends HintedReplayingDecoder<HeaderDecoder.State> {
       if (timeout > 0) {
          return timeout;
       }
-      return op.isLongRunning() ? ConfigurationProperties.longRunningOperationTimeout(configuration)
-            : configuration.socketTimeout();
+      return op.isLongRunning() ? configuration.longRunningOperationTimeout() : configuration.socketTimeout();
    }
 
    private void scheduleTimeout(HotRodOperation<?> op, Long messageIdLong) {

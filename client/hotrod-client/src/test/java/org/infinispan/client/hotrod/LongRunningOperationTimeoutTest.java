@@ -2,6 +2,7 @@ package org.infinispan.client.hotrod;
 
 import static org.infinispan.server.hotrod.test.HotRodTestingUtil.hotRodCacheConfiguration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.SocketTimeoutException;
@@ -11,7 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.infinispan.client.hotrod.exceptions.TransportException;
-import org.infinispan.client.hotrod.impl.ConfigurationProperties;
+import org.infinispan.client.hotrod.impl.transport.netty.OperationDispatcher;
 import org.infinispan.client.hotrod.test.HotRodClientTestingUtil;
 import org.infinispan.client.hotrod.test.InternalRemoteCacheManager;
 import org.infinispan.client.hotrod.test.SingleHotRodServerTest;
@@ -28,12 +29,12 @@ import org.infinispan.testing.Exceptions;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 
+import io.netty.channel.Channel;
+
 /**
  * Tests that operations which are expected to run longer than a regular single key operation are given
- * {@link ConfigurationProperties#longRunningOperationTimeout(org.infinispan.client.hotrod.configuration.Configuration)},
- * a multiple of
- * {@link org.infinispan.client.hotrod.configuration.ConfigurationBuilder#socketTimeout(int)}, rather than the socket
- * timeout itself.
+ * {@link org.infinispan.client.hotrod.configuration.ConfigurationBuilder#longRunningOperationTimeout(long, TimeUnit)}
+ * rather than {@link org.infinispan.client.hotrod.configuration.ConfigurationBuilder#socketTimeout(int)}.
  *
  * @since 16.0
  */
@@ -41,8 +42,14 @@ import org.testng.annotations.Test;
 public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
 
    private static final int SOCKET_TIMEOUT = 1_000;
-   private static final long LONG_RUNNING_TIMEOUT =
-         (long) SOCKET_TIMEOUT * ConfigurationProperties.LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER;
+   private static final long LONG_RUNNING_TIMEOUT = 5_000L;
+   /**
+    * Timeouts are scheduled on the event loop, so they never fire early but may fire late on a loaded machine. The
+    * upper bounds below are therefore generous, yet still tight enough that an operation given the wrong one of
+    * {@link #SOCKET_TIMEOUT} / {@link #LONG_RUNNING_TIMEOUT} fails the assertion.
+    */
+   private static final long REGULAR_UPPER_BOUND = 3L * SOCKET_TIMEOUT;
+   private static final long LONG_RUNNING_UPPER_BOUND = 2L * LONG_RUNNING_TIMEOUT;
 
    private final BlockingInterceptor interceptor = new BlockingInterceptor();
 
@@ -58,7 +65,9 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
    protected RemoteCacheManager getRemoteCacheManager() {
       org.infinispan.client.hotrod.configuration.ConfigurationBuilder builder =
             HotRodClientTestingUtil.newRemoteConfigurationBuilder(hotrodServer);
-      builder.socketTimeout(SOCKET_TIMEOUT).maxRetries(0);
+      builder.socketTimeout(SOCKET_TIMEOUT)
+            .longRunningOperationTimeout(LONG_RUNNING_TIMEOUT, TimeUnit.MILLISECONDS)
+            .maxRetries(0);
       return new InternalRemoteCacheManager(builder.build());
    }
 
@@ -68,11 +77,11 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
    }
 
    /**
-    * The long running timeout is derived from the socket timeout instead of being configured separately.
+    * The long running timeout is configured independently of the socket timeout.
     */
-   public void testLongRunningTimeoutIsDerivedFromSocketTimeout() {
-      assertEquals(LONG_RUNNING_TIMEOUT,
-            ConfigurationProperties.longRunningOperationTimeout(remoteCacheManager.getConfiguration()));
+   public void testLongRunningTimeoutIsConfiguredSeparately() {
+      assertEquals(LONG_RUNNING_TIMEOUT, remoteCacheManager.getConfiguration().longRunningOperationTimeout());
+      assertEquals(SOCKET_TIMEOUT, remoteCacheManager.getConfiguration().socketTimeout());
       assertTrue(LONG_RUNNING_TIMEOUT > SOCKET_TIMEOUT);
    }
 
@@ -97,7 +106,8 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
       long start = System.nanoTime();
       Exceptions.expectException(TransportException.class, SocketTimeoutException.class,
             () -> cache.put("key", "value"));
-      assertTimedOutBefore(start, LONG_RUNNING_TIMEOUT);
+      // Not before the socket timeout, and nowhere near the long running one
+      assertTimedOutWithin(start, SOCKET_TIMEOUT, REGULAR_UPPER_BOUND);
    }
 
    /**
@@ -110,7 +120,8 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
 
       long start = System.nanoTime();
       Exceptions.expectException(TransportException.class, SocketTimeoutException.class, cache::size);
-      assertTimedOutAfter(start, SOCKET_TIMEOUT * 2L);
+      // Only once the full long running timeout elapsed, and not stretched to some unrelated larger timeout
+      assertTimedOutWithin(start, LONG_RUNNING_TIMEOUT, LONG_RUNNING_UPPER_BOUND);
    }
 
    /**
@@ -119,12 +130,27 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
     */
    public void testRegularOperationsAfterLongRunningTimeout() {
       RemoteCache<String, String> cache = remoteCacheManager.getCache();
+      // Make sure the connection exists before we capture it
+      cache.put("key", "value");
+      Channel before = channelForCache(cache.getName());
+
       interceptor.blockSize();
       Exceptions.expectException(TransportException.class, SocketTimeoutException.class, cache::size);
       interceptor.unblock();
 
       cache.put("key", "value");
       assertEquals("value", cache.get("key"));
+
+      // The timed out long running operation must not have cost us the connection, otherwise the operations above
+      // would merely prove that the client can reconnect
+      assertTrue(before.isActive(), "The channel used by the timed out operation was closed");
+      assertSame(before, channelForCache(cache.getName()),
+            "The operations after the timeout ran on a replacement connection");
+   }
+
+   private Channel channelForCache(String cacheName) {
+      OperationDispatcher dispatcher = remoteCacheManager.getOperationDispatcher();
+      return dispatcher.getHandlerForAddress(dispatcher.addressForCache(cacheName)).getChannel();
    }
 
    /**
@@ -147,16 +173,11 @@ public class LongRunningOperationTimeoutTest extends SingleHotRodServerTest {
       assertEquals(0, cache.size());
    }
 
-   private static void assertTimedOutBefore(long startNanos, long upperBoundMillis) {
+   private static void assertTimedOutWithin(long startNanos, long lowerBoundMillis, long upperBoundMillis) {
       long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-      assertTrue(elapsed < upperBoundMillis,
-            "Expected to time out before " + upperBoundMillis + " ms, but took " + elapsed + " ms");
-   }
-
-   private static void assertTimedOutAfter(long startNanos, long lowerBoundMillis) {
-      long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
-      assertTrue(elapsed >= lowerBoundMillis,
-            "Expected to time out after at least " + lowerBoundMillis + " ms, but took " + elapsed + " ms");
+      assertTrue(elapsed >= lowerBoundMillis && elapsed < upperBoundMillis,
+            "Expected to time out between " + lowerBoundMillis + " ms and " + upperBoundMillis + " ms, but took "
+                  + elapsed + " ms");
    }
 
    /**

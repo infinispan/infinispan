@@ -154,11 +154,24 @@ public interface ConfigurationChildBuilder {
     * for bytes from the server. Defaults to {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#DEFAULT_SO_TIMEOUT}
     * <p>
     * Operations which are expected to take considerably longer than a regular single key operation, such as
-    * administration operations, bulk operations, queries, iteration or server task execution, are instead given this
-    * value multiplied by
-    * {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#LONG_RUNNING_OPERATION_TIMEOUT_MULTIPLIER}.
+    * administration operations, bulk operations, queries, iteration or server task execution, are instead bound by
+    * {@link #longRunningOperationTimeout(long, TimeUnit)}.
     */
    ConfigurationBuilder socketTimeout(int socketTimeout);
+
+   /**
+    * This property defines the timeout applied to operations which are expected to take considerably longer than a
+    * regular single key operation, such as administration operations, bulk operations, queries, iteration or server
+    * task execution. Their duration depends on the amount of data involved or on server side processing rather than
+    * on network latency, which makes {@link #socketTimeout(int)} too aggressive for them.
+    * <p>
+    * Defaults to {@link org.infinispan.client.hotrod.impl.ConfigurationProperties#DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT}
+    * milliseconds. Must be greater than zero.
+    *
+    * @param timeout  the timeout value
+    * @param timeUnit the unit {@code timeout} is expressed in
+    */
+   ConfigurationBuilder longRunningOperationTimeout(long timeout, TimeUnit timeUnit);
 
    /**
     * Security Configuration
