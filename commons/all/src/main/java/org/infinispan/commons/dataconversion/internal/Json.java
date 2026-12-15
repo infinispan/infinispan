@@ -1289,41 +1289,56 @@ public class Json implements java.io.Serializable {
    /**
     * <p>
     * Parse a JSON entity from its string representation.
+    * </p>
+    * <p>
+    * The parser accepts JSON as defined by <a href="http://www.json.org">json.org</a> plus JSONC extensions:
+    * single-line // and block comments (anywhere whitespace is allowed) and trailing commas in objects and arrays.
+    * </p>
     *
-    *
-    * @param jsonAsString A valid JSON representation as per the <a href="http://www.json.org">json.org</a> grammar.
-    *                     Cannot be <code>null</code>.
+    * @param jsonAsString A valid JSON representation. Cannot be <code>null</code>.
     * @return The JSON entity parsed: an object, array, string, number or boolean, or null. Note that this method will
     * never return the actual Java <code>null</code>.
     */
    public static Json read(String jsonAsString) {
-      return (Json) new Reader().read(jsonAsString);
+      Reader reader = new Reader();
+      Json result = (Json) reader.read(jsonAsString);
+      reader.checkTrailingContent();
+      return result;
    }
 
    /**
     * <p>
     * Parse a JSON entity from a <code>URL</code>.
-    *
+    * </p>
+    * <p>
+    * Accepts JSONC extensions as described in {@link #read(String)}.
+    * </p>
     *
     * @param location A valid URL where to load a JSON document from. Cannot be <code>null</code>.
     * @return The JSON entity parsed: an object, array, string, number or boolean, or null. Note that this method will
     * never return the actual Java <code>null</code>.
     */
    public static Json read(URL location) {
-      return (Json) new Reader().read(fetchContent(location));
+      return read(fetchContent(location));
    }
 
    /**
     * <p>
     * Parse a JSON entity from a {@link CharacterIterator}.
-    *
+    * </p>
+    * <p>
+    * Accepts JSONC extensions as described in {@link #read(String)}.
+    * </p>
     *
     * @param it A character iterator.
     * @return the parsed JSON element
     * @see #read(String)
     */
    public static Json read(CharacterIterator it) {
-      return (Json) new Reader().read(it);
+      Reader reader = new Reader();
+      Json result = (Json) reader.read(it);
+      reader.checkTrailingContent();
+      return result;
    }
 
    /**
@@ -3010,16 +3025,26 @@ public class Json implements java.io.Serializable {
                         break;
                   if (c == CharacterIterator.DONE)
                      throw new MalformedJsonException("Unterminated comment while parsing JSON string.", line, col);
-               } else if (c == '/')
+               } else if (c == '/') {
                   while (c != '\n' && c != CharacterIterator.DONE)
                      next();
-               else {
+                  if (c == CharacterIterator.DONE) {
+                     break;
+                  }
+               } else {
                   previous();
                   break;
                }
             } else if (!Character.isWhitespace(c))
                break;
          } while (next() != CharacterIterator.DONE);
+      }
+
+      void checkTrailingContent() {
+         skipWhiteSpace();
+         if (c != CharacterIterator.DONE) {
+            throw new MalformedJsonException("Trailing content after JSON document", line, col);
+         }
       }
 
       public Object read(CharacterIterator ci, int start) {
@@ -3132,7 +3157,11 @@ public class Json implements java.io.Serializable {
                ret.set(key.asString(), value);
                if (read() == COMMA) {
                   key = readObjectKey();
-                  if (key == null || PUNCTUATION.contains(key.asString()))
+                  if (key == null) {
+                     // JSONC: allow trailing comma
+                     break;
+                  }
+                  if (PUNCTUATION.contains(key.asString()))
                      throw new MalformedJsonException("Expected a property name, but found: " + key, line, col);
                } else
                   expected(OBJECT_END, token);
@@ -3150,8 +3179,10 @@ public class Json implements java.io.Serializable {
             ret.add((Json) value);
             if (read() == COMMA) {
                value = read();
-               if (value == ARRAY_END)
-                  throw new MalformedJsonException("Expected array element, but found end of array after command.", line, col);
+               if (value == ARRAY_END) {
+                  // JSONC: allow trailing comma
+                  break;
+               }
             } else
                expected(ARRAY_END, token);
          }
