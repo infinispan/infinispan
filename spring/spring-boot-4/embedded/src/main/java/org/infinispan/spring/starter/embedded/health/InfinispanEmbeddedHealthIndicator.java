@@ -28,9 +28,10 @@ import org.springframework.boot.health.contributor.Status;
  * <p>
  * The membership details mirror the shape of the {@code GET /v2/cluster/members} endpoint of the Infinispan server so
  * that tooling driving an in-place rolling upgrade can consume both deployment modes the same way. Unlike the server
- * endpoint, the membership is resolved locally rather than with a cluster-wide request: every address advertises the
- * version of the node it identifies, and the physical addresses come from what the local transport already knows, so
- * polling this indicator never issues a remote invocation and cannot hang while members are unreachable.
+ * endpoint, the membership is resolved from the local cluster view rather than with a cluster-wide request: every
+ * address advertises the version of the node it identifies, so polling this indicator never issues a remote invocation
+ * and cannot hang while members are unreachable. For the same reason, only the physical addresses of the local node
+ * are reported.
  * </p>
  *
  * @since 16.4
@@ -169,21 +170,16 @@ public class InfinispanEmbeddedHealthIndicator extends AbstractHealthIndicator {
    }
 
    /**
-    * Adds the address, the version and the physical addresses of every cluster member, in view order, along with a
-    * flag telling whether the members run different versions, which is the case while an in-place rolling upgrade is
-    * in progress. A Cache Manager without a transport has no view, so it reports itself as the only member.
-    * <p>
-    * The physical addresses are best effort: they are what the local transport already knows about each member, so a
-    * member that has only just joined can be reported with an empty list until the transport learns its addresses.
-    * </p>
+    * Adds the address and the version of every cluster member, in view order, along with a flag telling whether the
+    * members run different versions, which is the case while an in-place rolling upgrade is in progress. A Cache
+    * Manager without a transport has no view, so it reports itself as the only member.
     *
     * @param members the cluster view that {@link #doHealthCheck(Health.Builder)} read, so that the membership and the
     *                reported cluster size always describe the same view.
     */
    private static void addMembership(Health.Builder builder, CacheManagerInfo info, List<Address> members) {
       if (members == null || members.isEmpty()) {
-         builder.withDetail(MEMBERS, List.of(member(info.getNodeAddress(), NodeVersion.INSTANCE.toString(),
-                     info.getPhysicalAddressesRaw())))
+         builder.withDetail(MEMBERS, List.of(member(info.getNodeAddress(), NodeVersion.INSTANCE.toString())))
                .withDetail(ROLLING_UPGRADE, false);
          return;
       }
@@ -197,18 +193,16 @@ public class InfinispanEmbeddedHealthIndicator extends AbstractHealthIndicator {
          if (version != null) {
             versions.add(version);
          }
-         details.add(member(member.toString(), version == null ? UNKNOWN_VERSION : version.toString(),
-               info.getPhysicalAddressesRaw(member)));
+         details.add(member(member.toString(), version == null ? UNKNOWN_VERSION : version.toString()));
       }
       builder.withDetail(MEMBERS, Collections.unmodifiableList(details))
             .withDetail(ROLLING_UPGRADE, versions.size() > 1);
    }
 
-   private static Map<String, Object> member(String nodeAddress, String version, List<String> physicalAddresses) {
-      Map<String, Object> member = new LinkedHashMap<>(3);
+   private static Map<String, Object> member(String nodeAddress, String version) {
+      Map<String, Object> member = new LinkedHashMap<>(2);
       member.put(NODE_ADDRESS, nodeAddress);
       member.put(VERSION, version);
-      member.put(PHYSICAL_ADDRESSES, physicalAddresses);
       return Collections.unmodifiableMap(member);
    }
 }

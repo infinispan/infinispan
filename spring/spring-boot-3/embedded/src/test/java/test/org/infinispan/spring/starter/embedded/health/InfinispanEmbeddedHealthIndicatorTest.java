@@ -62,10 +62,8 @@ public class InfinispanEmbeddedHealthIndicatorTest {
    public void testCacheManagerWithoutTransportReportsItselfAsTheOnlyMember() {
       cacheManager = startedCacheManager();
 
-      assertThat(members(health(new HealthProperties()))).containsExactly(Map.of(
-            "node_address", "local",
-            "version", NodeVersion.INSTANCE.toString(),
-            "physical_addresses", CacheManagerInfo.LOCAL_NODE));
+      assertThat(members(health(new HealthProperties()))).containsExactly(
+            Map.of("node_address", "local", "version", NodeVersion.INSTANCE.toString()));
    }
 
    @Test

@@ -3,10 +3,10 @@ package org.infinispan.spring.starter.embedded;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.spring.starter.embedded.health.InfinispanEmbeddedHealthIndicator;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
 import org.springframework.context.annotation.Bean;
@@ -42,8 +42,13 @@ public class InfinispanEmbeddedHealthAutoConfiguration {
     */
    public static final String HEALTH_CONTRIBUTOR_NAME = "infinispanEmbedded";
 
+   /**
+    * Only contributed when a single Cache Manager can be resolved, either because there is only one or because one is
+    * marked as primary. An application that disables the starter and defines several Cache Managers of its own would
+    * otherwise fail to start, as there would be no way to tell which one the indicator reports on.
+    */
    @Bean(HEALTH_INDICATOR_NAME)
-   @ConditionalOnBean(type = "org.infinispan.manager.EmbeddedCacheManager")
+   @ConditionalOnSingleCandidate(type = "org.infinispan.manager.EmbeddedCacheManager")
    @ConditionalOnMissingBean(name = HEALTH_INDICATOR_NAME)
    @ConditionalOnEnabledHealthIndicator(HEALTH_CONTRIBUTOR_NAME)
    public InfinispanEmbeddedHealthIndicator infinispanEmbeddedHealthIndicator(EmbeddedCacheManager cacheManager,

@@ -102,8 +102,8 @@ public class InfinispanEmbeddedConfigurationProperties {
    public static class MembershipProperties {
 
       /**
-       * Include the address, the version and the physical addresses of every cluster member in the health details.
-       * The membership is resolved locally, so no cluster-wide request is performed.
+       * Include the address and the version of every cluster member in the health details. The membership is
+       * resolved from the local cluster view, so no cluster-wide request is performed.
        */
       private boolean enabled = true;
 

@@ -83,28 +83,22 @@ public class InfinispanEmbeddedHealthIndicatorClusteredTest {
    }
 
    /**
-    * The physical addresses of the other members come from what the local transport already knows, so every node
-    * must report them for the whole membership without asking its peers.
+    * Only the node handling the request reports its physical addresses, at the top level: the members carry their
+    * address and version only, as resolving the physical addresses of the other nodes would need a remote request.
     */
    @Test
-   public void testPhysicalAddressesOfEveryMemberAreReported() {
-      for (EmbeddedCacheManager cacheManager : List.of(first, second)) {
-         Health health = health(cacheManager, new HealthProperties());
+   public void testOnlyTheLocalPhysicalAddressesAreReported() {
+      Health firstHealth = health(first, new HealthProperties());
+      Health secondHealth = health(second, new HealthProperties());
 
-         assertThat(members(health)).hasSize(2);
-         assertThat(members(health)).allSatisfy(member -> assertThat(physicalAddresses(member))
+      for (Health health : List.of(firstHealth, secondHealth)) {
+         assertThat(physicalAddresses(health.getDetails()))
                .isNotEmpty()
-               .allSatisfy(address -> assertThat(address).contains(":")));
-         // Each member listens on its own port, so the two must not be reported with the same addresses.
-         assertThat(members(health)).map(InfinispanEmbeddedHealthIndicatorClusteredTest::physicalAddresses)
-               .doesNotHaveDuplicates();
-         // The entry of the local node agrees with the physical addresses it reports for itself.
-         assertThat(members(health))
-               .filteredOn(member -> member.get("node_address").equals(cacheManager.getAddress().toString()))
-               .singleElement()
-               .satisfies(member -> assertThat(physicalAddresses(member))
-                     .isEqualTo(health.getDetails().get("physical_addresses")));
+               .allSatisfy(address -> assertThat(address).contains(":"));
+         assertThat(members(health)).allSatisfy(member -> assertThat(member).doesNotContainKey("physical_addresses"));
       }
+      // Each node listens on its own port, so each must report its own addresses.
+      assertThat(physicalAddresses(firstHealth.getDetails())).isNotEqualTo(physicalAddresses(secondHealth.getDetails()));
    }
 
    @Test
