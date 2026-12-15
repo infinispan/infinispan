@@ -725,6 +725,22 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
       return oldEntry != null ? oldEntry.getValue() : null;
    }
 
+   /**
+    * Applies a new value to a copy of the stored entry, never to the entry itself.
+    * <p>
+    * {@link InternalEntryFactory#update(InternalCacheEntry, Object, Metadata)} mutates the entry in place and may
+    * return that same instance. A data container treats an unchanged instance as a no-op, and an off-heap container
+    * hands out an entry deserialized from native memory, so mutating it leaves the stored bytes untouched and the
+    * write is silently lost. Updating a copy returns a distinct instance, which every storage type stores.
+    *
+    * @see <a href="https://github.com/infinispan/infinispan/issues/18739">#18739</a>
+    */
+   private static <K, V> InternalCacheEntry<K, V> updateCopy(InternalEntryFactory factory,
+                                                             InternalCacheEntry<K, V> oldEntry, V value,
+                                                             Metadata metadata) {
+      return factory.update(oldEntry.clone(), value, metadata);
+   }
+
    private CacheEntry<K, V> getAndPutInternalEntry(K key, V value, Metadata metadata) {
       Objects.requireNonNull(key, NULL_KEYS_NOT_SUPPORTED);
       Objects.requireNonNull(value, NULL_VALUES_NOT_SUPPORTED);
@@ -745,7 +761,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
          if (oldEntry == null) {
             return factory.create(k, value, metadata);
          } else {
-            return factory.update(oldEntry, value, metadata);
+            return updateCopy(factory, oldEntry, value, metadata);
          }
       });
       CacheEntry<K, V> oldEntry = oldEntryRef.get();
@@ -835,7 +851,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
             }
             // Have to clone because the value can be updated.
             ref.set(oldEntry.clone());
-            return factory.update(oldEntry, value, metadata);
+            return updateCopy(factory, oldEntry, value, metadata);
          } else {
             return oldEntry;
          }
@@ -895,7 +911,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
             if (hasListeners) {
                CompletionStages.join(cacheNotifier.notifyCacheEntryModified(key, value, metadata, prevValue, oldEntry.getMetadata(), true, ImmutableContext.INSTANCE, null));
             }
-            return factory.update(oldEntry, value, metadata);
+            return updateCopy(factory, oldEntry, value, metadata);
          } else {
             return oldEntry;
          }
@@ -1475,7 +1491,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
                   CompletionStages.join(cacheNotifier.notifyCacheEntryModified(k, newValue, metadata, oldValue, oldEntry.getMetadata(), true, ImmutableContext.INSTANCE, null));
                }
                ref.set(k, newValue, oldValue, oldEntry.getMetadata());
-               return factory.update(oldEntry, newValue, metadata);
+               return updateCopy(factory, oldEntry, newValue, metadata);
             }
          } else {
             return null;
@@ -1602,7 +1618,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
             CompletionStages.join(cacheNotifier.notifyCacheEntryModified(k, newValue, metadata, oldValue, oldEntry.getMetadata(), true, ImmutableContext.INSTANCE, null));
          }
          ref.set(k, newValue, oldValue, oldEntry.getMetadata());
-         return factory.update(oldEntry, newValue, metadata);
+         return updateCopy(factory, oldEntry, newValue, metadata);
       }
    }
 
@@ -1658,7 +1674,7 @@ public class SimpleCacheImpl<K, V> implements AdvancedCache<K, V>, InternalCache
                         true, ImmutableContext.INSTANCE, null));
                }
                ref.set(k, newValue, oldValue, oldEntry.getMetadata());
-               return factory.update(oldEntry, newValue, defaultMetadata);
+               return updateCopy(factory, oldEntry, newValue, defaultMetadata);
             } else {
                return null;
             }
