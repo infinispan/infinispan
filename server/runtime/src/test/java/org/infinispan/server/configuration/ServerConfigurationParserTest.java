@@ -7,12 +7,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Paths;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 
 import org.infinispan.commons.util.NetworkAddress;
 import org.infinispan.rest.configuration.RestServerConfiguration;
+import org.infinispan.rest.configuration.RestServerConfigurationBuilder;
+import org.infinispan.server.Server;
+import org.infinispan.server.configuration.endpoint.EndpointConfigurationBuilder;
 import org.infinispan.server.configuration.security.LdapRealmConfiguration;
 import org.infinispan.server.configuration.security.RealmConfiguration;
 import org.infinispan.server.configuration.security.RealmProvider;
@@ -37,6 +42,15 @@ public class ServerConfigurationParserTest extends AbstractConfigurationParserTe
    @Override
    public String path() {
       return "configuration/" + getClass().getSimpleName() + "." + type.getSubType().toLowerCase(Locale.ROOT);
+   }
+
+   @Test
+   public void testConfigureEndpointWithoutServerHomePath() {
+      // Parsing outside the server bootstrap (e.g. config convert) has no infinispan.server.home.path set
+      EndpointConfigurationBuilder endpoint = new EndpointConfigurationBuilder(null, "default").admin(true);
+      RestServerConfigurationBuilder rest = new RestServerConfigurationBuilder();
+      ServerConfigurationParser.configureEndpoint(new Properties(), endpoint, rest);
+      assertEquals(Paths.get(".", Server.DEFAULT_SERVER_STATIC_DIR), rest.build().staticResources());
    }
 
    @Test

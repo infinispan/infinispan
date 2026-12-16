@@ -1674,7 +1674,8 @@ public class ServerConfigurationParser implements ConfigurationParser {
 
    public static void configureEndpoint(Properties properties, EndpointConfigurationBuilder endpoint, RestServerConfigurationBuilder builder) {
       if (endpoint.admin()) {
-         String serverHome = properties.getProperty(Server.INFINISPAN_SERVER_HOME_PATH);
+         // Default to the working directory, mirroring Server, when parsing outside the server bootstrap (e.g. config convert)
+         String serverHome = properties.getProperty(Server.INFINISPAN_SERVER_HOME_PATH, ".");
          builder.staticResources(Paths.get(serverHome, Server.DEFAULT_SERVER_STATIC_DIR));
       }
       builder.authentication().metricsAuth(endpoint.metricsAuth());
