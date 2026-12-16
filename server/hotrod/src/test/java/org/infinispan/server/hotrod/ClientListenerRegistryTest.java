@@ -1,6 +1,8 @@
 package org.infinispan.server.hotrod;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Set;
 
@@ -14,27 +16,36 @@ import org.testng.annotations.Test;
 @Test(groups = "unit", testName = "server.hotrod.ClientListenerRegistryTest")
 public class ClientListenerRegistryTest extends AbstractInfinispanTest {
 
+   private static final Set<Class<?>> ALL_ENTRY_EVENTS = Set.of(CacheEntryCreated.class, CacheEntryModified.class,
+                                                                 CacheEntryRemoved.class, CacheEntryExpired.class);
+
    @Test
-   public void testNoInterestsMeansNoEntryEvents() {
-      // A failover-only listener sends listenerInterests == 0 and must not
-      // be registered for entry events
-      assertEquals(Set.of(), ClientListenerRegistry.listenerFilterAnnotations(0, HotRodVersion.HOTROD_30.getVersion()));
-      assertEquals(Set.of(), ClientListenerRegistry.listenerFilterAnnotations(0, HotRodVersion.HOTROD_26.getVersion()));
+   public void testZeroInterestsKeepsLegacyAllEntryEvents() {
+      // 0 must keep its legacy meaning so clients behave the same against old and
+      // new servers during a rolling upgrade
+      assertEquals(ALL_ENTRY_EVENTS, ClientListenerRegistry.listenerFilterAnnotations(0));
+      assertFalse(ClientListenerRegistry.isFailoverOnly(0));
    }
 
    @Test
-   public void testLegacyClientsWithoutInterestsGetAllEntryEvents() {
-      // Clients older than Hot Rod 2.6 do not send listenerInterests
-      assertEquals(Set.of(CacheEntryCreated.class, CacheEntryModified.class,
-                          CacheEntryRemoved.class, CacheEntryExpired.class),
-                   ClientListenerRegistry.listenerFilterAnnotations(0, HotRodVersion.HOTROD_25.getVersion()));
+   public void testFailoverOnlyInterestMeansNoEntryEvents() {
+      assertEquals(Set.of(), ClientListenerRegistry.listenerFilterAnnotations(0x10));
+      assertTrue(ClientListenerRegistry.isFailoverOnly(0x10));
+   }
+
+   @Test
+   public void testFailoverCombinedWithEntryInterests() {
+      // A listener combining failover with entry annotations still gets its entry events
+      assertEquals(Set.of(CacheEntryCreated.class, CacheEntryExpired.class),
+                   ClientListenerRegistry.listenerFilterAnnotations(0x10 | 0x01 | 0x08));
+      assertFalse(ClientListenerRegistry.isFailoverOnly(0x10 | 0x01));
    }
 
    @Test
    public void testInterestsSelectEntryEvents() {
       assertEquals(Set.of(CacheEntryCreated.class, CacheEntryExpired.class),
-                   ClientListenerRegistry.listenerFilterAnnotations(0x01 | 0x08, HotRodVersion.HOTROD_30.getVersion()));
+                   ClientListenerRegistry.listenerFilterAnnotations(0x01 | 0x08));
       assertEquals(Set.of(CacheEntryModified.class, CacheEntryRemoved.class, CacheEntryExpired.class),
-                   ClientListenerRegistry.listenerFilterAnnotations(14, HotRodVersion.HOTROD_30.getVersion()));
+                   ClientListenerRegistry.listenerFilterAnnotations(14));
    }
 }
