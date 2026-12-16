@@ -211,7 +211,11 @@ jobs:
         run: |
           set -euo pipefail
           TITLE="Spotless ${OUTCOME} on ${REF} (${SHA:0:8})"
-          if gh issue list --repo "$REPO" --state open --search "in:title ${SHA:0:8}" --json title --jq '.[].title' | grep -q "${SHA:0:8}"; then
+          # Capture first, then match with a here-string: piping into `grep -q` under
+          # `set -o pipefail` is racy (grep can close the pipe early), which shellcheck
+          # flags as SC2337.
+          EXISTING_TITLES=$(gh issue list --repo "$REPO" --state open --search "in:title ${SHA:0:8}" --json title --jq '.[].title')
+          if grep -q "${SHA:0:8}" <<< "$EXISTING_TITLES"; then
             echo "Tracking issue already exists for ${SHA:0:8}."
             exit 0
           fi
