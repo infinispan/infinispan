@@ -74,6 +74,56 @@ public class AttributeTest {
    }
 
    @Test
+   public void testSecretSerializerIsRedactedInToString() {
+      AttributeDefinition<String> password = AttributeDefinition.builder("password", null, String.class).serializer(AttributeSerializer.SECRET).build();
+      AttributeSet set = new AttributeSet("set", password);
+      set.attribute(password).set("s3cret-Passw0rd");
+
+      assertThat(set.toString()).contains("password=***").doesNotContain("s3cret-Passw0rd");
+      assertThat(set.attribute(password).toString()).isEqualTo("password=***");
+   }
+
+   @Test
+   public void testCharArrayAttributeIsRedactedInToString() {
+      AttributeDefinition<char[]> password = AttributeDefinition.builder("keystore-password", null, char[].class).build();
+      AttributeSet set = new AttributeSet("set", password);
+      set.attribute(password).set("s3cret-Passw0rd".toCharArray());
+
+      assertThat(set.toString()).contains("keystore-password=***").doesNotContain("s3cret-Passw0rd");
+   }
+
+   @Test
+   public void testExplicitSecretAttributeIsRedactedInToString() {
+      AttributeDefinition<String> uri = AttributeDefinition.builder("uri", null, String.class)
+            .serializer((writer, name, value) -> writer.writeAttribute(name, value)).secret().build();
+      AttributeSet set = new AttributeSet("set", uri);
+      set.attribute(uri).set("hotrod://admin:s3cret-Passw0rd@localhost:11222");
+
+      assertThat(set.toString()).contains("uri=***").doesNotContain("s3cret-Passw0rd");
+   }
+
+   @Test
+   public void testNonSecretAttributeIsRenderedInToString() {
+      AttributeDefinition<String> name = AttributeDefinition.builder("name", null, String.class).build();
+      AttributeSet set = new AttributeSet("set", name);
+      set.attribute(name).set("visible");
+
+      assertThat(set.toString()).contains("name=visible");
+   }
+
+   @Test
+   public void testSecretAttributeIsRedactedInIncompatibleAttributeUpdate() {
+      AttributeDefinition<String> password = AttributeDefinition.builder("password", null, String.class).immutable().serializer(AttributeSerializer.SECRET).build();
+      AttributeSet set1 = new AttributeSet("set", password);
+      set1.attribute(password).set("s3cret-Passw0rd");
+      AttributeSet set2 = new AttributeSet("set", password);
+      set2.attribute(password).set("another-s3cret");
+
+      assertThatThrownBy(() -> set1.attribute(password).validateUpdate("parent", set2.attribute(password)))
+            .hasMessageNotContaining("s3cret").hasMessageContaining("***");
+   }
+
+   @Test
    public void testDefaultAttributeCopy() {
       AttributeDefinition<Boolean> def = AttributeDefinition.builder("test", false).build();
       AttributeSet set1 = new AttributeSet("set", def);

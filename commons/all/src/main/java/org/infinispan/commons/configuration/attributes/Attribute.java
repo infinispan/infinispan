@@ -261,7 +261,7 @@ public final class Attribute<T> implements Cloneable, Matchable<Attribute<?>>, U
          if (isImmutable()) {
             // Ensure that there are no incompatible changes
             if (definition.isGlobal() && !equals(other)) {
-               throw Log.CONFIG.incompatibleAttribute(definition.name(), elementName, String.valueOf(value), String.valueOf(other.value));
+               throw Log.CONFIG.incompatibleAttribute(definition.name(), elementName, displayValue(), other.displayValue());
             }
             return;
          }
@@ -276,7 +276,7 @@ public final class Attribute<T> implements Cloneable, Matchable<Attribute<?>>, U
             } else {
                setImplied(other.get());
             }
-            Log.CONFIG.debugf("Updated attribute '%s' to value '%s'", name(), value);
+            Log.CONFIG.debugf("Updated attribute '%s' to value '%s'", name(), displayValue());
          }
          return;
       }
@@ -289,7 +289,7 @@ public final class Attribute<T> implements Cloneable, Matchable<Attribute<?>>, U
          if (isImmutable()) {
             // Ensure that there are no incompatible changes
             if (definition.isGlobal() && !Objects.equals(value, other.value)) {
-               throw Log.CONFIG.incompatibleAttribute(parentName, definition.name(), String.valueOf(value), String.valueOf(other.value));
+               throw Log.CONFIG.incompatibleAttribute(parentName, definition.name(), displayValue(), other.displayValue());
             }
          }
       } else {
@@ -303,9 +303,25 @@ public final class Attribute<T> implements Cloneable, Matchable<Attribute<?>>, U
       }
    }
 
+   /**
+    * Returns whether the attribute's value must be redacted from {@link #toString()} and any log or exception
+    * messages.
+    */
+   private boolean isSecret() {
+      return definition.isSecret();
+   }
+
+   /**
+    * Returns a representation of the attribute's value suitable for display in log and exception messages. Secret
+    * values are redacted.
+    */
+   private String displayValue() {
+      return isSecret() ? "***" : String.valueOf(value);
+   }
+
    @Override
    public String toString() {
-      return definition.name() + "=" + value;
+      return definition.name() + "=" + (isSecret() ? "***" : value);
    }
 
    public Attribute<T> reset() {
