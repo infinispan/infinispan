@@ -27,7 +27,7 @@ public class ConcurrentShutdownRestIT {
 
    @Test
    public void testShutDown() {
-      RestClient client0 = SERVER.rest().create();
+      RestClient client0 = SERVER.rest().get();
       RestClient client1 = SERVER.rest().get(1);
       CompletionStage<RestResponse> stop0 = client0.server().stop();
       CompletionStage<RestResponse> stop1 = client1.server().stop();

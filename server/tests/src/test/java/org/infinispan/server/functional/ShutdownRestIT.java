@@ -26,7 +26,7 @@ public class ShutdownRestIT {
 
    @Test
    public void testShutDown() {
-      RestClient client = SERVER.rest().create();
+      RestClient client = SERVER.rest().get();
       assertStatus(NO_CONTENT, client.server().stop());
       eventually(() -> isServerShutdown(client));
       eventually(() -> !SERVER.getServerDriver().isRunning(0));
