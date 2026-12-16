@@ -56,6 +56,10 @@ final class ServerRetryLifecycle implements AutoCloseable {
       return false;
    }
 
+   boolean isDeferred(AbstractServerExtension extension) {
+      return deferredExtensions.containsKey(extension);
+   }
+
    void cleanupCompleted(AbstractServerExtension extension) {
       deferredExtensions.remove(extension);
    }

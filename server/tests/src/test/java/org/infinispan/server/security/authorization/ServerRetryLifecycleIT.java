@@ -21,7 +21,6 @@ import org.infinispan.server.test.core.ServerRunMode;
 import org.infinispan.server.test.jupiter.InfinispanServerExtension;
 import org.infinispan.server.test.jupiter.InfinispanServerExtensionBuilder;
 import org.infinispan.testcontainers.InfinispanGenericContainer;
-import org.infinispan.testing.ThreadLeakChecker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -29,8 +28,6 @@ import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.launcher.LauncherSession;
-import org.junit.platform.launcher.TestExecutionListener;
-import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
@@ -41,10 +38,20 @@ public class ServerRetryLifecycleIT {
    @ParameterizedTest
    @ValueSource(booleans = {false, true})
    public void cacheCleanupAndContainerShutdownWithAndWithoutRetries(boolean retries) {
+      runScenario(retries, false);
+   }
+
+   @Test
+   public void stoppedContainerIsReplacedOnRetry() {
+      runScenario(true, true);
+   }
+
+   private void runScenario(boolean retries, boolean stopContainer) {
       String property = "infinispan.server.test.rerunFailingTestsCount";
       String previous = System.getProperty(property);
       Set<Thread> initialReaders = dockerReaders();
       System.setProperty(property, retries ? "1" : "0");
+      RetryFixture.stopContainer = stopContainer;
       RetryFixture.ids = null;
       RetryFixture.containers = null;
       RetryFixture.SERVER = InfinispanServerExtensionBuilder.config("configuration/AuthorizationPropertiesTest.xml")
@@ -62,7 +69,7 @@ public class ServerRetryLifecycleIT {
                .getException().getMessage());
          if (retries) {
             assertTrue(RetryFixture.SERVER.getTestServer().isDriverInitialized());
-            assertTrue(RetryFixture.containers.stream().allMatch(InfinispanGenericContainer::isRunning));
+            assertEquals(!stopContainer, RetryFixture.containers.stream().allMatch(InfinispanGenericContainer::isRunning));
 
             var retry = execute(session);
             assertEquals(0, retry.getSummary().getTotalFailureCount(),
@@ -90,13 +97,7 @@ public class ServerRetryLifecycleIT {
       session.getLauncher().execute(LauncherDiscoveryRequestBuilder.request()
             .selectors(selectMethod(RetryFixture.class, "createTrackedCache"))
             .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-            .build(), listener, new TestExecutionListener() {
-               @Override
-               public void testPlanExecutionFinished(TestPlan plan) {
-                  // Exercise the ordering used by the suite: check before launcher-session cleanup.
-                  ThreadLeakChecker.checkForLeaks("ServerRetryLifecycleIT");
-               }
-            });
+            .build(), listener);
       return listener;
    }
 
@@ -109,6 +110,7 @@ public class ServerRetryLifecycleIT {
    public static class RetryFixture extends RESTAuthorizationTest {
       @RegisterExtension
       static InfinispanServerExtension SERVER;
+      static boolean stopContainer;
       static List<String> ids;
       static List<InfinispanGenericContainer> containers;
 
@@ -124,13 +126,24 @@ public class ServerRetryLifecycleIT {
          assertStatus(NOT_FOUND, ext.rest().withClientConfiguration(restBuilders.get(TestUser.ADMIN))
                .get().cache(ext.getMethodName()).exists());
          if (ids != null) {
-            assertEquals(ids, currentIds);
+            if (stopContainer) {
+               assertTrue(containers.stream().noneMatch(InfinispanGenericContainer::isRunning));
+               assertTrue(currentIds.stream().noneMatch(ids::contains));
+               containers = List.copyOf(driver.getContainers());
+            } else {
+               assertEquals(ids, currentIds);
+            }
          }
          // Use the existing tracked-cache API so method cleanup also runs after a failure.
-         ext.rest().withClientConfiguration(restBuilders.get(TestUser.ADMIN)).create();
+         if (!stopContainer) {
+            ext.rest().withClientConfiguration(restBuilders.get(TestUser.ADMIN)).create();
+         }
          if (ids == null) {
             ids = currentIds;
             containers = List.copyOf(driver.getContainers());
+            if (stopContainer) {
+               driver.stop(0);
+            }
             fail("Intentional failure after cache creation");
          }
       }

@@ -90,6 +90,17 @@ public abstract class AbstractServerExtension implements BeforeAllCallback, Afte
 
    protected void startTestServer(ExtensionContext extensionContext, TestServer testServer) {
       String testName = testName(extensionContext);
+      if (rerunFailingTestsEnabled() && retryLifecycle(extensionContext).isDeferred(this)
+            && testServer.isDriverInitialized()) {
+         for (int i = 0; i < testServer.getDriver().getConfiguration().numServers(); i++) {
+            if (!testServer.getDriver().isRunning(i)) {
+               // A failed test may have deliberately stopped a server. Only reuse a running cluster.
+               testServer.stopServerDriver(testName);
+               testServer.afterListeners();
+               break;
+            }
+         }
+      }
       // Don't manage the server when a test is using the same InfinispanServerExtension instance as the parent suite
       boolean manageServer = !isSuiteClass(extensionContext) && !testServer.isDriverInitialized();
       if (manageServer) {
