@@ -106,7 +106,11 @@ jobs:
           # Capture the Maven exit status explicitly: the default shell runs with
           # errexit, so a non-zero pipeline would otherwise abort before we record it.
           set +e
-          ./mvnw -B -ntp -DskipTests -Dspotless.ratchetFrom="$BASE" \
+          # Exclude infinispan-bom: it is the only reactor module without the Spotless
+          # plugin (it has no parent, so it does not inherit the binding), and invoking
+          # the goal directly on it fails with "plugin absent from the project". It
+          # carries no Java, so there is nothing to check there anyway.
+          ./mvnw -B -ntp -DskipTests -Dspotless.ratchetFrom="$BASE" -pl '!build/bom' \
             com.diffplug.spotless:spotless-maven-plugin:check 2>&1 | tee spotless-check.log
           status=${PIPESTATUS[0]}
           set -e
@@ -140,7 +144,7 @@ jobs:
           BASE: ${{ steps.scope.outputs.base }}
         run: |
           set -euo pipefail
-          ./mvnw -B -ntp -q -DskipTests -Dspotless.ratchetFrom="$BASE" \
+          ./mvnw -B -ntp -q -DskipTests -Dspotless.ratchetFrom="$BASE" -pl '!build/bom' \
             com.diffplug.spotless:spotless-maven-plugin:apply || true
           git --no-pager diff > fix.patch || true
           {

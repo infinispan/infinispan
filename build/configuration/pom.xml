@@ -397,5 +397,58 @@
             <version.lucene>${version.lucene10}</version.lucene>
          </properties>
       </profile>
+      <profile>
+         <!-- Spotless formatting check (plus the gmavenplus step that detects its ratchet base).
+              Defined here, in the build-configuration parent, so that every module inheriting from
+              it gets the binding - including the build/* helper modules (component-processor,
+              logging-processor, checkstyle, ...) that are children of this pom rather than of
+              infinispan-parent. Only infinispan-bom (this pom's own parent, which carries no Java)
+              is left out. The plugin configuration is in the pluginManagement above.
+              Gated on the JDK version because the gmavenplus Groovy runtime cannot parse class
+              files from JDKs newer than it supports (e.g. the JDK Compatibility / nightly matrix
+              builds run on EA JDKs). Outside this range the formatting check is skipped - it is
+              JDK-independent and is still enforced by the normal build and the dedicated Spotless
+              CI check, which run on the project's standard JDK. Widen the upper bound when the
+              Groovy version is upgraded. -->
+         <id>spotless</id>
+         <activation>
+            <jdk>[17,26)</jdk>
+         </activation>
+         <build>
+            <plugins>
+               <plugin>
+                  <!-- Detect the Spotless ratchet base (fork point vs origin/main or origin/*.x)
+                       and set spotless.ratchetFrom, or spotless.check.skip when none is available.
+                       An explicit -Dspotless.ratchetFrom (CLI/CI) is respected. -->
+                  <groupId>org.codehaus.gmavenplus</groupId>
+                  <artifactId>gmavenplus-plugin</artifactId>
+                  <executions>
+                     <execution>
+                        <id>spotless-ratchet-base</id>
+                        <phase>validate</phase>
+                        <goals>
+                           <goal>execute</goal>
+                        </goals>
+                     </execution>
+                  </executions>
+               </plugin>
+               <plugin>
+                  <!-- Verifies formatting of changed Java files (ratchet). Fix with
+                       build/spotless-apply.sh; skip with -Dspotless.check.skip=true. -->
+                  <groupId>com.diffplug.spotless</groupId>
+                  <artifactId>spotless-maven-plugin</artifactId>
+                  <executions>
+                     <execution>
+                        <id>spotless-check</id>
+                        <phase>process-sources</phase>
+                        <goals>
+                           <goal>check</goal>
+                        </goals>
+                     </execution>
+                  </executions>
+               </plugin>
+            </plugins>
+         </build>
+      </profile>
    </profiles>
 </project>
