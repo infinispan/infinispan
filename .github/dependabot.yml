@@ -32,16 +32,16 @@ updates:
         patterns:
           - "*"
 
-  # 16.2.x Security Updates Only
+  # 16.3.x Security Updates Only
   - package-ecosystem: maven
     directory: "/"
     schedule:
       interval: weekly
     rebase-strategy: disabled
     open-pull-requests-limit: 0
-    target-branch: "16.2.x"
+    target-branch: "16.3.x"
     commit-message:
-      prefix: "[16.2] "
+      prefix: "[16.3] "
     groups:
       security-updates:
         applies-to: security-updates
@@ -58,22 +58,6 @@ updates:
     target-branch: "16.0.x"
     commit-message:
       prefix: "[16.0] "
-    groups:
-      security-updates:
-        applies-to: security-updates
-        patterns:
-          - "*"
-
-  # 15.2.x Security Updates Only
-  - package-ecosystem: maven
-    directory: "/"
-    schedule:
-      interval: weekly
-    rebase-strategy: disabled
-    open-pull-requests-limit: 0
-    target-branch: "15.2.x"
-    commit-message:
-      prefix: "[15.2] "
     groups:
       security-updates:
         applies-to: security-updates
