@@ -24,12 +24,26 @@ echo "Applying Spotless formatting to files changed since ${base}"
 
 # infinispan-bom is the only reactor module without the Spotless plugin (it has no
 # parent, so it does not inherit the binding); invoking the goal directly on it fails
-# with "plugin absent from the project". Exclude it by default. If the caller passes
-# their own -pl (e.g. -pl core) we leave project selection entirely to them, since
-# Maven does not combine multiple -pl arguments predictably.
+# with "plugin absent from the project". Exclude it by default. If the caller selects
+# projects themselves (-pl / --projects, in any form) we leave project selection
+# entirely to them, since Maven does not combine multiple selector arguments
+# predictably. Match whole arguments so a "-pl" appearing inside some other value is
+# not mistaken for a selector.
 pl_args=()
-if [[ "$*" != *-pl* ]]; then
+caller_selects_projects=false
+for arg in "$@"; do
+  case "$arg" in
+    -pl|--projects|-pl=*|--projects=*)
+      caller_selects_projects=true
+      break
+      ;;
+  esac
+done
+if [[ "$caller_selects_projects" == false ]]; then
   pl_args=(-pl '!build/bom')
 fi
 
-exec "$DIR/../mvnw" spotless:apply -Dspotless.ratchetFrom="$base" "${pl_args[@]}" "$@"
+# Expand pl_args with the "${arr[@]+...}" guard: under Bash 3.2 (the default on macOS)
+# with `set -u`, expanding an empty array as "${pl_args[@]}" aborts with an
+# unbound-variable error before Maven is ever invoked.
+exec "$DIR/../mvnw" spotless:apply -Dspotless.ratchetFrom="$base" ${pl_args[@]+"${pl_args[@]}"} "$@"
