@@ -21,4 +21,15 @@ if [[ -z "$base" ]]; then
 fi
 
 echo "Applying Spotless formatting to files changed since ${base}"
-exec "$DIR/../mvnw" spotless:apply -Dspotless.ratchetFrom="$base" "$@"
+
+# infinispan-bom is the only reactor module without the Spotless plugin (it has no
+# parent, so it does not inherit the binding); invoking the goal directly on it fails
+# with "plugin absent from the project". Exclude it by default. If the caller passes
+# their own -pl (e.g. -pl core) we leave project selection entirely to them, since
+# Maven does not combine multiple -pl arguments predictably.
+pl_args=()
+if [[ "$*" != *-pl* ]]; then
+  pl_args=(-pl '!build/bom')
+fi
+
+exec "$DIR/../mvnw" spotless:apply -Dspotless.ratchetFrom="$base" "${pl_args[@]}" "$@"
