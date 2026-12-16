@@ -215,7 +215,7 @@ class ClientListenerRegistry {
 
       CompletionStage<Void> stage;
       try {
-         stage = addCacheListener(cache, clientEventSender, filter, converter, listenerInterests, useRawData);
+         stage = addCacheListener(cache, clientEventSender, filter, converter, listenerInterests, h.version, useRawData);
       } catch (Throwable t) {
          stage = CompletableFuture.failedFuture(t);
       }
@@ -244,7 +244,7 @@ class ClientListenerRegistry {
       eventSenders.put(key, clientEventSender);
       CompletionStage<Void> stage;
       try {
-         stage = addCacheListener(cache, clientEventSender, null, converter, listenerInterests, false)
+         stage = addCacheListener(cache, clientEventSender, null, converter, listenerInterests, h.version, false)
                .thenRun(() -> blockingExecutor.execute(clientEventSender::sendCurrentTopology));
       } catch (Throwable t) {
          stage = CompletableFuture.failedFuture(t);
@@ -256,25 +256,32 @@ class ClientListenerRegistry {
       });
    }
 
-   private CompletionStage<Void> addCacheListener(AdvancedCache<byte[], byte[]> cache, Object clientEventSender,
-                                 CacheEventFilter<byte[], byte[]> filter, CacheEventConverter<byte[], byte[], byte[]> converter,
-                                 int listenerInterests, boolean useRawData) {
-      Set<Class<? extends Annotation>> filterAnnotations;
-      if (listenerInterests == 0x00) {
-         filterAnnotations = new HashSet<>(Arrays.asList(
+   static Set<Class<? extends Annotation>> listenerFilterAnnotations(int listenerInterests, byte version) {
+      Set<Class<? extends Annotation>> filterAnnotations = new HashSet<>();
+      // listenerInterests was added in Hot Rod 2.6: older clients do not send it, so it
+      // decodes as 0, and they expect all entry events. From 2.6 on, 0 is an explicit
+      // request for no entry events, e.g. a listener that only handles failover.
+      if (listenerInterests == 0x00 && HotRodVersion.HOTROD_26.isOlder(version)) {
+         filterAnnotations.addAll(Arrays.asList(
                CacheEntryCreated.class, CacheEntryModified.class,
                CacheEntryRemoved.class, CacheEntryExpired.class));
-      } else {
-         filterAnnotations = new HashSet<>();
-         if ((listenerInterests & 0x01) == 0x01)
-            filterAnnotations.add(CacheEntryCreated.class);
-         if ((listenerInterests & 0x02) == 0x02)
-            filterAnnotations.add(CacheEntryModified.class);
-         if ((listenerInterests & 0x04) == 0x04)
-            filterAnnotations.add(CacheEntryRemoved.class);
-         if ((listenerInterests & 0x08) == 0x08)
-            filterAnnotations.add(CacheEntryExpired.class);
+         return filterAnnotations;
       }
+      if ((listenerInterests & 0x01) == 0x01)
+         filterAnnotations.add(CacheEntryCreated.class);
+      if ((listenerInterests & 0x02) == 0x02)
+         filterAnnotations.add(CacheEntryModified.class);
+      if ((listenerInterests & 0x04) == 0x04)
+         filterAnnotations.add(CacheEntryRemoved.class);
+      if ((listenerInterests & 0x08) == 0x08)
+         filterAnnotations.add(CacheEntryExpired.class);
+      return filterAnnotations;
+   }
+
+   private CompletionStage<Void> addCacheListener(AdvancedCache<byte[], byte[]> cache, Object clientEventSender,
+                                 CacheEventFilter<byte[], byte[]> filter, CacheEventConverter<byte[], byte[], byte[]> converter,
+                                 int listenerInterests, byte version, boolean useRawData) {
+      Set<Class<? extends Annotation>> filterAnnotations = listenerFilterAnnotations(listenerInterests, version);
 
       // If no filter or converter are supplied, we can apply a converter so we don't have to return the value - since
       // events will only use the key
