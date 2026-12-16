@@ -1121,8 +1121,9 @@ public class InvalidatedNearRemoteCache<K, V> extends DelegatingRemoteCache<K, V
 
    /**
     * Reacts to a codec negotiation event fired by {@code HeaderDecoder} when any channel has its protocol
-    * version finalised. If we are currently in primary mode but a channel now reports a codec that does not
-    * support primary near cache listeners (e.g. a 4.1 server joined during a rolling upgrade), we downgrade
+    * version finalised, or by the dispatcher when {@code AUTO} intelligence degrades this cache to {@code BASIC}.
+    * If we are currently in primary mode but the cache is no longer eligible for primary near cache listeners
+    * (e.g. a 4.1 server joined during a rolling upgrade, or the cache stopped being hash aware), we downgrade
     * to the cluster-wide listener. The downgrade is permanent.
     */
    private void onCodecChange() {

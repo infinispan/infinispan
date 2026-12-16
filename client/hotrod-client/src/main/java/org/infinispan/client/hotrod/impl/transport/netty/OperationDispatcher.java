@@ -502,8 +502,9 @@ public class OperationDispatcher {
    }
 
    /**
-    * Registers a listener that is notified whenever any channel's protocol codec is negotiated or changed.
-    * This can be used to react to rolling upgrade scenarios where the effective cluster protocol version changes.
+    * Registers a listener that is notified whenever any channel's protocol codec is negotiated or changed, and
+    * whenever {@link ClientIntelligence#AUTO} degrades a cache to {@link ClientIntelligence#BASIC}. Both can make a
+    * cache ineligible for primary owner near cache listeners, see {@link #isPrimaryNearCacheListenerSupported(String)}.
     */
    public void addCodecChangeListener(Runnable listener) {
       codecChangeListeners.add(listener);
@@ -515,7 +516,7 @@ public class OperationDispatcher {
 
    /**
     * Called by {@link org.infinispan.client.hotrod.impl.transport.netty.HeaderDecoder} whenever a channel
-    * finishes protocol negotiation and its codec is set.
+    * finishes protocol negotiation and its codec is set, and after {@link ClientIntelligence#AUTO} degrades a cache.
     */
    public void notifyCodecChanged() {
       for (Runnable listener : codecChangeListeners) {
@@ -1174,6 +1175,7 @@ public class OperationDispatcher {
    public void handleConnectionFailure(OperationChannel operationChannel, Throwable t) {
       if (t != null) {
          boolean allInitialServersFailed;
+         boolean degraded = false;
          long stamp = lock.writeLock();
          try {
             connectionFailedServers.add(operationChannel.getAddress());
@@ -1182,10 +1184,17 @@ public class OperationDispatcher {
                log.tracef("Connection attempt failed, we now have %d servers with no established connections: %s",
                      connectionFailedServers.size(), connectionFailedServers);
             if (!allInitialServersFailed || clusters.isEmpty()) {
-               resetCachesWithFailedServers();
+               degraded = resetCachesWithFailedServers();
             }
          } finally {
             lock.unlockWrite(stamp);
+         }
+
+         // A cache that AUTO just degraded to BASIC is no longer eligible for primary owner near cache listeners.
+         // Have the near caches re-evaluate now instead of waiting for some channel to negotiate a codec, and do it
+         // outside the lock, as the listeners read the cache info.
+         if (degraded) {
+            notifyCodecChanged();
          }
 
          if (allInitialServersFailed && !clusters.isEmpty()) {
@@ -1239,8 +1248,12 @@ public class OperationDispatcher {
       return servers;
    }
 
+   /**
+    * @return {@code true} if a cache was degraded from {@link ClientIntelligence#AUTO} to
+    *         {@link ClientIntelligence#BASIC}, so that the caller can notify the near caches once the lock is released.
+    */
    @GuardedBy("lock")
-   private void resetCachesWithFailedServers() {
+   private boolean resetCachesWithFailedServers() {
       List<String> failedCaches = new ArrayList<>();
       List<String> cachesToDegrade = new ArrayList<>();
       ClusterInfo cluster = topologyInfo.getCluster();
@@ -1296,6 +1309,7 @@ public class OperationDispatcher {
             topologyInfo.reset(cacheName);
          }
       }
+      return !cachesToDegrade.isEmpty();
    }
 
    public void handleChannelFailure(Channel channel, Throwable t) {

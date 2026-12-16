@@ -52,24 +52,29 @@ public class AutoNearCacheDegradationTest extends MultiHotRodServersTest {
             .as("AUTO should start on primary near-cache listeners")
             .isTrue();
 
-      // A second client keeps working after the first server goes away, so the entry can still be updated.
+      // A second client keeps working after the first endpoint goes away, so the entry can still be updated.
       RemoteCacheManager writer = new RemoteCacheManager(
             createHotRodClientConfigurationBuilder(server(1)).build());
       clients.add(writer);
       RemoteCache<Integer, String> writerCache = writer.getCache();
 
-      killServer(0);
+      // Stop only the Hot Rod endpoint, which is what an advertised address the client cannot reach looks like.
+      // Killing the whole node would change the cluster view, and a topology without the node can reach the client
+      // before any connection to it fails, in which case AUTO rightly has nothing to degrade from.
+      server(0).stop();
 
       // Keep the client talking to the cluster while waiting: the fallback is driven by a failed connection
-      // attempt, so an idle client can take a reconnect back-off to notice that the node is gone.
+      // attempt, so an idle client can take a reconnect back-off to notice that the endpoint is gone.
       eventually("the cache should have degraded to BASIC", () -> {
          try {
             cache.get(1);
          } catch (TransportException ignored) {
-            // expected while the dead node is still being tried
+            // expected while the stopped endpoint is still being tried
          }
          return cache.getDispatcher().getClientIntelligence(cache.getName()) == ClientIntelligence.BASIC;
       }, 30, TimeUnit.SECONDS);
+      // The other configured server is still reachable, so degrading opens no new connection and no codec is
+      // negotiated: only the degradation itself can move the near cache off its primary listeners.
       eventually("the near cache should leave primary listener mode once degraded",
             () -> !cache.hasActivePrimaryListeners());
 
