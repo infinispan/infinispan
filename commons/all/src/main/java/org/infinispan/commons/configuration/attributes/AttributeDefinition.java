@@ -36,6 +36,7 @@ public final class AttributeDefinition<T> {
    private final AttributeSerializer<? super T> serializer;
    private final AttributeParser<? super T> parser;
    private final Class<T> type;
+   private final boolean secret;
    private final int deprecatedMajor;
    private final int deprecatedMinor;
    private final int sinceMajor;
@@ -55,6 +56,7 @@ public final class AttributeDefinition<T> {
       this.serializer = builder.serializer;
       this.parser = builder.parser;
       this.type = builder.type;
+      this.secret = builder.secret;
       this.deprecatedMajor = builder.deprecatedMajor;
       this.deprecatedMinor = builder.deprecatedMinor;
       this.sinceMajor = builder.sinceMajor;
@@ -117,6 +119,16 @@ public final class AttributeDefinition<T> {
       return serializer;
    }
 
+   /**
+    * Returns whether the attribute's value must be treated as a secret, i.e. it must never be rendered in plaintext
+    * by {@link Attribute#toString()} or included in log messages and exception messages. An attribute is considered
+    * a secret if it was explicitly marked with {@link Builder#secret()}, if it uses the {@link AttributeSerializer#SECRET}
+    * serializer, or if its type is {@code char[]}.
+    */
+   public boolean isSecret() {
+      return secret || serializer == AttributeSerializer.SECRET || type == char[].class;
+   }
+
    public T parse(String value) {
       return (T) parser.parse(type, value);
    }
@@ -175,6 +187,7 @@ public final class AttributeDefinition<T> {
       if (!Objects.equals(initializer, that.initializer)) return false;
       if (!Objects.equals(validator, that.validator)) return false;
       if (!Objects.equals(serializer, that.serializer)) return false;
+      if (secret != that.secret) return false;
       return type == that.type;
    }
 
@@ -190,6 +203,7 @@ public final class AttributeDefinition<T> {
       result = 31 * result + (validator != null ? validator.hashCode() : 0);
       result = 31 * result + (serializer != null ? serializer.hashCode() : 0);
       result = 31 * result + (type != null ? type.hashCode() : 0);
+      result = 31 * result + (secret ? 1 : 0);
       return result;
    }
 
@@ -207,6 +221,7 @@ public final class AttributeDefinition<T> {
       private AttributeSerializer<? super T> serializer = AttributeSerializer.DEFAULT;
       private AttributeParser<? super T> parser = AttributeParser.DEFAULT;
       private AttributeMatcher<T> matcher;
+      private boolean secret = false;
       private int deprecatedMajor = Integer.MAX_VALUE;
       private int deprecatedMinor = Integer.MAX_VALUE;
       // We started with Infinispan 4.0
@@ -261,6 +276,16 @@ public final class AttributeDefinition<T> {
 
       public Builder<T> parser(AttributeParser<? super T> parser) {
          this.parser = parser;
+         return this;
+      }
+
+      /**
+       * Marks this attribute as containing a secret value which must never be rendered in plaintext outside of
+       * serialization with {@link org.infinispan.commons.configuration.io.ConfigurationWriter#clearTextSecrets()}.
+       * Implicitly set for attributes using the {@link AttributeSerializer#SECRET} serializer or of type {@code char[]}.
+       */
+      public Builder<T> secret() {
+         this.secret = true;
          return this;
       }
 
