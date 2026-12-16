@@ -74,6 +74,7 @@
       <module>server/resp</module>
       <module>server/rest</module>
       <module>server/router</module>
+      <module>server/server</module>
       <module>server/runtime</module>
       <module>server/testdriver</module>
       <module>server/tests</module>
@@ -1056,6 +1057,11 @@
          <dependency>
             <groupId>org.infinispan</groupId>
             <artifactId>infinispan-server-runtime</artifactId>
+            <version>${version.infinispan}</version>
+         </dependency>
+         <dependency>
+            <groupId>org.infinispan</groupId>
+            <artifactId>infinispan-server</artifactId>
             <version>${version.infinispan}</version>
          </dependency>
          <dependency>

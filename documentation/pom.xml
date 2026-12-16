@@ -383,7 +383,7 @@
                                     <include
                                           name="persistence/*/target/classes/schema/*-${infinispan.core.schema.version}.xsd"/>
                                     <include
-                                          name="server/runtime/target/classes/schema/*-${infinispan.core.schema.version}.xsd"/>
+                                          name="server/server/target/classes/schema/*-${infinispan.core.schema.version}.xsd"/>
                                     <include
                                           name="counter/target/classes/schema/*-${infinispan.core.schema.version}.xsd"/>
                                     <include

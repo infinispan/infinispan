@@ -507,9 +507,9 @@ jobs:
         run: |
           cd test_dir/infinispan &&
           if [ -d integrationtests/server-integration/server-integration-commons ]; then
-            MODULES="server/runtime,integrationtests/server-integration/server-integration-commons,integrationtests/server-integration/third-party-server/"
+            MODULES="server/server,server/runtime,integrationtests/server-integration/server-integration-commons,integrationtests/server-integration/third-party-server/"
           else
-            MODULES="server/runtime,integrationtests/appserver"
+            MODULES="server/server,server/runtime,integrationtests/appserver"
           fi
           ./mvnw verify -pl "$MODULES" \
           -DcatalinaHome="${CATALINA_HOME}" -Dinfinispan.server.integration.launch=tomcat
