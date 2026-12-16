@@ -341,11 +341,17 @@ public interface Log extends BasicLogger {
    @Message(value = "Cannot specify both template name and configuration for '%s'", id = 4094)
    CacheConfigurationException remoteCacheTemplateNameXorConfiguration(String name);
 
-   @Message(value = "Not a Hot Rod URI: %s", id = 4095)
-   IllegalArgumentException notaHotRodURI(String uri);
+   @Message(value = "Not a Hot Rod URI: unsupported scheme %s", id = 4095)
+   IllegalArgumentException notaHotRodURI(String scheme);
 
-   @Message(value = "Invalid property format in URI: %s", id = 4096)
-   IllegalArgumentException invalidPropertyFormat(String part);
+   @Message(value = "Invalid property format in URI", id = 4096)
+   IllegalArgumentException invalidPropertyFormat();
+
+   @Message(value = "Invalid Hot Rod URI: %s", id = 4135)
+   IllegalArgumentException invalidHotRodURI(String reason);
+
+   @Message(value = "Invalid port in Hot Rod URI", id = 4136)
+   IllegalArgumentException invalidHotRodPort();
 
    @Message(value = "Illegal attempt to redefine an already existing cache configuration: %s", id = 4097)
    IllegalArgumentException duplicateCacheConfiguration(String name);

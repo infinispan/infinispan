@@ -316,7 +316,8 @@ public class ConfigurationBuilder implements ConfigurationChildBuilder, Builder<
 
    @Override
    public ConfigurationBuilder uri(String uri) {
-      return uri(URI.create(uri));
+      // Delegate to HotRodURI.create, which sanitizes the exception messages thrown when parsing fails
+      return HotRodURI.create(uri).toConfigurationBuilder(this);
    }
 
    @Override
