@@ -25,6 +25,8 @@ import org.infinispan.cli.completers.BookmarkCompleter;
 import org.infinispan.cli.connection.Connection;
 import org.infinispan.cli.impl.ContextAwareCommandInvocation;
 import org.infinispan.cli.logging.Messages;
+import org.infinispan.commons.util.Sensitive;
+import org.infinispan.commons.util.UriUtils;
 import org.kohsuke.MetaInfServices;
 import org.wildfly.security.credential.PasswordCredential;
 import org.wildfly.security.credential.store.CredentialStoreException;
@@ -458,6 +460,60 @@ public class Bookmark extends CliCommand {
                                   String truststore, String truststorePassword,
                                   String keystore, String keystorePassword,
                                   boolean trustAll, String hostnameVerifier) {
+
+      @Override
+      public String toString() {
+         return "ResolvedBookmark[" +
+               "url=" + redactUrl(url) +
+               ", username=" + redact(username) +
+               ", password=" + redact(password) +
+               ", truststore=" + truststore +
+               ", truststorePassword=" + redact(truststorePassword) +
+               ", keystore=" + keystore +
+               ", keystorePassword=" + redact(keystorePassword) +
+               ", trustAll=" + trustAll +
+               ", hostnameVerifier=" + hostnameVerifier +
+               ']';
+      }
+
+      private static String redact(String value) {
+         return value == null ? "null" : "***";
+      }
+
+      /**
+       * Redacts any userinfo (e.g. user:password@) embedded in the URL and the values of credential-like query
+       * parameters (e.g. ?infinispan.rest.auth_password=...).
+       */
+      private static String redactUrl(String url) {
+         if (url == null) {
+            return "null";
+         }
+         int queryStart = url.indexOf('?');
+         String prefix = queryStart < 0 ? url : url.substring(0, queryStart);
+         String query = queryStart < 0 ? null : url.substring(queryStart + 1);
+         int schemeEnd = prefix.indexOf("://");
+         int start = schemeEnd < 0 ? 0 : schemeEnd + 3;
+         int at = prefix.lastIndexOf('@');
+         if (at < start) at = -1;
+         StringBuilder sb = new StringBuilder(at < 0 ? prefix : prefix.substring(0, schemeEnd < 0 ? 0 : schemeEnd + 3) + "***" + prefix.substring(at));
+         if (query != null) {
+            sb.append('?');
+            String[] parts = query.split("&");
+            for (int i = 0; i < parts.length; i++) {
+               if (i > 0) {
+                  sb.append('&');
+               }
+               String part = parts[i];
+               int eq = part.indexOf('=');
+               if (eq > 0 && Sensitive.isSensitiveKey(UriUtils.decode(part.substring(0, eq)))) {
+                  sb.append(part, 0, eq + 1).append("***");
+               } else {
+                  sb.append(part);
+               }
+            }
+         }
+         return sb.toString();
+      }
    }
 
    /**
