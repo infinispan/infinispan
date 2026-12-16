@@ -1,0 +1,104 @@
+[id='hotrod_protocol_near_caching_{context}']
+= Hot Rod near caching
+
+Hot Rod clients can maintain a near cache: a local, client-side cache of recently used entries that avoids round trips to the server for reads.
+Near caches are kept consistent through invalidation events that the server pushes to the client.
+
+== Bloom filter near cache
+
+Since protocol version 3.1, a near cache can utilize a bloom filter that is kept in sync on the server to allow for better write scalability.
+Without the bloom filter, every modify, remove or expire operation on the cache causes an invalidation message to be sent.
+The bloom filter limits the number of these messages that are generated.
+
+[id='hotrod_near_cache_bloom_listener_{context}']
+=== addBloomFilterClientListener
+
+Request (0x41):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Request header
+| Listener ID   | byte array   | Listener identifier
+| Bloom filter bit size | vInt | Defines how many bits should be held on the
+server to keep track of the near cache in a bloom filter. This allows the server
+to not send a notification on many false positives.
+|==============================================================================
+
+Response (0x42):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Response header
+|==============================================================================
+
+[id='hotrod_near_cache_update_bloom_{context}']
+=== updateBloomFilter
+
+Request (0x43):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Request header
+| Bloom filter bits   | byte array   | The current client bloom filter
+|==============================================================================
+
+Response (0x44):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Response header
+|==============================================================================
+
+== Primary owner near cache
+
+Since protocol version 4.2, a client can register a primary-only near cache listener with the target server.
+The server sends cache modification, removal, and expiration events only for keys where that server is the primary owner.
+
+[id='hotrod_near_cache_primary_listener_{context}']
+=== addPrimaryNearCacheListener
+
+Request (0x47):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Listener ID         | byte array | Unique identifier for the client listener (ranged byte array).
+| Bloom Filter Bits   | vInt       | Number of bits to configure for the server-side Bloom filter, or +0+ if Bloom filters are disabled.
+|==============================================================================
+
+Response (0x48):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success +
++0x01+ = error +
+|==============================================================================
+
+[id='hotrod_near_cache_topology_event_{context}']
+=== Cache topology changed event
+
+Sent after primary near cache listener registration and when the cache topology changes.
+
+Event (0x4A):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Event header (messageId=0, op=0x4A)
+| Listener ID         | byte array | Unique identifier for the client listener (ranged byte array).
+| Topology Sequence   | vInt       | Incrementing cache topology sequence.
+| Base Sequence       | vInt       | The sequence of the last topology that the server sent on this connection, plus one. +0+ means that the connection has no earlier history.
+| Changed Segments    | byte array | Bitmap (ranged byte array, as produced by +java.util.BitSet.toByteArray()+) of the segments whose primary owner changed since the base sequence, including segments whose owner changed and was restored.
+| Topology Response   | variable   | Hash topology response containing the consistent hash code, cluster members, and segment ownership mappings.
+|==============================================================================
