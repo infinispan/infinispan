@@ -20,7 +20,8 @@
 * **server/memcached:** Server module implementing the Memcached protocol. Depends on server/core.
 * **server/hotrod:** Server module implementing the Hot Rod protocol. Depends on server/core.
 * **server/router:** Server module implementing the single-port router. Depends on protocol modules.
-* **server/runtime:** Server integration module that aggregates all protocol modules — build this to test end-to-end server changes.
+* **server/server:** Server implementation module (configuration, security, lifecycle). Depends on protocol modules.
+* **server/runtime:** Server distribution: boot scripts, configuration templates, console, license assembly and the `Bootstrap` launcher. Depends on `server/server` — build this to test end-to-end server changes.
 * **server/tests:** Server integration testsuite. Used for verifying that the modules work together as well as ensuring codepaths work when authorization is applied.
 
 ## Common Build Commands

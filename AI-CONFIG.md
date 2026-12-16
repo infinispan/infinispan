@@ -137,10 +137,10 @@ If the enum is transmitted between nodes (e.g., part of cache mode or replicatio
 
 ## Server-Specific Configuration
 
-Server configuration extends core with its own classes in `server/runtime/src/main/java/org/infinispan/server/configuration/`. The same pattern applies:
+Server configuration extends core with its own classes in `server/server/src/main/java/org/infinispan/server/configuration/` (the `infinispan-server` module). The same pattern applies:
 - `ServerConfigurationParser` for parsing
 - Server-specific `Configuration` / `ConfigurationBuilder` classes
-- Server schema in `server/runtime/src/main/resources/schema/`
+- Server schema in `server/server/src/main/resources/schema/`
 
 ## Common Mistakes
 

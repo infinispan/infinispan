@@ -61,7 +61,7 @@ public class SchemaComparisonTest {
          "persistence/remote/src/main/resources/schema",
          "persistence/rocksdb/src/main/resources/schema",
          "persistence/sql/src/main/resources/schema",
-         "server/runtime/src/main/resources/schema",
+         "server/server/src/main/resources/schema",
    };
 
    // --- Exclusion sets keyed by schema base name without version (e.g. "infinispan-config") ---

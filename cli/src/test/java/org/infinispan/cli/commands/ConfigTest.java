@@ -125,4 +125,30 @@ public class ConfigTest {
       assertThat(xml).contains("distributed-cache");
       assertThat(xml).contains("testcache");
    }
+
+   private static final String SAMPLE_SERVER_XML =
+         "<infinispan xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" " +
+               "xsi:schemaLocation=\"urn:infinispan:config:16.4 https://infinispan.org/schemas/infinispan-config-16.4.xsd " +
+               "urn:infinispan:server:16.4 https://infinispan.org/schemas/infinispan-server-16.4.xsd\" " +
+               "xmlns=\"urn:infinispan:config:16.4\" xmlns:server=\"urn:infinispan:server:16.4\">" +
+               "<cache-container><distributed-cache name=\"testcache\"/></cache-container>" +
+               "<server xmlns=\"urn:infinispan:server:16.4\">" +
+               "<interfaces><interface name=\"default\"><inet-address value=\"127.0.0.1\"/></interface></interfaces>" +
+               "<socket-bindings default-interface=\"default\" port-offset=\"0\"><socket-binding name=\"default\" port=\"11222\"/></socket-bindings>" +
+               "<endpoints socket-binding=\"default\"/>" +
+               "</server></infinispan>";
+
+   @Test
+   public void testConvertServerConfigXmlToJson() throws IOException {
+      Assumptions.assumeFalse(cli.isProcess(), "config convert requires full core infrastructure unavailable in native mode");
+      Path inputFile = cli.configPath().resolve("test-server-config.xml");
+      Path outputFile = cli.configPath().resolve("test-server-config.json");
+      Files.writeString(inputFile, SAMPLE_SERVER_XML);
+      CliTerminal terminal = cli.run("config", "convert", inputFile.toString(), "-f", "json", "-o", outputFile.toString());
+      assertEquals(0, terminal.exitCode(), terminal.output());
+      String json = Files.readString(outputFile);
+      assertThat(json).contains("server");
+      assertThat(json).contains("testcache");
+      assertThat(json).contains("endpoints");
+   }
 }
