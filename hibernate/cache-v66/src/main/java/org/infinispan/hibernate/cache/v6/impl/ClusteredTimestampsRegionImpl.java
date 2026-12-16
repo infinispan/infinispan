@@ -130,12 +130,15 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
    }
 
    /**
-    * Applies a timestamp written by another node. The timestamps cache replicates asynchronously, so writes can arrive
-    * out of order, and the larger timestamp wins to keep a delayed write from hiding a newer one. The exception is a
-    * timestamp that is still in the future: Hibernate writes {@code now + timeout} before a transaction modifies a
-    * table ({@code TimestampsCache#preInvalidate}) and then {@code now} once the transaction completes
-    * ({@code TimestampsCache#invalidate}). The second write must replace the first, as it does on the node that made
-    * the change, or every query on that table stays stale until the pre-invalidation timeout elapses.
+    * Applies a timestamp written by another node. Hibernate writes {@code now + timeout} before a transaction modifies
+    * a table ({@code TimestampsCache#preInvalidate}) and then {@code now} once the transaction completes
+    * ({@code TimestampsCache#invalidate}). The timestamps cache replicates asynchronously, so these writes can arrive
+    * out of order, and neither the larger nor the latest delivered timestamp is reliably the latest written one: the
+    * invalidation is smaller than its pre-invalidation, and a delayed write can arrive after a newer one.
+    * <p>
+    * The timestamp written last wins, as with a local region. A timestamp still in the future is a pending
+    * pre-invalidation written {@code timeout} earlier; any other timestamp was written at its own value. On a tie, the
+    * smaller timestamp wins, as the invalidation follows its pre-invalidation.
     * <p>
     * Used only for remote events; local writes are applied by {@link #putIntoCache}.
     */
@@ -143,13 +146,20 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
    private void updateLocalCache(Object key, Object value) {
       localCache.compute(key, (k, current) -> {
          if (current instanceof Number && value instanceof Number) {
+            long now = nextTimestamp();
             long currentTimestamp = ((Number) current).longValue();
             long newTimestamp = ((Number) value).longValue();
-            if (newTimestamp < currentTimestamp && currentTimestamp <= nextTimestamp()) {
+            long currentWritten = writeTime(currentTimestamp, now);
+            long newWritten = writeTime(newTimestamp, now);
+            if (newWritten < currentWritten || (newWritten == currentWritten && newTimestamp > currentTimestamp)) {
                return current;
             }
          }
          return value;
       });
+   }
+
+   private long writeTime(long timestamp, long now) {
+      return timestamp > now ? timestamp - factory.getTimeout() : timestamp;
    }
 }
