@@ -1,0 +1,160 @@
+package org.infinispan.test.hibernate.cache.v66.timestamp;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.Properties;
+
+import org.infinispan.AdvancedCache;
+import org.infinispan.commons.time.ControlledTimeService;
+import org.infinispan.hibernate.cache.v6.impl.ClusteredTimestampsRegionImpl;
+import org.infinispan.manager.EmbeddedCacheManager;
+import org.infinispan.notifications.cachelistener.event.Event;
+import org.infinispan.notifications.cachelistener.event.impl.EventImpl;
+import org.infinispan.test.TestingUtil;
+import org.infinispan.test.fwk.TestCacheManagerFactory;
+import org.infinispan.test.hibernate.cache.commons.util.TestRegionFactory;
+import org.infinispan.test.hibernate.cache.v66.util.TestInfinispanRegionFactory;
+import org.infinispan.testing.TestResourceTracker;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/**
+ * How {@link ClusteredTimestampsRegionImpl} merges update timestamps written by other nodes. The events are delivered
+ * directly, so that the order is deterministic, including orders that asynchronous replication produces only rarely.
+ */
+public class ClusteredTimestampsRegionImplTest {
+
+   private static final String SPACE = "Person";
+   private static final long TIMEOUT = 60000;
+
+   private final ControlledTimeService timeService = new ControlledTimeService();
+   private EmbeddedCacheManager cacheManager;
+   private AdvancedCache<Object, Object> cache;
+   private ClusteredTimestampsRegionImpl region;
+
+   @Before
+   public void setUp() {
+      TestResourceTracker.testStarted(getClass().getSimpleName());
+      cacheManager = TestCacheManagerFactory.createCacheManager(true);
+      cache = cacheManager.getCache().getAdvancedCache();
+      Properties properties = new Properties();
+      properties.put(TestRegionFactory.TIME_SERVICE, timeService);
+      region = new ClusteredTimestampsRegionImpl(cache, "timestamps", new TestInfinispanRegionFactory(properties));
+   }
+
+   @After
+   public void tearDown() {
+      try {
+         if (region != null) {
+            region.destroy();
+         }
+         TestingUtil.killCacheManagers(cacheManager);
+      } finally {
+         TestResourceTracker.testFinished(getClass().getSimpleName());
+      }
+   }
+
+   @Test
+   public void testRemoteInvalidationReplacesPendingPreInvalidation() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now + TIMEOUT);
+      assertLastUpdate(now + TIMEOUT);
+
+      remoteWrite(now);
+      assertLastUpdate(now);
+   }
+
+   @Test
+   public void testRemotePreInvalidationReplacesCommittedTimestamp() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now - 10);
+      remoteWrite(now + TIMEOUT);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testLaterRemoteTimestampReplacesEarlierOne() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now - 20);
+      remoteWrite(now - 10);
+      assertLastUpdate(now - 10);
+   }
+
+   @Test
+   public void testDelayedRemoteTimestampDoesNotReplaceLaterOne() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now - 10);
+      remoteWrite(now - 20);
+      assertLastUpdate(now - 10);
+   }
+
+   @Test
+   public void testDelayedRemoteTimestampDoesNotReplaceExpiredPreInvalidation() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now + TIMEOUT);
+      // The pre-invalidation timeout elapsed, so this is now an ordinary timestamp in the past.
+      timeService.advance(TIMEOUT);
+      remoteWrite(now);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testInvalidationsOfConcurrentTransactions() {
+      long now = timeService.wallClockTime();
+      // Transactions on two nodes pre-invalidate the same table, then complete one after the other.
+      remoteWrite(now + TIMEOUT);
+      timeService.advance(5);
+      remoteWrite(now + 5 + TIMEOUT);
+      assertLastUpdate(now + 5 + TIMEOUT);
+
+      timeService.advance(5);
+      remoteWrite(now + 10);
+      assertLastUpdate(now + 10);
+      timeService.advance(5);
+      remoteWrite(now + 15);
+      assertLastUpdate(now + 15);
+   }
+
+   @Test
+   public void testLocalWriteReplacesRemoteTimestamp() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now - 10);
+      region.putIntoCache(SPACE, now + TIMEOUT, null);
+      assertLastUpdate(now + TIMEOUT);
+
+      region.putIntoCache(SPACE, now, null);
+      assertLastUpdate(now);
+   }
+
+   @Test
+   public void testIgnoresLocalAndPreEvents() {
+      long now = timeService.wallClockTime();
+      region.nodeModified(event(now, false, true));
+      region.nodeModified(event(now, true, false));
+      assertNull(region.getFromCache(SPACE, null));
+
+      remoteWrite(now + TIMEOUT);
+      region.nodeModified(event(now, false, true));
+      region.nodeModified(event(now, true, false));
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   private void remoteWrite(long timestamp) {
+      region.nodeModified(event(timestamp, false, false));
+   }
+
+   private EventImpl<Object, Object> event(long timestamp, boolean pre, boolean originLocal) {
+      EventImpl<Object, Object> event = EventImpl.createEvent(cache, Event.Type.CACHE_ENTRY_MODIFIED);
+      event.setPre(pre);
+      event.setOriginLocal(originLocal);
+      event.setKey(SPACE);
+      event.setValue(timestamp);
+      return event;
+   }
+
+   private void assertLastUpdate(long expected) {
+      assertEquals(expected, region.getFromCache(SPACE, null));
+   }
+}

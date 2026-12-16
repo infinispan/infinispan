@@ -108,11 +108,9 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
       if (!event.isPre()) {
          if (event.isOriginLocal()) {
             // Already handled synchronously in putIntoCache; skip here to avoid the
-            // Math.max merge racing with a subsequent local write on this same node.
+            // remote merge racing with a subsequent local write on this same node.
             return;
          }
-         // Remote event: use Math.max to guard against out-of-order async delivery
-         // from another cluster node where a stale write could arrive after a newer one.
          updateLocalCache(event.getKey(), event.getValue());
       }
    }
@@ -131,17 +129,27 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
       localCache.remove(event.getKey());
    }
 
-   // Used only for remote events (isOriginLocal() == false) where async replication
-   // can deliver writes out of order across nodes. Math.max prevents a stale remote
-   // write from downgrading a more recent timestamp already in the local cache.
+   /**
+    * Applies a timestamp written by another node. The timestamps cache replicates asynchronously, so writes can arrive
+    * out of order, and the larger timestamp wins to keep a delayed write from hiding a newer one. The exception is a
+    * timestamp that is still in the future: Hibernate writes {@code now + timeout} before a transaction modifies a
+    * table ({@code TimestampsCache#preInvalidate}) and then {@code now} once the transaction completes
+    * ({@code TimestampsCache#invalidate}). The second write must replace the first, as it does on the node that made
+    * the change, or every query on that table stays stale until the pre-invalidation timeout elapses.
+    * <p>
+    * Used only for remote events; local writes are applied by {@link #putIntoCache}.
+    */
    // TODO: with recent Infinispan we should access the cache directly
    private void updateLocalCache(Object key, Object value) {
-      localCache.compute(key, (k, v) -> {
-         if (v instanceof Number && value instanceof Number) {
-            return Math.max(((Number) v).longValue(), ((Number) value).longValue());
-         } else {
-            return value;
+      localCache.compute(key, (k, current) -> {
+         if (current instanceof Number && value instanceof Number) {
+            long currentTimestamp = ((Number) current).longValue();
+            long newTimestamp = ((Number) value).longValue();
+            if (newTimestamp < currentTimestamp && currentTimestamp <= nextTimestamp()) {
+               return current;
+            }
          }
+         return value;
       });
    }
 }
