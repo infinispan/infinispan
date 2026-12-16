@@ -367,4 +367,35 @@ public class BookmarkTest {
       }
       return props;
    }
+
+   @Test
+   public void testResolvedBookmarkToStringDoesNotExposeSecrets() {
+      Bookmark.ResolvedBookmark bookmark = new Bookmark.ResolvedBookmark(
+            "https://urluser:urlpass@server:11222", "admin", "secret",
+            "/path/ts", "tspass", "/path/ks", "kspass",
+            true, "DefaultHostnameVerifier");
+
+      String s = bookmark.toString();
+      assertFalse(s.contains("urlpass"));
+      assertFalse(s.contains("urluser"));
+      assertFalse(s.contains(":secret"));
+      assertFalse(s.contains("tspass"));
+      assertFalse(s.contains("kspass"));
+      // Non-sensitive components are still rendered
+      assertTrue(s.contains("https://***@server:11222"));
+      assertTrue(s.contains("/path/ts"));
+      assertTrue(s.contains("/path/ks"));
+      assertTrue(s.contains("DefaultHostnameVerifier"));
+   }
+
+   @Test
+   public void testResolvedBookmarkToStringMasksSensitiveQueryParameters() {
+      Bookmark.ResolvedBookmark bookmark = new Bookmark.ResolvedBookmark(
+            "https://server:11222?auth_password=secret&other=value", null, null,
+            null, null, null, null, false, null);
+
+      String s = bookmark.toString();
+      assertFalse(s.contains("secret"));
+      assertTrue(s.contains("https://server:11222?auth_password=***&other=value"));
+   }
 }
