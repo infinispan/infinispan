@@ -35,13 +35,11 @@ public class MassIndexerProgressMonitor {
    public MassIndexerProgressMonitor(int logAfterNumberOfDocuments, TimeService timeService) {
       this.logAfterNumberOfDocuments = logAfterNumberOfDocuments;
       this.timeService = timeService;
+      this.startTime = timeService.time();
    }
 
    public void documentsAdded(long increment) {
       long current = documentsDoneCounter.addAndGet(increment);
-      if (current == increment) {
-         startTime = timeService.time();
-      }
       if (current % getStatusMessagePeriod() == 0) {
          printStatusMessage(startTime, current);
       }
@@ -52,6 +50,7 @@ public class MassIndexerProgressMonitor {
    }
 
    public void indexingStarting() {
+      startTime = timeService.time();
       log.indexingStarting();
    }
 
