@@ -44,8 +44,8 @@ public class InfinispanEmbeddedPutForExternalReadOnLoadCachesTest {
    public void testPropertiesAreBound() {
       assertThat(properties.isPutForExternalReadOnLoad()).isFalse();
       assertThat(properties.getPutForExternalReadOnLoadCaches()).containsExactly(BOOKS, AUTHORS);
-      assertThat(properties.isPutForExternalReadOnLoad(BOOKS)).isTrue();
-      assertThat(properties.isPutForExternalReadOnLoad(OTHER)).isFalse();
+      assertThat(properties.appliesPutForExternalReadOnLoad(BOOKS)).isTrue();
+      assertThat(properties.appliesPutForExternalReadOnLoad(OTHER)).isFalse();
    }
 
    @Test

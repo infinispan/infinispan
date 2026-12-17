@@ -33,6 +33,6 @@ public class InfinispanEmbeddedCacheManagerAutoConfiguration {
          return new SpringEmbeddedCacheManager(embeddedCacheManager);
       }
       return new SpringEmbeddedCacheManager(embeddedCacheManager, infinispanProperties.isReactive(),
-            infinispanProperties::isPutForExternalReadOnLoad);
+            infinispanProperties::appliesPutForExternalReadOnLoad);
    }
 }

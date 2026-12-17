@@ -122,7 +122,7 @@ public class InfinispanEmbeddedConfigurationProperties {
     * @param cacheName the cache name
     * @return whether {@code putForExternalReadOnLoad} applies to the cache with the given name
     */
-   public boolean isPutForExternalReadOnLoad(String cacheName) {
+   public boolean appliesPutForExternalReadOnLoad(String cacheName) {
       return putForExternalReadOnLoad || putForExternalReadOnLoadCaches.contains(cacheName);
    }
 
