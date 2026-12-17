@@ -353,17 +353,23 @@ public class SpringCache implements Cache {
                         result.completeExceptionally(ex2);
                         computationResults.remove(key);
                      } else {
-                        storeLoadedValueAsync(key, encodeNull(newValue))
-                              .whenComplete((existing, ex3) -> {
-                                 if (ex3 != null) {
-                                    result.completeExceptionally((Throwable) ex3);
-                                 } else if (existing == null) {
-                                    result.complete(newValue);
-                                 } else {
-                                    result.complete(decodeNull(existing));
-                                 }
-                                 computationResults.remove(key);
-                              });
+                        CompletableFuture<Object> stored;
+                        try {
+                           stored = storeLoadedValueAsync(key, encodeNull(newValue));
+                        } catch (Throwable t) {
+                           // Fail the result below, otherwise later calls for the same key would wait on it forever
+                           stored = CompletableFuture.failedFuture(t);
+                        }
+                        stored.whenComplete((existing, ex3) -> {
+                           if (ex3 != null) {
+                              result.completeExceptionally((Throwable) ex3);
+                           } else if (existing == null) {
+                              result.complete(newValue);
+                           } else {
+                              result.complete(decodeNull(existing));
+                           }
+                           computationResults.remove(key);
+                        });
                      }
                      return result;
                   });
