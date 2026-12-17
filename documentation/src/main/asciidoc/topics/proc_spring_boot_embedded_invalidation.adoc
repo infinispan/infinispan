@@ -10,6 +10,7 @@ Values that a `@Cacheable` method loads on a cache miss come from the source of 
 You can configure the provider to store those values with `Cache.putForExternalRead()`, which stores the value on the local node without invalidating other nodes.
 Explicit writes with `@CachePut` and removals with `@CacheEvict` continue to invalidate the key on all nodes.
 If a transaction is active when the value is loaded, the provider stores the value with a regular write so that the value is discarded if the transaction rolls back.
+For asynchronous methods, such as methods that return `CompletableFuture` or `Mono`, if the value is loaded on a thread that is not associated with the transaction, the provider returns the value without storing it.
 
 .Prerequisites
 

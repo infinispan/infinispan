@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
@@ -123,5 +124,35 @@ public class SpringEmbeddedCacheInvalidationTest extends MultipleCacheManagersTe
       // the value is stored by the time the returned stage completes, and node1 did not invalidate node0
       assertEquals("v0", cache(0, CACHE).get("k7"));
       assertEquals("v1", cache(1, CACHE).get("k7"));
+   }
+
+   public void testReactiveLoadInsideTransactionIsRolledBack() throws Exception {
+      Cache node0 = new SpringEmbeddedCacheManager(manager(0), true, true).getCache(TX_CACHE);
+
+      tm(0, TX_CACHE).begin();
+      try {
+         // the value loader completes on the thread that started the transaction
+         assertEquals("v0", node0.retrieve("k8", () -> CompletableFuture.completedFuture("v0")).get(10, TimeUnit.SECONDS));
+         assertEquals("v0", cache(0, TX_CACHE).get("k8"));
+      } finally {
+         tm(0, TX_CACHE).rollback();
+      }
+      assertNull(cache(0, TX_CACHE).get("k8"));
+   }
+
+   public void testReactiveLoadCompletedOutsideTransactionIsNotStored() throws Exception {
+      Cache node0 = new SpringEmbeddedCacheManager(manager(0), true, true).getCache(TX_CACHE);
+      CompletableFuture<String> loader = new CompletableFuture<>();
+
+      tm(0, TX_CACHE).begin();
+      try {
+         CompletableFuture<String> result = node0.retrieve("k9", () -> loader);
+         // the value loader completes on a thread that is not associated with the transaction
+         fork(() -> loader.complete("uncommitted")).get(10, TimeUnit.SECONDS);
+         assertEquals("uncommitted", result.get(10, TimeUnit.SECONDS));
+      } finally {
+         tm(0, TX_CACHE).rollback();
+      }
+      assertNull(cache(0, TX_CACHE).get("k9"));
    }
 }

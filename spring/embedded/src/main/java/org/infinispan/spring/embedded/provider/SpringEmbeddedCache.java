@@ -2,13 +2,16 @@ package org.infinispan.spring.embedded.provider;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import org.infinispan.Cache;
 import org.infinispan.commons.CacheException;
+import org.infinispan.commons.util.concurrent.CompletableFutures;
 import org.infinispan.spring.common.provider.SpringCache;
 
 import jakarta.transaction.SystemException;
+import jakarta.transaction.Transaction;
 import jakarta.transaction.TransactionManager;
 
 /**
@@ -23,7 +26,9 @@ import jakarta.transaction.TransactionManager;
  * {@code @CachePut} and by {@code @Cacheable} without {@code sync}) and evictions still invalidate.
  * <p>
  * If a transaction is active on the cache's transaction manager, loaded values are stored with the default
- * {@code putIfAbsent} so that the write participates in the transaction and is discarded on rollback.
+ * {@code putIfAbsent} so that the write participates in the transaction and is discarded on rollback. In reactive mode,
+ * if the value loader completes on a thread that is not associated with the caller's transaction, the loaded value is
+ * returned but not stored, because the write could not take part in the transaction.
  *
  * @since 16.4
  */
@@ -54,7 +59,7 @@ public class SpringEmbeddedCache extends SpringCache {
 
    @Override
    protected Object storeLoadedValue(Object key, Object encodedValue) {
-      if (!usePutForExternalRead()) {
+      if (!putForExternalReadOnLoad || ongoingTransaction() != null) {
          return super.storeLoadedValue(key, encodedValue);
       }
       // putForExternalRead never overwrites an existing entry and fails silently;
@@ -64,21 +69,28 @@ public class SpringEmbeddedCache extends SpringCache {
    }
 
    @Override
-   protected CompletableFuture<Object> storeLoadedValueAsync(Object key, Object encodedValue) {
-      if (!usePutForExternalRead()) {
-         return super.storeLoadedValueAsync(key, encodedValue);
+   protected BiFunction<Object, Object, CompletableFuture<Object>> loadedValueStoreAsync() {
+      BiFunction<Object, Object, CompletableFuture<Object>> putIfAbsent = super.loadedValueStoreAsync();
+      if (!putForExternalReadOnLoad) {
+         return putIfAbsent;
       }
-      return embeddedCache.putForExternalReadAsync(key, encodedValue).thenApply(ignore -> null);
+      Transaction transaction = ongoingTransaction();
+      if (transaction == null) {
+         return (key, encodedValue) -> embeddedCache.putForExternalReadAsync(key, encodedValue).thenApply(ignore -> null);
+      }
+      return (key, encodedValue) -> {
+         if (transaction.equals(ongoingTransaction())) {
+            return putIfAbsent.apply(key, encodedValue);
+         }
+         // A write on this thread would not be part of the caller's transaction and would survive a rollback
+         return CompletableFutures.completedNull();
+      };
    }
 
-   private boolean usePutForExternalRead() {
-      return putForExternalReadOnLoad && !isTransactionActive();
-   }
-
-   private boolean isTransactionActive() {
+   private Transaction ongoingTransaction() {
       TransactionManager tm = embeddedCache.getAdvancedCache().getTransactionManager();
       try {
-         return tm != null && tm.getTransaction() != null;
+         return tm != null ? tm.getTransaction() : null;
       } catch (SystemException e) {
          throw new CacheException(e);
       }
