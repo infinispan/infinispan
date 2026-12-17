@@ -1,16 +1,15 @@
 package org.infinispan.configuration.serializer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.Set;
 
 import org.infinispan.commons.dataconversion.internal.Json;
 import org.infinispan.test.AbstractInfinispanTest;
 import org.testng.annotations.Test;
 
-/**
- * Checks that {@link JsonSchemaValidator} enforces {@code unevaluatedProperties: false}, which the core schema uses to
- * reject misspelled properties in cache and store definitions.
- */
 @Test(groups = "unit", testName = "configuration.serializer.JsonSchemaValidatorTest")
 public class JsonSchemaValidatorTest extends AbstractInfinispanTest {
 
@@ -73,6 +72,41 @@ public class JsonSchemaValidatorTest extends AbstractInfinispanTest {
       assertThatThrownBy(() -> JsonSchemaValidator.validateYamlString(yaml, SCHEMA))
             .isInstanceOf(AssertionError.class)
             .hasMessageContaining("'satistics'");
+   }
+
+   public void testLeftoverPropertiesAreValidatedAgainstUnevaluatedPropertiesSchema() {
+      Json schema = Json.read("""
+            {
+              "type": "object",
+              "properties": { "known": { "type": "string" } },
+              "unevaluatedProperties": { "type": "string" }
+            }
+            """);
+      assertThat(check(schema, Json.read("{\"known\": \"a\", \"extra\": \"b\"}"))).isEmpty();
+      assertThat(check(schema, Json.read("{\"known\": \"a\", \"extra\": 5}")))
+            .singleElement().asString()
+            .contains("'extra'")
+            .contains("unevaluatedProperties schema");
+   }
+
+   public void testPropertiesEvaluatedByIfFollowJsonSchemaRules() {
+      Json schema = Json.read("""
+            {
+              "type": "object",
+              "if": { "properties": { "foo": { "enum": ["then"] } }, "required": ["foo"] },
+              "then": { "properties": { "bar": { "type": "string" } } },
+              "unevaluatedProperties": false
+            }
+            """);
+      assertThat(check(schema, Json.read("{\"foo\": \"then\", \"bar\": \"b\"}"))).isEmpty();
+      assertThat(check(schema, Json.read("{\"foo\": \"then\", \"bar\": \"b\", \"baz\": \"z\"}")))
+            .singleElement().asString().contains("'baz'");
+      assertThat(check(schema, Json.read("{\"foo\": \"else\"}")))
+            .singleElement().asString().contains("'foo'");
+   }
+
+   private static Set<String> check(Json schema, Json document) {
+      return new JsonSchemaValidator.UnevaluatedPropertiesCheck(schema).check(document);
    }
 
    private static Json cache(String cacheType, Json cacheConfiguration) {

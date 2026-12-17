@@ -35,22 +35,11 @@ import org.infinispan.commons.util.Version;
  * {@code additionalProperties: false} which would reject legitimate extension elements (counters, anchored keys, etc.)
  * that are allowed by the XSD via {@code xs:any}. For validation we relax that restriction so that extension tests
  * can still be validated against the core schema.
- * <p>
- * mjson does not implement the 2020-12 {@code unevaluatedProperties} keyword, which the core schema uses (for example
- * on {@code LocalCache}, {@code DistributedCache}, {@code FileStore} and {@code CustomStore}) to reject misspelled
- * properties. After the mjson validation passes, this class runs its own pass over the document that collects the
- * properties evaluated by {@code properties}, {@code patternProperties}, {@code additionalProperties}, {@code $ref},
- * {@code allOf}, {@code anyOf}, {@code oneOf}, {@code if}/{@code then}/{@code else} and {@code dependentSchemas}, and
- * reports any property that is not covered where {@code unevaluatedProperties} is {@code false}.
  */
 public final class JsonSchemaValidator {
 
    private static final Map<String, LoadedSchema> SCHEMA_CACHE = new ConcurrentHashMap<>();
 
-   /**
-    * A compiled mjson schema together with the prepared schema document, which the {@code unevaluatedProperties} pass
-    * walks.
-    */
    private record LoadedSchema(Json.Schema schema, Json json) {
    }
 
@@ -159,7 +148,6 @@ public final class JsonSchemaValidator {
          resolveExternalRefs(schemaJson, new ConcurrentHashMap<>());
          normalizeBooleanSchemas(schemaJson);
          relaxIntegerTypes(schemaJson);
-         // Json.schema works on its own copy, so schemaJson stays as prepared for the unevaluatedProperties pass
          return new LoadedSchema(Json.schema(schemaJson), schemaJson);
       } catch (IOException e) {
          throw new RuntimeException("Failed to load schema: " + schemaResource, e);
@@ -397,30 +385,11 @@ public final class JsonSchemaValidator {
       return cands.toArray(new String[0]);
    }
 
-   /**
-    * Enforces {@code unevaluatedProperties}, which mjson ignores.
-    * <p>
-    * For each object in the document, the properties that the applicable schema "evaluates" are collected following
-    * the JSON Schema 2020-12 rules: {@code properties}, {@code patternProperties} and {@code additionalProperties} of
-    * the schema itself, plus those of the subschemas it applies in place ({@code $ref}, {@code allOf}, the
-    * {@code anyOf}/{@code oneOf} branches that the value is valid against, {@code if}/{@code then}/{@code else} and
-    * {@code dependentSchemas}). When the schema has {@code unevaluatedProperties: false}, any other property is reported.
-    * When {@code unevaluatedProperties} is a schema, the remaining properties are checked against it.
-    * <p>
-    * Which {@code anyOf}/{@code oneOf}/{@code if} branch applies is decided by mjson, so it does not take
-    * {@code unevaluatedProperties} of the branch itself into account. The core schema only uses {@code $ref} and
-    * {@code allOf} around {@code unevaluatedProperties}, so this does not affect it.
-    * <p>
-    * Local {@code $ref}s ({@code #/...}) are resolved against the root schema. External {@code $ref}s have already been
-    * inlined by {@link #resolveExternalRefs(Json, Map)}; local references inside that inlined content point into their
-    * own file and are skipped.
-    */
    static final class UnevaluatedPropertiesCheck {
       private final Json root;
       private final Set<String> errors = new LinkedHashSet<>();
       private final Map<Json, Json.Schema> branchSchemas = new IdentityHashMap<>();
       private final Map<String, Pattern> patterns = new ConcurrentHashMap<>();
-      // Guards against walking the same (schema, value) pair twice through recursive $refs
       private final Set<Visit> visiting = new HashSet<>();
 
       private record Visit(Json schema, Json value) {
@@ -439,18 +408,11 @@ public final class JsonSchemaValidator {
          this.root = root;
       }
 
-      /**
-       * @return a description of each property that {@code unevaluatedProperties} rejects, empty if there is none
-       */
       Set<String> check(Json document) {
          evaluate(root, document, "");
          return errors;
       }
 
-      /**
-       * Walks {@code value} with {@code schema}, recording errors, and returns the names of the properties of
-       * {@code value} that {@code schema} evaluated (empty when {@code value} is not an object).
-       */
       private Set<String> evaluate(Json schema, Json value, String path) {
          Set<String> evaluated = new HashSet<>();
          if (schema == null || !schema.isObject() || value == null) {
@@ -531,7 +493,6 @@ public final class JsonSchemaValidator {
             }
             Json additional = schema.at("additionalProperties");
             if (additional != null) {
-               // additionalProperties: false is enforced by mjson, so here it only marks the others as evaluated
                for (Map.Entry<String, Json> p : properties.entrySet()) {
                   if (!local.contains(p.getKey())) {
                      local.add(p.getKey());
@@ -550,7 +511,12 @@ public final class JsonSchemaValidator {
                      errors.add("Property '" + p.getKey() + "' at '" + (path.isEmpty() ? "/" : path)
                            + "' is not allowed: it is not declared by the schema, which sets unevaluatedProperties to false");
                   } else {
-                     evaluate(unevaluated, p.getValue(), path + "/" + p.getKey());
+                     String propertyPath = path + "/" + p.getKey();
+                     for (String error : schemaErrors(unevaluated, p.getValue())) {
+                        errors.add("Property '" + p.getKey() + "' at '" + (path.isEmpty() ? "/" : path)
+                              + "' does not match the unevaluatedProperties schema: " + error);
+                     }
+                     evaluate(unevaluated, p.getValue(), propertyPath);
                   }
                }
                evaluated.addAll(properties.keySet());
@@ -563,12 +529,8 @@ public final class JsonSchemaValidator {
 
       private Json resolveRef(String ref) {
          if (!ref.startsWith("#")) {
-            // External references were inlined when the schema was loaded; anything left can't be followed
             return null;
          }
-         // A local $ref inside content inlined from another file (for example the JGroups schema) points into that
-         // file, not into the root schema. Such a reference can't be followed here, so it evaluates no properties.
-         // None of the inlined schemas use unevaluatedProperties, so this doesn't hide any error.
          Json target = root;
          for (String part : ref.substring(1).split("/")) {
             if (part.isEmpty()) continue;
@@ -586,14 +548,17 @@ public final class JsonSchemaValidator {
       }
 
       private boolean isValid(Json schema, Json value) {
+         return schemaErrors(schema, value).isEmpty();
+      }
+
+      private List<String> schemaErrors(Json schema, Json value) {
          if (schema == null) {
-            return true;
+            return List.of();
          }
          if (schema.isBoolean()) {
-            return schema.asBoolean();
+            return schema.asBoolean() ? List.of() : List.of("the schema is false");
          }
          Json.Schema compiled = branchSchemas.computeIfAbsent(schema, s -> {
-            // Give the branch access to the root definitions so that its local $refs resolve
             Json standalone = s.dup();
             if (!standalone.has("$defs") && root.has("$defs")) {
                standalone.set("$defs", root.at("$defs").dup());
@@ -601,7 +566,18 @@ public final class JsonSchemaValidator {
             return Json.schema(standalone);
          });
          Json result = compiled.validate(value);
-         return result.at("ok") != null && result.at("ok").asBoolean();
+         if (result.at("ok") != null && result.at("ok").asBoolean()) {
+            return List.of();
+         }
+         Json details = result.at("errors");
+         if (details == null || !details.isArray() || details.asJsonList().isEmpty()) {
+            return List.of("validation failed");
+         }
+         List<String> messages = new ArrayList<>();
+         for (Json detail : details.asJsonList()) {
+            messages.add(detail.isString() ? detail.asString() : detail.toString());
+         }
+         return messages;
       }
    }
 
