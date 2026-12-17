@@ -78,6 +78,27 @@ public class DefaultHotKeyTrackerTest extends AbstractInfinispanTest {
             .isInstanceOf(IllegalArgumentException.class);
    }
 
+   public void testCountsIncludeKeysOutsideTheTopK() {
+      // A single key fits in the top-k, so "cold" is tracked only by the sketch.
+      DefaultHotKeyTracker tracker = new DefaultHotKeyTracker(1, NUM_SEGMENTS);
+      for (int i = 0; i < 3; i++) {
+         tracker.recordRead("hot", 0);
+         tracker.recordWrite("hot", 0);
+      }
+      for (int i = 0; i < 2; i++) {
+         tracker.recordRead("cold", 1);
+         tracker.recordWrite("cold", 1);
+      }
+
+      assertThat(tracker.getTopReads(K)).extracting(HeavyKeeper.KeyFrequency::key).containsExactly("hot");
+      assertThat(tracker.getTopWrites(K)).extracting(HeavyKeeper.KeyFrequency::key).containsExactly("hot");
+
+      // Counts follow the order of the keys asked for; a key never recorded counts zero.
+      List<Object> keys = List.of("cold", "hot", "never");
+      assertThat(tracker.readCounts(keys)).as("read counts of %s", keys).containsExactly(2, 3, 0);
+      assertThat(tracker.writeCounts(keys)).as("write counts of %s", keys).containsExactly(2, 3, 0);
+   }
+
    public void testNegativeLimitRejected() {
       DefaultHotKeyTracker tracker = new DefaultHotKeyTracker(K, NUM_SEGMENTS);
       tracker.recordRead("read-key", 0);

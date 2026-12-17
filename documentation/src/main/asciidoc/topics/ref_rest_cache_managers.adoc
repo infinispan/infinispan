@@ -240,6 +240,53 @@ Reset the statistics with `POST` requests.
 POST /rest/v2/container/stats?action=reset
 ----
 
+[id='rest_v2_container_hot_keys']
+= Getting Hot Key Overview of the Container
+Retrieve the accesses that each node counted for every cache with hot key tracking enabled with `GET` requests.
+
+[source,http,options="nowrap",subs="attributes+"]
+----
+GET /rest/v2/container?action=hotkeys
+----
+
+.Request Parameters
+
+|===
+|Parameter |Required or Optional |Value
+
+|`scope`
+|OPTIONAL
+|`cluster` returns every node of the cluster.
+`local` returns only the node that receives the request.
+The default value is `cluster`.
+|`pretty`
+|OPTIONAL
+|If `true` returns formatted content, including additional spacing and line separators which improve readability but increase payload size. The default is `false`.
+|===
+
+{brandname} responds with the hot key overview in JSON format, as in the following example:
+
+[source,json,options="nowrap",subs="attributes+"]
+----
+include::json/rest_container_hot_keys.json[]
+----
+
+* `cluster` shows the accesses of every node in the response added together.
+** `total_ops`, `read_ops`, and `write_ops` are the accesses, reads, and writes.
+** `imbalance_score` shows how unevenly the accesses are spread across the nodes, from `0` when every node counts the same number of accesses to `1` when a single node counts all of them.
+* `nodes` lists the nodes, ordered by name.
+** `name` is the name of the node.
+** `total_ops`, `read_ops`, and `write_ops` are the accesses, reads, and writes that the node counted across its caches.
+** `imbalance_score` shows how unevenly the accesses of the node are spread across its caches.
+** `caches` shows the `total_ops`, `read_ops`, and `write_ops` that the node counted for each cache.
+
+The overview lists only caches that are running on the node and have hot key tracking enabled.
+It does not list keys.
+To find the keys of a cache, see link:#rest_v2_cache_hot_keys[Retrieving Hot Keys of a Cache].
+All values count the accesses since hot key tracking was last reset, not accesses per second.
+
+When security is enabled, this operation requires `MONITOR` permission.
+
 [id='rest_v2_container_shutdown']
 = Shutdown all container caches
 Shut down the {brandname} container on the server with `POST` requests.

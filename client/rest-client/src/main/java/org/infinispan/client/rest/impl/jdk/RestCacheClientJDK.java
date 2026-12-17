@@ -545,6 +545,21 @@ public class RestCacheClientJDK implements RestCacheClient {
       return client.post(path + "?action=initialize&force=" + force);
    }
 
+   @Override
+   public CompletionStage<RestResponse> hotKeys() {
+      return client.get(path + "?action=hotkeys");
+   }
+
+   @Override
+   public CompletionStage<RestResponse> hotKeys(String type, int topK, boolean cluster) {
+      return client.get(path + "?action=hotkeys&type=" + sanitize(type) + "&top-k=" + topK + "&scope=" + (cluster ? "cluster" : "local"));
+   }
+
+   @Override
+   public CompletionStage<RestResponse> hotKeysReset() {
+      return client.post(path + "?action=hotkeys-reset");
+   }
+
    private Map<String, String> enums(String name, Enum<?>... values) {
       Map<String, String> headers = new HashMap<>();
       if (values != null && values.length > 0) {

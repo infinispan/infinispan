@@ -179,6 +179,16 @@ public class ContainerResourceV3 extends ContainerResource {
             .auditContext(AuditContext.CACHEMANAGER)
             .handleWith(this::getStats);
 
+      builder.invocation().method(GET).path("/v3/container/_hotkeys")
+            .name("Get the hot key overview of the container")
+            .operationId("getContainerHotKeys")
+            .permission(AuthorizationPermission.MONITOR)
+            .auditContext(AuditContext.CACHEMANAGER)
+            .parameter("scope", ParameterIn.QUERY, false, Schema.STRING, "cluster (every member, default) or local")
+            .parameter("pretty", ParameterIn.QUERY, false, Schema.BOOLEAN, "Pretty print the JSON output")
+            .response(OK, "Access counts per node and per tracked cache, with imbalance scores", APPLICATION_JSON)
+            .handleWith(this::getHotKeys);
+
       // 12. Reset Statistics
       builder.invocation()
             .methods(POST).path("/v3/container/_stats-reset")
