@@ -1,7 +1,6 @@
 package org.infinispan.query.distributed;
 
 import static org.infinispan.testing.Testing.tmpDirectory;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import java.io.File;
@@ -71,11 +70,21 @@ public class IndexWithSharedStoreTest extends MultipleCacheManagersTest {
       return String.format("FROM %s where make:'%s'", Car.class.getName(), carMake);
    }
 
+   /**
+    * Asserts that {@code expectedCar} is the only car the index of {@code cache} matches.
+    *
+    * <p>
+    * {@link IndexStartupMode#AUTO} rebuilds the index of a member of a cache with a shared store when that member
+    * starts. The rebuild purges the index of the member before it fills it again from the store, and it runs in the
+    * background, so the car becomes searchable on that member only once the rebuild has finished.
+    * </p>
+    */
    private static void queryAndAssert(Cache<String, Car> cache, Car expectedCar) {
-      var cars = cache.<Car>query(query(expectedCar.getMake())).execute().list();
-      assertNotNull(cars);
-      assertEquals(1, cars.size());
-      assertEquals(expectedCar.getMake(), cars.get(0).getMake());
+      eventually(() -> {
+         var cars = cache.<Car>query(query(expectedCar.getMake())).execute().list();
+         assertNotNull(cars);
+         return cars.size() == 1 && expectedCar.getMake().equals(cars.get(0).getMake());
+      });
    }
 
    public void testIndexesAfterRestart() {
