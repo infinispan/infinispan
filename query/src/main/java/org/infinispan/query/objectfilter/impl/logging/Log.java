@@ -203,4 +203,10 @@ public interface Log extends BasicLogger {
 
    @Message(id = 28560, value = "Function %s requires vectors of the same dimension but got %d and %d")
    IllegalArgumentException functionVectorDimensionMismatchException(String name, int first, int second);
+
+   @Message(id = 28561, value = "Function %s requires a positive argument, got %s")
+   IllegalArgumentException functionPositiveArgException(String name, Number value);
+
+   @Message(id = 28562, value = "Function log requires a positive base not equal to 1, got %s")
+   IllegalArgumentException logInvalidBaseException(Number base);
 }
