@@ -7,9 +7,9 @@ import static org.infinispan.query.functions.builtin.FunctionArgs.singleNumber;
 import java.lang.invoke.MethodHandles;
 import java.util.List;
 
-import org.infinispan.query.functions.QueryFunction;
-import org.infinispan.query.functions.QueryFunctionContext;
-import org.infinispan.query.functions.QueryFunctionSignature;
+import org.infinispan.api.query.functions.QueryFunction;
+import org.infinispan.api.query.functions.QueryFunctionContext;
+import org.infinispan.api.query.functions.QueryFunctionSignature;
 import org.infinispan.query.objectfilter.impl.logging.Log;
 import org.jboss.logging.Logger;
 
