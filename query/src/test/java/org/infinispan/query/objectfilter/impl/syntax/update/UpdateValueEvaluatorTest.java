@@ -2,6 +2,7 @@ package org.infinispan.query.objectfilter.impl.syntax.update;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -247,7 +248,8 @@ public class UpdateValueEvaluatorTest {
    public void testRegistryNames() {
       QueryFunctionRegistry reg = QueryFunctionRegistry.standard();
       assertThat(reg.names()).contains("abs", "round", "floor", "ceil", "min", "max",
-            "divide", "power", "sqrt", "concat", "upper", "lower", "trim", "length", "substring",
+            "divide", "power", "sqrt", "sign", "exp", "ln", "log",
+            "concat", "upper", "lower", "trim", "length", "substring",
             "replace", "adddays", "addhours", "addminutes", "addmonths", "addyears",
             "dateadd", "tolong", "todouble", "tostring");
    }
@@ -416,6 +418,82 @@ public class UpdateValueEvaluatorTest {
    public void testFunctionSqrtNull() {
       FunctionCallUpdateValueExpr expr = new FunctionCallUpdateValueExpr("sqrt", Collections.singletonList(null));
       assertThat(expr.evaluate(ctx(null, Map.of()))).isNull();
+   }
+
+   public void testFunctionSign() {
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-42L)).evaluate(ctx(null, Map.of()))).isEqualTo(-1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(0L)).evaluate(ctx(null, Map.of()))).isEqualTo(0L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(7L)).evaluate(ctx(null, Map.of()))).isEqualTo(1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-3.5)).evaluate(ctx(null, Map.of()))).isEqualTo(-1.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(0.0)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-0.0)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(2.5)).evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("sign", List.of(Double.NaN)).evaluate(ctx(null, Map.of()))).isNaN();
+      assertThat(new FunctionCallUpdateValueExpr("sign", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("sign", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionExp() {
+      assertThat(new FunctionCallUpdateValueExpr("exp", List.of(0L)).evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("exp", List.of(1L)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(Math.E, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("exp", List.of(-1.0)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(1.0 / Math.E, within(1e-12));
+      assertThat(new FunctionCallUpdateValueExpr("exp", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("exp", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionLn() {
+      assertThat(new FunctionCallUpdateValueExpr("ln", List.of(1L)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(Math.E)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(1.0, within(1e-12));
+      assertThat(new FunctionCallUpdateValueExpr("ln", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(0L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(-2.0)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(Double.NaN)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionLog() {
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(2L, 8L)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(3.0, within(1e-12));
+      assertThat(new FunctionCallUpdateValueExpr("log", List.of(10L, 1000L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(3.0);
+      assertThat(new FunctionCallUpdateValueExpr("log", Arrays.asList(null, 10L)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThat(new FunctionCallUpdateValueExpr("log", Arrays.asList(10L, null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(1L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(0L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(-2L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L, 0L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L, -5.0)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of("a", 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 argument");
    }
 
    // --- String function coverage ---

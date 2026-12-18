@@ -151,6 +151,10 @@ public final class QueryFunctionRegistry {
       f.put("divide", new MathFunctions.Divide());
       f.put("power", new MathFunctions.Power());
       f.put("sqrt", new MathFunctions.Sqrt());
+      f.put("sign", new MathFunctions.Sign());
+      f.put("exp", new MathFunctions.Exp());
+      f.put("ln", new MathFunctions.Ln());
+      f.put("log", new MathFunctions.Log());
 
       // string
       f.put("concat", new StringFunctions.Concat());
