@@ -115,6 +115,14 @@ public class UpdateValueTypeCheckerTest {
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.DOUBLE);
       assertThat(infer(new FunctionCallUpdateValueExpr("abs", java.util.List.of(1L))).category())
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.UNKNOWN);
+      assertThat(infer(new FunctionCallUpdateValueExpr("sign", java.util.List.of(1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.UNKNOWN);
+      assertThat(infer(new FunctionCallUpdateValueExpr("exp", java.util.List.of(1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.DOUBLE);
+      assertThat(infer(new FunctionCallUpdateValueExpr("ln", java.util.List.of(1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.DOUBLE);
+      assertThat(infer(new FunctionCallUpdateValueExpr("log", java.util.List.of(10L, 100L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.DOUBLE);
       assertThat(infer(new FunctionCallUpdateValueExpr("upper", java.util.List.of("x"))).category())
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
    }
