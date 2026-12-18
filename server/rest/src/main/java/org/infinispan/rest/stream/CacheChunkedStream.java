@@ -4,8 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 import org.infinispan.commons.marshall.WrappedByteArray;
-import org.infinispan.util.logging.Log;
-import org.infinispan.util.logging.LogFactory;
+import org.infinispan.rest.logging.Log;
 import org.reactivestreams.Publisher;
 
 import io.netty.buffer.ByteBuf;
@@ -19,7 +18,7 @@ import io.netty.util.concurrent.GenericFutureListener;
 import io.reactivex.rxjava3.subscribers.DefaultSubscriber;
 
 public abstract class CacheChunkedStream<T> {
-   protected static final Log logger = LogFactory.getLog(CacheChunkedStream.class);
+   protected static final Log logger = Log.getLog(CacheChunkedStream.class);
 
    // Netty default value with `ChunkedStream`.
    private static final int CHUNK_SIZE = 8192;
@@ -108,7 +107,10 @@ public abstract class CacheChunkedStream<T> {
 
       @Override
       public void onError(Throwable t) {
-         logger.error("Error encountered while streaming cache chunk", t);
+         // the failure is already client-visible, since the response terminates mid-stream, and content that cannot
+         // be converted is handled per key and per entry before reaching this point: the remaining failures are
+         // usually a client disconnecting mid-stream, so they are logged at WARN rather than ERROR
+         logger.errorStreamingCacheResponse(t);
          if (pendingBuffer != null) {
             pendingBuffer.release();
             pendingBuffer = null;
