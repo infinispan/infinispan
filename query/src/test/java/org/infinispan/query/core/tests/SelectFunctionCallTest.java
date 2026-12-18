@@ -2,6 +2,7 @@ package org.infinispan.query.core.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.infinispan.configuration.cache.IndexStorage.LOCAL_HEAP;
 
 import java.util.HashMap;
@@ -369,6 +370,19 @@ public class SelectFunctionCallTest extends SingleCacheManagerTest {
       List<Object> results = query.list();
       assertThat(results).hasSize(1);
       assertThat((Double) ((Object[]) results.get(0))[0]).isEqualTo(4.9975);
+   }
+
+   @Test
+   public void testSignExpLnLogProjectionNonIndexed() {
+      Query<Object> query = nonIndexedCache.query(
+            "select sign(-rating), exp(0), ln(1), log(10, 100) from " + Game.ENTITY_NAME + " where name = 'Tetris'");
+      List<Object> results = query.list();
+      assertThat(results).hasSize(1);
+      Object[] row = (Object[]) results.get(0);
+      assertThat(row[0]).isEqualTo(-1L);
+      assertThat(row[1]).isEqualTo(1.0);
+      assertThat(row[2]).isEqualTo(0.0);
+      assertThat((Double) row[3]).isCloseTo(2.0, within(1e-12));
    }
 
    @Test

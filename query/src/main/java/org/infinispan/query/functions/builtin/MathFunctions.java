@@ -10,12 +10,12 @@ import java.util.List;
 import org.infinispan.query.functions.QueryFunction;
 import org.infinispan.query.functions.QueryFunctionContext;
 import org.infinispan.query.functions.QueryFunctionSignature;
-import org.infinispan.query.objectfilter.impl.logging.Log;
 import org.jboss.logging.Logger;
 
 public final class MathFunctions {
 
-   private static final Log log = Logger.getMessageLogger(MethodHandles.lookup(), Log.class,
+   private static final org.infinispan.query.objectfilter.impl.logging.Log log = Logger.getMessageLogger(
+         MethodHandles.lookup(), org.infinispan.query.objectfilter.impl.logging.Log.class,
          MathFunctions.class.getName());
 
    private MathFunctions() {
@@ -158,6 +158,72 @@ public final class MathFunctions {
       public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
          Number n = singleNumber("sqrt", args);
          return n == null ? null : Math.sqrt(n.doubleValue());
+      }
+   }
+
+   public static final class Sign implements QueryFunction {
+      @QueryFunctionSignature(args = Number.class, returns = Number.class, category = QueryFunctionSignature.MATH)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         Number n = singleNumber("sign", args);
+         if (n == null) {
+            return null;
+         }
+         if (isIntegral(n)) {
+            return (long) Long.signum(n.longValue());
+         }
+         double v = n.doubleValue();
+         return v == 0.0d ? 0.0d : Math.signum(v);
+      }
+   }
+
+   public static final class Exp implements QueryFunction {
+      @QueryFunctionSignature(args = Number.class, returns = Double.class, category = QueryFunctionSignature.MATH)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         Number n = singleNumber("exp", args);
+         return n == null ? null : Math.exp(n.doubleValue());
+      }
+   }
+
+   public static final class Ln implements QueryFunction {
+      @QueryFunctionSignature(args = Number.class, returns = Double.class, category = QueryFunctionSignature.MATH)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         Number n = singleNumber("ln", args);
+         if (n == null) {
+            return null;
+         }
+         double v = n.doubleValue();
+         if (!(v > 0.0d)) {
+            throw log.functionPositiveArgException("ln", n);
+         }
+         return Math.log(v);
+      }
+   }
+
+   public static final class Log implements QueryFunction {
+      @QueryFunctionSignature(args = {Number.class, Number.class}, returns = Double.class, category = QueryFunctionSignature.MATH)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         requireArity("log", args, 2);
+         Object a = args.get(0);
+         Object b = args.get(1);
+         if (a == null || b == null) {
+            return null;
+         }
+         if (!(a instanceof Number na) || !(b instanceof Number nb)) {
+            throw log.functionNumericArgsException("log");
+         }
+         double base = na.doubleValue();
+         double x = nb.doubleValue();
+         if (!(base > 0.0d) || base == 1.0d) {
+            throw log.logInvalidBaseException(na);
+         }
+         if (!(x > 0.0d)) {
+            throw log.functionPositiveArgException("log", nb);
+         }
+         return base == 10.0d ? Math.log10(x) : Math.log(x) / Math.log(base);
       }
    }
 

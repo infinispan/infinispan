@@ -639,6 +639,26 @@ Function names are case-insensitive.
  |Returns the square root of `n`.
  |`sqrt(16)`
  |`4.0` (double)
+
+|`sign(x)`
+ |Returns the sign of `x` (`-1`, `0`, or `1`).
+ |`sign(-42)`
+ |`-1` (same integral/floating-point type as the argument)
+
+|`exp(x)`
+ |Returns Euler's number _e_ raised to the power of `x`.
+ |`exp(1)`
+ |`2.718281828459045` (double)
+
+|`ln(x)`
+ |Returns the natural logarithm (base _e_) of `x`.
+ |`ln(1)`
+ |`0.0` (double)
+
+|`log(base, x)`
+ |Returns the base-`base` logarithm of `x`.
+ |`log(10, 100)`
+ |`2.0` (double)
 |===
 
 [discrete]
