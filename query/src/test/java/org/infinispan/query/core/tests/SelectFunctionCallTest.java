@@ -2,6 +2,7 @@ package org.infinispan.query.core.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.infinispan.configuration.cache.IndexStorage.LOCAL_HEAP;
 
 import java.util.HashMap;
@@ -369,6 +370,31 @@ public class SelectFunctionCallTest extends SingleCacheManagerTest {
       List<Object> results = query.list();
       assertThat(results).hasSize(1);
       assertThat((Double) ((Object[]) results.get(0))[0]).isEqualTo(4.9975);
+   }
+
+   @Test
+   public void testSignExpLnLogProjectionIndexed() {
+      assertSignExpLnLogProjection(indexedCache);
+   }
+
+   @Test
+   public void testSignExpLnLogProjectionNonIndexed() {
+      assertSignExpLnLogProjection(nonIndexedCache);
+   }
+
+   private void assertSignExpLnLogProjection(Cache<String, Game> cache) {
+      // Tetris has rating = 95, price = 19.99
+      Query<Object> query = cache.query(
+            "select sign(-rating), exp(rating - 95), ln(price), log(10, price), log(price, rating) from "
+                  + Game.ENTITY_NAME + " where name = 'Tetris'");
+      List<Object> results = query.list();
+      assertThat(results).hasSize(1);
+      Object[] row = (Object[]) results.get(0);
+      assertThat(row[0]).isEqualTo(-1L);
+      assertThat(row[1]).isEqualTo(1.0);
+      assertThat((Double) row[2]).isCloseTo(Math.log(19.99), within(1e-12));
+      assertThat((Double) row[3]).isCloseTo(Math.log10(19.99), within(1e-12));
+      assertThat((Double) row[4]).isCloseTo(Math.log(95.0) / Math.log(19.99), within(1e-12));
    }
 
    @Test
