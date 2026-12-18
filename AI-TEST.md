@@ -206,6 +206,12 @@ For JUnit Jupiter tests, use the tag annotations from `org.infinispan.testing.ju
 - `@Profiling` (`profiling`) — profiling tests
 - `@Fuzz`, `@Database`, `@Persistence`, `@Security`, `@Resilience`, `@Cli` — feature areas
 
+A source file holds a single `@FuzzTest` method, nested classes included. Jazzer fuzzes one target per JVM and skips
+the others, and the `fuzz` profile runs each top-level class in its own JVM. Checkstyle enforces this. Crash
+inputs that must replay in every build go in `src/test/resources/<package>/<Class>Inputs/<method>/`. Fuzzing reads
+and extends the corpus in `.cifuzz-corpus/<class>/<method>/`, so a later run starts from the coverage an earlier one
+reached.
+
 Tags declared on a superclass apply to its subclasses. TestNG groups and Jupiter tags are filtered through the module's
 surefire `<groups>`/`<excludedGroups>` configuration (`${defaultJUnitGroups}`/`${defaultExcludedJUnitGroups}` in
 migrated modules).
