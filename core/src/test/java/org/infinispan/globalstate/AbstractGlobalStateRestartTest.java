@@ -29,6 +29,7 @@ import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.test.MultipleCacheManagersTest;
 import org.infinispan.test.TestingUtil;
+import org.infinispan.topology.CacheTopology;
 import org.infinispan.topology.LocalTopologyManager;
 import org.infinispan.topology.PersistentUUIDManager;
 
@@ -152,11 +153,7 @@ public abstract class AbstractGlobalStateRestartTest extends MultipleCacheManage
             assertThat(extraneousCreate).isNotNull();
             extraneousCreate.get(10, TimeUnit.SECONDS);
 
-            // The members joined, but each one completes the restored stable topology on its own.
-            // Using the cache before then fails with ISPN000689.
-            eventually(() -> cacheManagers.stream()
-                  .map(ecm -> TestingUtil.extractGlobalComponent(ecm, LocalTopologyManager.class))
-                  .noneMatch(ltm -> ltm.isCacheRecoveringShutdown(CACHE_NAME)), 30, TimeUnit.SECONDS);
+            waitForRecoveryCompletion();
             checkClusterRestartedCorrectly(addressMappings);
             checkData();
          }
@@ -166,6 +163,7 @@ public abstract class AbstractGlobalStateRestartTest extends MultipleCacheManage
    protected void assertHealthyCluster(Map<Address, UUID> addressMappings, ConsistentHash oldConsistentHash) throws Throwable {
       // Healthy cluster
       waitForClusterToForm(CACHE_NAME);
+      waitForRecoveryCompletion();
 
       checkClusterRestartedCorrectly(addressMappings);
       checkData();
@@ -219,6 +217,18 @@ public abstract class AbstractGlobalStateRestartTest extends MultipleCacheManage
          // Ensure that rebalancing is enabled for the cache
          assertTrue(ltm.isCacheRebalancingEnabled(CACHE_NAME));
       }
+   }
+
+   protected void waitForRecoveryCompletion() {
+      // Current topology can arrive before stable topology. Check every node before using the cache.
+      eventually(() -> cacheManagers.stream()
+            .map(ecm -> TestingUtil.extractGlobalComponent(ecm, LocalTopologyManager.class))
+            .allMatch(ltm -> {
+               CacheTopology topology = ltm.getCacheTopology(CACHE_NAME);
+               return topology != null && topology.getMembers().size() == cacheManagers.size()
+                     && ltm.getStableCacheTopology(CACHE_NAME) != null
+                     && !ltm.isCacheRecoveringShutdown(CACHE_NAME);
+            }), 30, TimeUnit.SECONDS);
    }
 
    void checkData() {

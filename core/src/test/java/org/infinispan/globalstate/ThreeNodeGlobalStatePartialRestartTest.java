@@ -78,6 +78,7 @@ public class ThreeNodeGlobalStatePartialRestartTest extends AbstractGlobalStateR
 
       // Healthy cluster
       waitForClusterToForm(CACHE_NAME);
+      waitForRecoveryCompletion();
 
       checkClusterRestartedCorrectly(addressMappings);
       checkData();
@@ -135,6 +136,7 @@ public class ThreeNodeGlobalStatePartialRestartTest extends AbstractGlobalStateR
 
       // Healthy cluster
       waitForClusterToForm(CACHE_NAME);
+      waitForRecoveryCompletion();
 
       checkClusterRestartedCorrectly(addressMappings);
       checkData();
@@ -191,6 +193,7 @@ public class ThreeNodeGlobalStatePartialRestartTest extends AbstractGlobalStateR
 
       // Healthy cluster
       waitForClusterToForm(CACHE_NAME);
+      waitForRecoveryCompletion();
 
       checkClusterRestartedCorrectly(addressMappings);
       checkData();
