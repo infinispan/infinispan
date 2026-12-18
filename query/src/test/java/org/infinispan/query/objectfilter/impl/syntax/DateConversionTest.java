@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -14,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.infinispan.query.objectfilter.ParsingException;
 import org.infinispan.query.objectfilter.impl.syntax.parser.ReflectionPropertyHelper;
+import org.infinispan.query.objectfilter.impl.util.DateHelper;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +30,19 @@ public class DateConversionTest {
       assertConversions("20130315000000000", Date.from(Instant.parse("2013-03-15T00:00:00Z")));
       assertConversions("20240229235958123", Date.from(Instant.parse("2024-02-29T23:59:58.123Z")));
       assertConversions("19691231235959999", new Date(-1));
+   }
+
+   @Test
+   @SuppressWarnings("deprecation")
+   public void legacyFormatterDoesNotAffectQueryConversions() {
+      var formatter = DateHelper.JPA_DATE_FORMAT;
+      var timeZone = formatter.getTimeZone();
+      try {
+         formatter.setTimeZone(TimeZone.getTimeZone("GMT+12"));
+         assertConversions("20130103000000000", Date.from(Instant.parse("2013-01-03T00:00:00Z")));
+      } finally {
+         formatter.setTimeZone(timeZone);
+      }
    }
 
    @Test
