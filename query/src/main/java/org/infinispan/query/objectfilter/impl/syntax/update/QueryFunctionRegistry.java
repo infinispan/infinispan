@@ -160,6 +160,12 @@ public final class QueryFunctionRegistry {
       f.put("length", new StringFunctions.Length());
       f.put("substring", new StringFunctions.Substring());
       f.put("replace", new StringFunctions.Replace());
+      f.put("strpos", new StringFunctions.Strpos());
+      f.put("left", new StringFunctions.Left());
+      f.put("right", new StringFunctions.Right());
+      f.put("split_part", new StringFunctions.SplitPart());
+      f.put("repeat", new StringFunctions.Repeat());
+      f.put("reverse", new StringFunctions.Reverse());
 
       // regexp
       f.put("regexp_like", new RegexpFunctions.RegexpLike());

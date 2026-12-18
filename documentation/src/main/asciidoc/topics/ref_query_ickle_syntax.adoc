@@ -682,6 +682,40 @@ Function names are case-insensitive.
   |Replaces all occurrences of `from` with `to` in the string.
   |`replace('aaa', 'a', 'b')`
   |`'bbb'`
+
+|`strpos(s, sub)`
+ |Returns the one-based position of the first occurrence of `sub` in `s`, or `0` if not found.
+ |`strpos('high', 'ig')`
+ |`2` (int)
+
+|`left(s, n)`
+ |Returns the first `n` characters of `s`.
+ When `n` is negative, returns all characters except the last `abs(n)`.
+ |`left('abcde', 2)`
+ |`'ab'`
+
+|`right(s, n)`
+ |Returns the last `n` characters of `s`.
+ When `n` is negative, returns all characters except the first `abs(n)`.
+ |`right('abcde', 2)`
+ |`'de'`
+
+|`split_part(s, delim, n)`
+ |Splits `s` on the literal delimiter `delim` and returns the one-based `n`th field, or an empty string if out of range.
+ Negative `n` counts from the end, and `0` raises an error.
+ |`split_part('a,b,c', ',', 2)`
+ |`'b'`
+
+|`repeat(s, n)`
+ |Repeats `s` `n` times.
+ Returns an empty string when `n` is zero or negative, and raises an error if the result exceeds 1,048,576 characters.
+ |`repeat('ab', 3)`
+ |`'ababab'`
+
+|`reverse(s)`
+ |Reverses the characters of `s`.
+ |`reverse('hello')`
+ |`'olleh'`
 |===
 
 [discrete]

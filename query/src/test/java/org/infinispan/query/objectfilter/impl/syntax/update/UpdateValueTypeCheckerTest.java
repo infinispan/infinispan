@@ -117,6 +117,26 @@ public class UpdateValueTypeCheckerTest {
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.UNKNOWN);
       assertThat(infer(new FunctionCallUpdateValueExpr("upper", java.util.List.of("x"))).category())
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThat(infer(new FunctionCallUpdateValueExpr("strpos", java.util.List.of("abc", "b"))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.INTEGER);
+      assertThat(infer(new FunctionCallUpdateValueExpr("left", java.util.List.of("abc", 2L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThat(infer(new FunctionCallUpdateValueExpr("right", java.util.List.of("abc", 2L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThat(infer(new FunctionCallUpdateValueExpr("split_part", java.util.List.of("a,b", ",", 1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThat(infer(new FunctionCallUpdateValueExpr("repeat", java.util.List.of("a", 2L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThat(infer(new FunctionCallUpdateValueExpr("reverse", java.util.List.of("abc"))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      assertThatCode(() -> check(new FunctionCallUpdateValueExpr("strpos", java.util.List.of("abc", "b")), int.class))
+            .doesNotThrowAnyException();
+      assertThatThrownBy(() -> check(new FunctionCallUpdateValueExpr("strpos", java.util.List.of("abc", "b")), boolean.class))
+            .isInstanceOf(ParsingException.class)
+            .hasMessageContaining("ISPN028537");
+      assertThatThrownBy(() -> check(new FunctionCallUpdateValueExpr("left", java.util.List.of("abc", 2L)), LocalDateTime.class))
+            .isInstanceOf(ParsingException.class)
+            .hasMessageContaining("ISPN028537");
    }
 
    // --- Assignability ---
