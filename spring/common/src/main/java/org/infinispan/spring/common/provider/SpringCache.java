@@ -9,6 +9,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import org.infinispan.commons.CacheException;
@@ -131,7 +132,7 @@ public class SpringCache implements Cache {
                   T newValue = valueLoader.call();
                   // we can't use computeIfAbsent here since in distributed embedded scenario we would
                   // send a lambda to other nodes. This is the behavior we want to avoid.
-                  value = (T) nativeCache.putIfAbsent(key, encodeNull(newValue));
+                  value = (T) storeLoadedValue(key, encodeNull(newValue));
                   if (value == null) {
                      value = newValue;
                   }
@@ -283,6 +284,39 @@ public class SpringCache implements Cache {
       return value != NullValue.NULL ? (T) value : null;
    }
 
+   /**
+    * Stores a value that has just been computed by a value loader on a cache miss in {@link #get(Object, Callable)}.
+    * {@link #retrieve(Object, Supplier)} uses {@link #loadedValueStoreAsync()} instead.
+    * <p>
+    * The default implementation uses {@code putIfAbsent}. Subclasses may override it, e.g. to store values
+    * read from an external source without notifying other cluster members.
+    *
+    * @param key          the key
+    * @param encodedValue the loaded value, already encoded (never {@code null})
+    * @return the value already present in the cache (encoded), or {@code null} if the loaded value should be returned
+    */
+   protected Object storeLoadedValue(Object key, Object encodedValue) {
+      return nativeCache.putIfAbsent(key, encodedValue);
+   }
+
+   /**
+    * Returns the function that {@link #retrieve(Object, Supplier)} uses to store a value computed by the value loader
+    * on a cache miss: the asynchronous counterpart of {@link #storeLoadedValue(Object, Object)}.
+    * <p>
+    * {@code retrieve} calls this method on the calling thread before the value loader runs, but the returned function
+    * runs on the thread that completes the value loader, which can be a different one. Subclasses can use this to
+    * capture state that is bound to the calling thread, such as an ongoing transaction.
+    * <p>
+    * The function takes the key and the loaded value, already encoded (never {@code null}), and returns the value
+    * already present in the cache (encoded), or {@code null} if the loaded value should be returned. The default
+    * implementation uses {@code putIfAbsentAsync}.
+    *
+    * @return the function that stores the loaded value
+    */
+   protected BiFunction<Object, Object, CompletableFuture<Object>> loadedValueStoreAsync() {
+      return nativeCache::putIfAbsentAsync;
+   }
+
    //Implemented as a static holder class for backwards compatibility.
    //Imagine a situation where a client has new integration module and old Spring version. In that case
    //this exception does not exist. However, we can bypass this by using separate class file (which is loaded
@@ -310,6 +344,8 @@ public class SpringCache implements Cache {
       if (!reactive) {
          throw new UnsupportedOperationException(REACTIVE_DISABLED);
       }
+      // Resolved on the calling thread: the value loader can complete on another thread
+      BiFunction<Object, Object, CompletableFuture<Object>> storeLoadedValue = loadedValueStoreAsync();
 
       CompletionStage<T> completionStage = CompletionStages.handleAndCompose(nativeCache.getAsync(key), (v1, ex1) -> {
          if (ex1 != null) {
@@ -331,17 +367,23 @@ public class SpringCache implements Cache {
                         result.completeExceptionally(ex2);
                         computationResults.remove(key);
                      } else {
-                        nativeCache.putIfAbsentAsync(key, encodeNull(newValue))
-                              .whenComplete((existing, ex3) -> {
-                                 if (ex3 != null) {
-                                    result.completeExceptionally((Throwable) ex3);
-                                 } else if (existing == null) {
-                                    result.complete(newValue);
-                                 } else {
-                                    result.complete(decodeNull(existing));
-                                 }
-                                 computationResults.remove(key);
-                              });
+                        CompletableFuture<Object> stored;
+                        try {
+                           stored = storeLoadedValue.apply(key, encodeNull(newValue));
+                        } catch (Throwable t) {
+                           // Fail the result below, otherwise later calls for the same key would wait on it forever
+                           stored = CompletableFuture.failedFuture(t);
+                        }
+                        stored.whenComplete((existing, ex3) -> {
+                           if (ex3 != null) {
+                              result.completeExceptionally((Throwable) ex3);
+                           } else if (existing == null) {
+                              result.complete(newValue);
+                           } else {
+                              result.complete(decodeNull(existing));
+                           }
+                           computationResults.remove(key);
+                        });
                      }
                      return result;
                   });
