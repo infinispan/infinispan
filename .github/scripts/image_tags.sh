@@ -25,6 +25,7 @@ fi
 
 FQ_TAGS=""
 for TAG in ${TAGS}; do
-  FQ_TAGS+="${TAG} "
+  # Match buildah-build's lowercase tags when publishing the image.
+  FQ_TAGS+="${TAG,,} "
 done
 echo "${FQ_TAGS::-1}"
