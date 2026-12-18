@@ -1,8 +1,10 @@
 package org.infinispan.query.objectfilter.impl.util;
 
 import java.text.DateFormat;
+import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.format.DateTimeFormatter;
+import java.util.Date;
 import java.util.TimeZone;
 
 /**
@@ -10,7 +12,7 @@ import java.util.TimeZone;
  * @since 8.1
  */
 public final class DateHelper {
-   public static final DateFormat JPA_DATE_FORMAT;
+   private static final DateFormat JPA_DATE_FORMAT;
    public static final DateTimeFormatter JPA_DATETIME_FORMATTER;
 
    static {
@@ -20,5 +22,14 @@ public final class DateHelper {
    }
 
    private DateHelper() {
+   }
+
+   public static Date parseDate(String value) throws ParseException {
+      // DateFormat mutates its calendar and number format even when parsing or formatting.
+      return ((DateFormat) JPA_DATE_FORMAT.clone()).parse(value);
+   }
+
+   public static String formatDate(Date value) {
+      return ((DateFormat) JPA_DATE_FORMAT.clone()).format(value);
    }
 }

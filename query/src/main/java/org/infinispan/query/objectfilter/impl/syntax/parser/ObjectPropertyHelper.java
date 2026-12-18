@@ -83,7 +83,7 @@ public abstract class ObjectPropertyHelper<TypeMetadata> {
    public Object convertToPropertyType(Class<?> propertyType, String value) {
       if (Date.class.isAssignableFrom(propertyType)) {
          try {
-            return DateHelper.JPA_DATE_FORMAT.parse(value);
+            return DateHelper.parseDate(value);
          } catch (ParseException e) {
             throw log.getInvalidDateLiteralException(value);
          }
