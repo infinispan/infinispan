@@ -91,6 +91,12 @@ public abstract class AbstractConfigurationSerializerTest extends AbstractInfini
       }
       log.debug(baos);
       System.out.println(baos);
+      // Validate generated JSON/YAML against the JSON schema(s)
+      if (parameter.mediaType.equals(MediaType.APPLICATION_JSON)) {
+         validateAgainstSchema(baos.toString(), JsonSchemaValidator.currentCoreSchema());
+      } else if (parameter.mediaType.equals(MediaType.APPLICATION_YAML)) {
+         validateYamlAgainstSchema(baos.toString(), JsonSchemaValidator.currentCoreSchema());
+      }
       ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
       ConfigurationBuilderHolder holderAfter = parameter.registry.parse(bais, ConfigurationResourceResolvers.DEFAULT, parameter.mediaType);
       GlobalConfiguration globalConfigurationBefore = holderBefore.getGlobalConfigurationBuilder().build();
@@ -200,6 +206,27 @@ public abstract class AbstractConfigurationSerializerTest extends AbstractInfini
          compareAttributeSets(name, before.attributes(), after.attributes());
          compareAttributeSets(name, before.takeOffline().attributes(), after.takeOffline().attributes());
          compareAttributeSets(name, before.stateTransfer().attributes(), after.stateTransfer().attributes());
+      }
+   }
+
+   private void validateAgainstSchema(String jsonString, String schemaResource) {
+      try {
+         JsonSchemaValidator.validateJsonString(jsonString, schemaResource);
+      } catch (AssertionError e) {
+         throw e;
+      } catch (Exception e) {
+         // Schema not found or other non-validation error: fail the test to surface the problem
+         throw new AssertionError("Failed to validate JSON against schema " + schemaResource + ": " + e.getMessage(), e);
+      }
+   }
+
+   private void validateYamlAgainstSchema(String yamlString, String schemaResource) {
+      try {
+         JsonSchemaValidator.validateYamlString(yamlString, schemaResource);
+      } catch (AssertionError e) {
+         throw e;
+      } catch (Exception e) {
+         throw new AssertionError("Failed to validate YAML against schema " + schemaResource + ": " + e.getMessage(), e);
       }
    }
 }

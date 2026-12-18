@@ -93,6 +93,11 @@ public class ServerConfigurationSerializerTest {
          registry.serialize(writer, holderBefore.getGlobalConfigurationBuilder().build(), configurations);
       }
       log.debug(baos);
+      if (type.equals(MediaType.APPLICATION_JSON)) {
+         validateServerDocument(baos.toString());
+      } else if (type.equals(MediaType.APPLICATION_YAML)) {
+         validateServerYamlDocument(baos.toString());
+      }
       ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
       ConfigurationBuilderHolder holderAfter = registry.parse(bais, ConfigurationResourceResolvers.DEFAULT, type);
       GlobalConfiguration globalConfigurationBefore = holderBefore.getGlobalConfigurationBuilder().build();
@@ -148,6 +153,26 @@ public class ServerConfigurationSerializerTest {
                assertEquals(attribute, after.attribute(attribute.name()), "Configuration " + name);
             }
          }
+      }
+   }
+
+   private void validateServerDocument(String jsonString) {
+      try {
+         JsonSchemaValidator.validateServerDocument(jsonString);
+      } catch (AssertionError e) {
+         throw e;
+      } catch (Exception e) {
+         throw new AssertionError("Failed to validate server JSON: " + e.getMessage(), e);
+      }
+   }
+
+   private void validateServerYamlDocument(String yamlString) {
+      try {
+         JsonSchemaValidator.validateServerYamlDocument(yamlString);
+      } catch (AssertionError e) {
+         throw e;
+      } catch (Exception e) {
+         throw new AssertionError("Failed to validate server YAML: " + e.getMessage(), e);
       }
    }
 }
