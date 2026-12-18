@@ -215,7 +215,7 @@ class ClientListenerRegistry {
 
       CompletionStage<Void> stage;
       try {
-         stage = addCacheListener(cache, clientEventSender, filter, converter, listenerInterests, useRawData);
+         stage = addCacheListener(cache, clientEventSender, filter, converter, listenerInterests, h.version, useRawData);
       } catch (Throwable t) {
          stage = CompletableFuture.failedFuture(t);
       }
@@ -244,7 +244,7 @@ class ClientListenerRegistry {
       eventSenders.put(key, clientEventSender);
       CompletionStage<Void> stage;
       try {
-         stage = addCacheListener(cache, clientEventSender, null, converter, listenerInterests, false)
+         stage = addCacheListener(cache, clientEventSender, null, converter, listenerInterests, h.version, false)
                .thenRun(() -> blockingExecutor.execute(clientEventSender::sendCurrentTopology));
       } catch (Throwable t) {
          stage = CompletableFuture.failedFuture(t);
@@ -256,25 +256,48 @@ class ClientListenerRegistry {
       });
    }
 
-   private CompletionStage<Void> addCacheListener(AdvancedCache<byte[], byte[]> cache, Object clientEventSender,
-                                 CacheEventFilter<byte[], byte[]> filter, CacheEventConverter<byte[], byte[], byte[]> converter,
-                                 int listenerInterests, boolean useRawData) {
-      Set<Class<? extends Annotation>> filterAnnotations;
+   // Interest bit sent by clients whose listener only handles failover events
+   // (@ClientCacheFailover) and no entry events. A dedicated bit keeps the legacy
+   // meaning of 0 (all entry events) intact, so a client behaves the same against
+   // old and new servers during a rolling upgrade: an old server ignores the
+   // unknown bit and registers no entry events for 0x10 alone, instead of all of them.
+   static final int FAILOVER_ONLY_INTEREST = 0x10;
+
+   static boolean isFailoverOnly(int listenerInterests) {
+      return (listenerInterests & FAILOVER_ONLY_INTEREST) != 0 && (listenerInterests & 0x0f) == 0;
+   }
+
+   static Set<Class<? extends Annotation>> listenerFilterAnnotations(int listenerInterests) {
+      Set<Class<? extends Annotation>> filterAnnotations = new HashSet<>();
+      // 0 keeps its legacy meaning: clients that do not send listenerInterests
+      // (pre Hot Rod 2.6) decode as 0 and expect all entry events.
       if (listenerInterests == 0x00) {
-         filterAnnotations = new HashSet<>(Arrays.asList(
+         filterAnnotations.addAll(Arrays.asList(
                CacheEntryCreated.class, CacheEntryModified.class,
                CacheEntryRemoved.class, CacheEntryExpired.class));
-      } else {
-         filterAnnotations = new HashSet<>();
-         if ((listenerInterests & 0x01) == 0x01)
-            filterAnnotations.add(CacheEntryCreated.class);
-         if ((listenerInterests & 0x02) == 0x02)
-            filterAnnotations.add(CacheEntryModified.class);
-         if ((listenerInterests & 0x04) == 0x04)
-            filterAnnotations.add(CacheEntryRemoved.class);
-         if ((listenerInterests & 0x08) == 0x08)
-            filterAnnotations.add(CacheEntryExpired.class);
+         return filterAnnotations;
       }
+      if ((listenerInterests & 0x01) == 0x01)
+         filterAnnotations.add(CacheEntryCreated.class);
+      if ((listenerInterests & 0x02) == 0x02)
+         filterAnnotations.add(CacheEntryModified.class);
+      if ((listenerInterests & 0x04) == 0x04)
+         filterAnnotations.add(CacheEntryRemoved.class);
+      if ((listenerInterests & 0x08) == 0x08)
+         filterAnnotations.add(CacheEntryExpired.class);
+      return filterAnnotations;
+   }
+
+   private CompletionStage<Void> addCacheListener(AdvancedCache<byte[], byte[]> cache, Object clientEventSender,
+                                 CacheEventFilter<byte[], byte[]> filter, CacheEventConverter<byte[], byte[], byte[]> converter,
+                                 int listenerInterests, byte version, boolean useRawData) {
+      // A failover-only listener has no entry interests: skip registration entirely
+      // instead of registering it with an empty annotation set. The event sender is
+      // still tracked by the caller, so removal remains a safe no-op.
+      if (isFailoverOnly(listenerInterests)) {
+         return CompletableFuture.completedFuture(null);
+      }
+      Set<Class<? extends Annotation>> filterAnnotations = listenerFilterAnnotations(listenerInterests);
 
       // If no filter or converter are supplied, we can apply a converter so we don't have to return the value - since
       // events will only use the key

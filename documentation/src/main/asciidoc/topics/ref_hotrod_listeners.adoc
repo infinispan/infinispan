@@ -544,6 +544,12 @@ the cache contents can be iterated over and `ClientCacheEntryCreated` events
 (or custom events if configured) are generated. By default,
 `includeCurrentState` is set to false.
 
+A listener that only handles failover events, with no entry event callbacks,
+is not registered for entry events: the client marks it with a dedicated
+interest bit (`0x10`) in the add-listener request, and the server skips
+entry-event registration for it. Sending no interests (`0`) keeps its legacy
+meaning of all entry events, so behaviour is consistent during rolling upgrades.
+
 Use callbacks to handle failover events:
 
 [source,java]
