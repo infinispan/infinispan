@@ -17,6 +17,7 @@ import org.infinispan.protostream.annotations.ProtoTypeId;
  * The bucket keeps the entries sorted in ascending ID order. IDs are strictly monotonic: {@code XADD} only appends
  * entries with an ID greater than the last recorded one. The bucket also keeps the bookkeeping required by
  * {@code XSETID} and {@code XINFO STREAM}:
+ * </p>
  * <ul>
  * <li>{@code lastId}: the last generated (or explicitly set) ID. It survives entry deletions and trimming, so
  * {@code XADD} continues to generate increasing IDs and {@code XREAD} can still detect new entries on a stream that
@@ -25,6 +26,7 @@ import org.infinispan.protostream.annotations.ProtoTypeId;
  * <li>{@code maxDeletedId}: the maximum ID removed by {@code XDEL} or {@code XTRIM}.</li>
  * <li>{@code recordedFirstId}: the recorded ID of the first entry in the stream.</li>
  * </ul>
+ * <p>
  * Following Redis semantics, the bucket is <b>not</b> removed when it becomes empty.
  * </p>
  *
