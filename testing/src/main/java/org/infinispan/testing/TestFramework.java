@@ -10,7 +10,7 @@ import java.util.Set;
  * Detects which test framework a test class is written for.
  * <p>
  * Infinispan is migrating its embedded tests from TestNG to JUnit Jupiter incrementally. The shared base classes
- * (e.g. {@link org.infinispan.test.AbstractInfinispanTest}) are annotated with the lifecycle annotations of both
+ * (e.g. {@code org.infinispan.test.AbstractInfinispanTest}) are annotated with the lifecycle annotations of both
  * frameworks, so each engine only picks up its own annotations. This helper is for the few code paths that cannot be
  * expressed with annotations (e.g. TestNG keeps test instances alive forever and Jupiter does not) and to fail fast if
  * a class accidentally declares tests for both engines, which would make it run twice.
