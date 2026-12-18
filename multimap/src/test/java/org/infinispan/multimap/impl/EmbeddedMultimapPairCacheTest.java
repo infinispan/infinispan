@@ -6,10 +6,20 @@ import static org.infinispan.functional.FunctionalTestUtils.await;
 import static org.infinispan.multimap.impl.EmbeddedMultimapPairCache.ERR_KEY_CAN_T_BE_NULL;
 import static org.infinispan.multimap.impl.EmbeddedMultimapPairCache.ERR_PROPERTY_CANT_BE_NULL;
 import static org.infinispan.multimap.impl.EmbeddedMultimapPairCache.ERR_VALUE_CANT_BE_NULL;
+import static org.infinispan.test.TestingUtil.extractInterceptorChain;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
+import org.infinispan.commands.functional.ReadWriteKeyCommand;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
+import org.infinispan.distribution.BlockingInterceptor;
+import org.infinispan.interceptors.AsyncInterceptorChain;
+import org.infinispan.interceptors.impl.CallInterceptor;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.test.SingleCacheManagerTest;
 import org.infinispan.test.fwk.TestCacheManagerFactory;
@@ -204,5 +214,57 @@ public class EmbeddedMultimapPairCacheTest extends SingleCacheManagerTest {
       assertThatThrownBy(() -> await(embeddedPairCache.setIfAbsent("b", "k1", null)))
             .hasMessage(ERR_VALUE_CANT_BE_NULL)
             .isInstanceOf(NullPointerException.class);
+   }
+
+   public void testGetAndRemove() {
+      // Does not exist
+      assertThat(await(embeddedPairCache.getAndRemove("get-and-remove", List.of("k1", "k2")))).containsExactly(null, null);
+      assertThat(await(embeddedPairCache.get("get-and-remove"))).isEmpty();
+
+      assertThat(await(embeddedPairCache.set("get-and-remove", Map.entry("k1", "v1"), Map.entry("k2", "v2"), Map.entry("k3", "v3"))))
+            .isEqualTo(3);
+
+      // Values in the order requested, null for a missing property
+      assertThat(await(embeddedPairCache.getAndRemove("get-and-remove", List.of("k3", "k4", "k1")))).containsExactly("v3", null, "v1");
+      assertThat(await(embeddedPairCache.get("get-and-remove"))).containsExactly(Map.entry("k2", "v2"));
+
+      // A repeated property is only returned once, the first time
+      assertThat(await(embeddedPairCache.getAndRemove("get-and-remove", List.of("k2", "k2")))).containsExactly("v2", null);
+      // Removing the last property removes the key
+      assertThat(await(embeddedPairCache.get("get-and-remove"))).isEmpty();
+
+      assertThatThrownBy(() -> await(embeddedPairCache.getAndRemove(null, List.of("k1"))))
+            .isInstanceOf(NullPointerException.class);
+      assertThatThrownBy(() -> await(embeddedPairCache.getAndRemove("get-and-remove", null)))
+            .isInstanceOf(NullPointerException.class);
+      assertThatThrownBy(() -> await(embeddedPairCache.getAndRemove("get-and-remove", List.of())))
+            .isInstanceOf(IllegalArgumentException.class);
+   }
+
+   public void testGetAndRemoveUsesPropertiesGivenAtCall() throws Exception {
+      String key = "get-and-remove-snapshot";
+      await(embeddedPairCache.set(key, Map.entry("k1", "v1"), Map.entry("k2", "v2")));
+
+      // Hold the command before the function is applied, so the caller can change its list in the meantime
+      CyclicBarrier barrier = new CyclicBarrier(2);
+      AsyncInterceptorChain chain = extractInterceptorChain(cacheManager.getCache("test"));
+      chain.addInterceptorBefore(new BlockingInterceptor<>(barrier, ReadWriteKeyCommand.class, false, false), CallInterceptor.class);
+      try {
+         List<String> properties = new ArrayList<>(List.of("k1"));
+         Future<List<String>> removed = fork(() -> await(embeddedPairCache.getAndRemove(key, properties)));
+
+         // The command reached the interceptor and waits there
+         barrier.await(10, TimeUnit.SECONDS);
+         properties.set(0, "k2");
+         // Let the command proceed
+         barrier.await(10, TimeUnit.SECONDS);
+
+         assertThat(removed.get(10, TimeUnit.SECONDS))
+               .as("the call removes the properties it was given, not later changes to the caller's list")
+               .containsExactly("v1");
+         assertThat(await(embeddedPairCache.get(key))).containsExactly(Map.entry("k2", "v2"));
+      } finally {
+         chain.removeInterceptor(BlockingInterceptor.class);
+      }
    }
 }
