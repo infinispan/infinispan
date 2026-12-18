@@ -132,13 +132,16 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
    /**
     * Applies a timestamp written by another node. Hibernate writes {@code now + timeout} before a transaction modifies
     * a table ({@code TimestampsCache#preInvalidate}) and then {@code now} once the transaction completes
-    * ({@code TimestampsCache#invalidate}). The timestamps cache replicates asynchronously, so these writes can arrive
-    * out of order, and neither the larger nor the latest delivered timestamp is reliably the latest written one: the
-    * invalidation is smaller than its pre-invalidation, and a delayed write can arrive after a newer one.
+    * ({@code TimestampsCache#invalidate}). The timestamps cache replicates asynchronously, so writes can arrive out of
+    * order, and they carry the clock of the node that wrote them, which can be skewed against this node's clock.
     * <p>
-    * The timestamp written last wins, as with a local region. A timestamp still in the future is a pending
-    * pre-invalidation written {@code timeout} earlier; any other timestamp was written at its own value. On a tie, the
-    * smaller timestamp wins, as the invalidation follows its pre-invalidation.
+    * The larger timestamp wins, so a delayed write never makes cached query results valid again. The exception is the
+    * completion of a pending pre-invalidation: without it, queries would miss until the pre-invalidation expires. A
+    * timestamp is treated as a pending pre-invalidation only when it is more than half the timeout ahead of this
+    * node's clock, which tolerates a clock skew of up to half the timeout. The smaller timestamp replaces it only if it
+    * was written after the pre-invalidation, that is, it is at least the pre-invalidation minus the timeout; both are
+    * then normally read from the clock of the same node. When the two cannot be told apart, the larger timestamp is
+    * kept: queries miss until it expires, but stale results are never served.
     * <p>
     * Used only for remote events; local writes are applied by {@link #putIntoCache}.
     */
@@ -146,20 +149,22 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
    private void updateLocalCache(Object key, Object value) {
       localCache.compute(key, (k, current) -> {
          if (current instanceof Number && value instanceof Number) {
-            long now = nextTimestamp();
             long currentTimestamp = ((Number) current).longValue();
             long newTimestamp = ((Number) value).longValue();
-            long currentWritten = writeTime(currentTimestamp, now);
-            long newWritten = writeTime(newTimestamp, now);
-            if (newWritten < currentWritten || (newWritten == currentWritten && newTimestamp > currentTimestamp)) {
-               return current;
+            if (completesPreInvalidation(currentTimestamp, newTimestamp)) {
+               return value;
             }
+            return Math.max(currentTimestamp, newTimestamp);
          }
          return value;
       });
    }
 
-   private long writeTime(long timestamp, long now) {
-      return timestamp > now ? timestamp - factory.getTimeout() : timestamp;
+   private boolean completesPreInvalidation(long preInvalidation, long timestamp) {
+      long timeout = factory.getTimeout();
+      long pendingThreshold = nextTimestamp() + timeout / 2;
+      return preInvalidation > pendingThreshold
+            && timestamp <= pendingThreshold
+            && timestamp >= preInvalidation - timeout;
    }
 }

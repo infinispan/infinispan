@@ -110,21 +110,64 @@ public class ClusteredTimestampsRegionImplTest {
    }
 
    @Test
-   public void testDelayedPreInvalidationDoesNotReplaceItsInvalidation() {
+   public void testDelayedPreInvalidationIsKept() {
       long now = timeService.wallClockTime();
       timeService.advance(5);
-      // The invalidation arrives first, then the pre-invalidation the same transaction wrote 5 ms earlier.
+      // The invalidation arrives before the pre-invalidation the same transaction wrote 5 ms earlier. The
+      // pre-invalidation cannot be told apart from one of a transaction still in progress, so queries miss until it
+      // expires rather than risk serving stale results.
       remoteWrite(now + 5);
       remoteWrite(now + TIMEOUT);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testInvalidationFromNodeWithClockAheadReplacesPreInvalidation() {
+      long now = timeService.wallClockTime();
+      // The writing node's clock is 5 ms ahead, so the invalidation is still in the future here.
+      remoteWrite(now + 5 + TIMEOUT);
+      remoteWrite(now + 5);
       assertLastUpdate(now + 5);
    }
 
    @Test
-   public void testPreInvalidationAndInvalidationInTheSameMillisecond() {
+   public void testInvalidationFromNodeWithClockBehindReplacesPreInvalidation() {
       long now = timeService.wallClockTime();
-      remoteWrite(now);
+      remoteWrite(now - 5 + TIMEOUT);
+      remoteWrite(now - 5);
+      assertLastUpdate(now - 5);
+   }
+
+   @Test
+   public void testClockSkewBeyondHalfTheTimeoutKeepsLargerTimestamp() {
+      long now = timeService.wallClockTime();
+      long ahead = TIMEOUT / 2 + 1;
+      // The invalidation is indistinguishable from a pre-invalidation, so it does not replace the pending one.
+      remoteWrite(now + ahead + TIMEOUT);
+      remoteWrite(now + ahead);
+      assertLastUpdate(now + ahead + TIMEOUT);
+   }
+
+   @Test
+   public void testInvalidationOfLongRunningTransactionKeepsPreInvalidation() {
+      long now = timeService.wallClockTime();
       remoteWrite(now + TIMEOUT);
-      assertLastUpdate(now);
+      // After more than half the timeout, the pre-invalidation is no longer recognised as pending. Queries miss until
+      // it expires, at most half the timeout later.
+      timeService.advance(TIMEOUT / 2);
+      remoteWrite(now + TIMEOUT / 2);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testDelayedTimestampAfterCompletedPreInvalidation() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now - 100 + TIMEOUT);
+      remoteWrite(now + 5);
+      assertLastUpdate(now + 5);
+      // A completion written before the last one must not lower the timestamp and revive cached results.
+      remoteWrite(now - 20);
+      assertLastUpdate(now + 5);
    }
 
    @Test
