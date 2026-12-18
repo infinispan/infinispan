@@ -128,7 +128,10 @@ public class OperationDispatcher {
       this.timeService = timeService;
       this.clientListenerNotifier = clientListenerNotifier;
       this.maxRetries = configuration.maxRetries();
-      this.awaitTimeout = Math.max(TimeUnit.MINUTES.toMillis(2), configuration.socketTimeout());
+      // The blocking await must never expire before the operation itself times out, otherwise the caller would see a
+      // TimeoutException instead of the more informative SocketTimeoutException raised by the decoder.
+      this.awaitTimeout = Math.max(TimeUnit.MINUTES.toMillis(2),
+            configuration.longRunningOperationTimeout());
 
       this.connectionFailedServers = configuration.serverFailureTimeout() > 0 ?
             Collections.newSetFromMap(Caffeine.newBuilder()
