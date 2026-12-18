@@ -1,352 +1,5 @@
 {
   "definitions" : [ {
-    "protopath" : "org:/:infinispan:/:server:/:resp:/:persistence.resp.proto",
-    "def" : {
-      "enums" : [ ],
-      "messages" : [ {
-        "name" : "TopK",
-        "type_id" : 6162,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "k",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "10"
-          } ]
-        }, {
-          "id" : 2,
-          "name" : "width",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "8"
-          } ]
-        }, {
-          "id" : 3,
-          "name" : "depth",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "7"
-          } ]
-        }, {
-          "id" : 4,
-          "name" : "decay",
-          "type" : "double",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0.9"
-          } ]
-        }, {
-          "id" : 5,
-          "name" : "flatCounters",
-          "type" : "int64",
-          "is_repeated" : true
-        }, {
-          "id" : 6,
-          "name" : "entries",
-          "type" : "TopK.TopKEntry",
-          "is_repeated" : true
-        }, {
-          "id" : 7,
-          "name" : "flatFingerprints",
-          "type" : "int64",
-          "is_repeated" : true
-        } ],
-        "messages" : [ {
-          "name" : "TopKEntry",
-          "type_id" : 6163,
-          "fields" : [ {
-            "id" : 1,
-            "name" : "item",
-            "type" : "bytes",
-            "optional" : true
-          }, {
-            "id" : 2,
-            "name" : "count",
-            "type" : "int64",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "0"
-            } ]
-          } ]
-        } ]
-      }, {
-        "name" : "CompactSet",
-        "type_id" : 6103,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "store",
-          "type" : "int64",
-          "is_repeated" : true
-        }, {
-          "id" : 2,
-          "name" : "multiplicity",
-          "type" : "uint32",
-          "is_repeated" : true
-        }, {
-          "id" : 3,
-          "name" : "minimum",
-          "type" : "uint32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0"
-          } ]
-        } ]
-      }, {
-        "name" : "BloomFilter",
-        "type_id" : 6136,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "errorRate",
-          "type" : "double",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0.01"
-          } ]
-        }, {
-          "id" : 2,
-          "name" : "capacity",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "100"
-          } ]
-        }, {
-          "id" : 3,
-          "name" : "expansion",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "2"
-          } ]
-        }, {
-          "id" : 4,
-          "name" : "nonScaling",
-          "type" : "bool",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "false"
-          } ]
-        }, {
-          "id" : 5,
-          "name" : "subFilters",
-          "type" : "BloomFilter.SubFilter",
-          "is_repeated" : true
-        }, {
-          "id" : 6,
-          "name" : "itemCount",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0"
-          } ]
-        } ],
-        "messages" : [ {
-          "name" : "SubFilter",
-          "type_id" : 6137,
-          "fields" : [ {
-            "id" : 1,
-            "name" : "capacity",
-            "type" : "int64",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "100"
-            } ]
-          }, {
-            "id" : 2,
-            "name" : "numHashFunctions",
-            "type" : "int32",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "7"
-            } ]
-          }, {
-            "id" : 3,
-            "name" : "bits",
-            "type" : "bytes",
-            "optional" : true
-          }, {
-            "id" : 4,
-            "name" : "count",
-            "type" : "int64",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "0"
-            } ]
-          } ]
-        } ]
-      }, {
-        "name" : "CuckooFilter",
-        "type_id" : 6144,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "capacity",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "1024"
-          } ]
-        }, {
-          "id" : 2,
-          "name" : "bucketSize",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "2"
-          } ]
-        }, {
-          "id" : 3,
-          "name" : "maxIterations",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "20"
-          } ]
-        }, {
-          "id" : 4,
-          "name" : "expansion",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "1"
-          } ]
-        }, {
-          "id" : 5,
-          "name" : "subFilters",
-          "type" : "CuckooFilter.CuckooSubFilter",
-          "is_repeated" : true
-        }, {
-          "id" : 6,
-          "name" : "itemsInserted",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0"
-          } ]
-        }, {
-          "id" : 7,
-          "name" : "itemsDeleted",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0"
-          } ]
-        } ],
-        "messages" : [ {
-          "name" : "CuckooSubFilter",
-          "type_id" : 6145,
-          "fields" : [ {
-            "id" : 1,
-            "name" : "numBuckets",
-            "type" : "int64",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "1024"
-            } ]
-          }, {
-            "id" : 2,
-            "name" : "bucketSize",
-            "type" : "int32",
-            "optional" : true,
-            "options" : [ {
-              "name" : "default",
-              "value" : "2"
-            } ]
-          }, {
-            "id" : 3,
-            "name" : "buckets",
-            "type" : "bytes",
-            "optional" : true
-          } ]
-        } ]
-      }, {
-        "name" : "HyperLogLog",
-        "type_id" : 6101,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "explicit",
-          "type" : "ExplicitSet",
-          "optional" : true
-        }, {
-          "id" : 2,
-          "name" : "compact",
-          "type" : "CompactSet",
-          "optional" : true
-        } ]
-      }, {
-        "name" : "ExplicitSet",
-        "type_id" : 6102,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "storage",
-          "type" : "int64",
-          "is_repeated" : true
-        } ]
-      }, {
-        "name" : "CountMinSketch",
-        "type_id" : 6153,
-        "fields" : [ {
-          "id" : 1,
-          "name" : "width",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "2000"
-          } ]
-        }, {
-          "id" : 2,
-          "name" : "depth",
-          "type" : "int32",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "7"
-          } ]
-        }, {
-          "id" : 3,
-          "name" : "counters",
-          "type" : "int64",
-          "is_repeated" : true
-        }, {
-          "id" : 4,
-          "name" : "totalCount",
-          "type" : "int64",
-          "optional" : true,
-          "options" : [ {
-            "name" : "default",
-            "value" : "0"
-          } ]
-        } ]
-      } ],
-      "package" : {
-        "name" : "org.infinispan.persistence.resp"
-      }
-    }
-  }, {
     "protopath" : "org:/:infinispan:/:erver:/:resp:/:global.resp.proto",
     "def" : {
       "enums" : [ {
@@ -468,6 +121,30 @@
           "id" : 5,
           "name" : "isLegacy",
           "type" : "bool",
+          "optional" : true
+        } ]
+      }, {
+        "name" : "StreamTrimFunction",
+        "type_id" : 6178,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "trimStrategy",
+          "type" : "int32",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "maxlen",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 3,
+          "name" : "minId",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 4,
+          "name" : "limit",
+          "type" : "int64",
           "optional" : true
         } ]
       }, {
@@ -847,6 +524,20 @@
           "optional" : true
         } ]
       }, {
+        "name" : "StreamID",
+        "type_id" : 6173,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "ms",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "seq",
+          "type" : "int64",
+          "optional" : true
+        } ]
+      }, {
         "name" : "CmsInfoFunction",
         "type_id" : 6157,
         "fields" : [ ],
@@ -880,6 +571,15 @@
           "optional" : true
         } ]
       }, {
+        "name" : "StreamDeleteFunction",
+        "type_id" : 6177,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "ids",
+          "type" : "StreamID",
+          "is_repeated" : true
+        } ]
+      }, {
         "name" : "GlobMatchFilterConverter",
         "type_id" : 6108,
         "fields" : [ {
@@ -897,6 +597,94 @@
         "name" : "BloomFilterCardFunction",
         "type_id" : 6143,
         "fields" : [ ]
+      }, {
+        "name" : "StreamBucket",
+        "type_id" : 6172,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "entries",
+          "type" : "StreamEntry",
+          "is_repeated" : true
+        }, {
+          "id" : 2,
+          "name" : "lastId",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 3,
+          "name" : "entriesAdded",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 4,
+          "name" : "maxDeletedId",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 5,
+          "name" : "recordedFirstId",
+          "type" : "StreamID",
+          "optional" : true
+        } ]
+      }, {
+        "name" : "StreamAddFunction",
+        "type_id" : 6175,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "nomkstream",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "trimStrategy",
+          "type" : "int32",
+          "optional" : true
+        }, {
+          "id" : 3,
+          "name" : "maxlen",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 4,
+          "name" : "minId",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 5,
+          "name" : "limit",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 6,
+          "name" : "autoId",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 7,
+          "name" : "autoSeq",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 8,
+          "name" : "idMs",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 9,
+          "name" : "idSeq",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 10,
+          "name" : "fields",
+          "type" : "bytes",
+          "is_repeated" : true
+        }, {
+          "id" : 11,
+          "name" : "clockMs",
+          "type" : "int64",
+          "optional" : true
+        } ]
       }, {
         "name" : "TopKIncrByFunction",
         "type_id" : 6166,
@@ -941,6 +729,35 @@
           "id" : 1,
           "name" : "items",
           "type" : "org.infinispan.global.core.MarshallableList",
+          "optional" : true
+        } ]
+      }, {
+        "name" : "StreamSetIdFunction",
+        "type_id" : 6179,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "id",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "entriesAddedGiven",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 3,
+          "name" : "entriesAdded",
+          "type" : "int64",
+          "optional" : true
+        }, {
+          "id" : 4,
+          "name" : "maxDeletedGiven",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 5,
+          "name" : "maxDeletedId",
+          "type" : "StreamID",
           "optional" : true
         } ]
       }, {
@@ -1117,6 +934,40 @@
           "optional" : true
         } ]
       }, {
+        "name" : "StreamRangeFunction",
+        "type_id" : 6176,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "start",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "startExclusive",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 3,
+          "name" : "end",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 4,
+          "name" : "endExclusive",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 5,
+          "name" : "reverse",
+          "type" : "bool",
+          "optional" : true
+        }, {
+          "id" : 6,
+          "name" : "count",
+          "type" : "int64",
+          "optional" : true
+        } ]
+      }, {
         "name" : "TxEventConverterEmpty",
         "type_id" : 6110,
         "fields" : [ ]
@@ -1133,6 +984,20 @@
           "name" : "value",
           "type" : "bytes",
           "optional" : true
+        } ]
+      }, {
+        "name" : "StreamEntry",
+        "type_id" : 6174,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "id",
+          "type" : "StreamID",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "fields",
+          "type" : "bytes",
+          "is_repeated" : true
         } ]
       }, {
         "name" : "JsonRespFunction",
@@ -1226,6 +1091,353 @@
       } ],
       "package" : {
         "name" : "org.infinispan.global.resp"
+      }
+    }
+  }, {
+    "protopath" : "org:/:infinispan:/:server:/:resp:/:persistence.resp.proto",
+    "def" : {
+      "enums" : [ ],
+      "messages" : [ {
+        "name" : "TopK",
+        "type_id" : 6162,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "k",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "10"
+          } ]
+        }, {
+          "id" : 2,
+          "name" : "width",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "8"
+          } ]
+        }, {
+          "id" : 3,
+          "name" : "depth",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "7"
+          } ]
+        }, {
+          "id" : 4,
+          "name" : "decay",
+          "type" : "double",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0.9"
+          } ]
+        }, {
+          "id" : 5,
+          "name" : "flatCounters",
+          "type" : "int64",
+          "is_repeated" : true
+        }, {
+          "id" : 6,
+          "name" : "entries",
+          "type" : "TopK.TopKEntry",
+          "is_repeated" : true
+        }, {
+          "id" : 7,
+          "name" : "flatFingerprints",
+          "type" : "int64",
+          "is_repeated" : true
+        } ],
+        "messages" : [ {
+          "name" : "TopKEntry",
+          "type_id" : 6163,
+          "fields" : [ {
+            "id" : 1,
+            "name" : "item",
+            "type" : "bytes",
+            "optional" : true
+          }, {
+            "id" : 2,
+            "name" : "count",
+            "type" : "int64",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "0"
+            } ]
+          } ]
+        } ]
+      }, {
+        "name" : "CompactSet",
+        "type_id" : 6103,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "store",
+          "type" : "int64",
+          "is_repeated" : true
+        }, {
+          "id" : 2,
+          "name" : "multiplicity",
+          "type" : "uint32",
+          "is_repeated" : true
+        }, {
+          "id" : 3,
+          "name" : "minimum",
+          "type" : "uint32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0"
+          } ]
+        } ]
+      }, {
+        "name" : "BloomFilter",
+        "type_id" : 6136,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "errorRate",
+          "type" : "double",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0.01"
+          } ]
+        }, {
+          "id" : 2,
+          "name" : "capacity",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "100"
+          } ]
+        }, {
+          "id" : 3,
+          "name" : "expansion",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "2"
+          } ]
+        }, {
+          "id" : 4,
+          "name" : "nonScaling",
+          "type" : "bool",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "false"
+          } ]
+        }, {
+          "id" : 5,
+          "name" : "subFilters",
+          "type" : "BloomFilter.SubFilter",
+          "is_repeated" : true
+        }, {
+          "id" : 6,
+          "name" : "itemCount",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0"
+          } ]
+        } ],
+        "messages" : [ {
+          "name" : "SubFilter",
+          "type_id" : 6137,
+          "fields" : [ {
+            "id" : 1,
+            "name" : "capacity",
+            "type" : "int64",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "100"
+            } ]
+          }, {
+            "id" : 2,
+            "name" : "numHashFunctions",
+            "type" : "int32",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "7"
+            } ]
+          }, {
+            "id" : 3,
+            "name" : "bits",
+            "type" : "bytes",
+            "optional" : true
+          }, {
+            "id" : 4,
+            "name" : "count",
+            "type" : "int64",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "0"
+            } ]
+          } ]
+        } ]
+      }, {
+        "name" : "CuckooFilter",
+        "type_id" : 6144,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "capacity",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "1024"
+          } ]
+        }, {
+          "id" : 2,
+          "name" : "bucketSize",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "2"
+          } ]
+        }, {
+          "id" : 3,
+          "name" : "maxIterations",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "20"
+          } ]
+        }, {
+          "id" : 4,
+          "name" : "expansion",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "1"
+          } ]
+        }, {
+          "id" : 5,
+          "name" : "subFilters",
+          "type" : "CuckooFilter.CuckooSubFilter",
+          "is_repeated" : true
+        }, {
+          "id" : 6,
+          "name" : "itemsInserted",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0"
+          } ]
+        }, {
+          "id" : 7,
+          "name" : "itemsDeleted",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0"
+          } ]
+        } ],
+        "messages" : [ {
+          "name" : "CuckooSubFilter",
+          "type_id" : 6145,
+          "fields" : [ {
+            "id" : 1,
+            "name" : "numBuckets",
+            "type" : "int64",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "1024"
+            } ]
+          }, {
+            "id" : 2,
+            "name" : "bucketSize",
+            "type" : "int32",
+            "optional" : true,
+            "options" : [ {
+              "name" : "default",
+              "value" : "2"
+            } ]
+          }, {
+            "id" : 3,
+            "name" : "buckets",
+            "type" : "bytes",
+            "optional" : true
+          } ]
+        } ]
+      }, {
+        "name" : "HyperLogLog",
+        "type_id" : 6101,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "explicit",
+          "type" : "ExplicitSet",
+          "optional" : true
+        }, {
+          "id" : 2,
+          "name" : "compact",
+          "type" : "CompactSet",
+          "optional" : true
+        } ]
+      }, {
+        "name" : "ExplicitSet",
+        "type_id" : 6102,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "storage",
+          "type" : "int64",
+          "is_repeated" : true
+        } ]
+      }, {
+        "name" : "CountMinSketch",
+        "type_id" : 6153,
+        "fields" : [ {
+          "id" : 1,
+          "name" : "width",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "2000"
+          } ]
+        }, {
+          "id" : 2,
+          "name" : "depth",
+          "type" : "int32",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "7"
+          } ]
+        }, {
+          "id" : 3,
+          "name" : "counters",
+          "type" : "int64",
+          "is_repeated" : true
+        }, {
+          "id" : 4,
+          "name" : "totalCount",
+          "type" : "int64",
+          "optional" : true,
+          "options" : [ {
+            "name" : "default",
+            "value" : "0"
+          } ]
+        } ]
+      } ],
+      "package" : {
+        "name" : "org.infinispan.persistence.resp"
       }
     }
   } ]
