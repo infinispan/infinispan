@@ -959,4 +959,20 @@ public class UpdateQueryCoreTest extends SingleCacheManagerTest {
       assertThat(count).isEqualTo(1);
       assertThat(gameCache.get("g3").getReleaseDate()).isEqualTo(LocalDateTime.of(1989, 12, 31, 0, 0));
    }
+
+   // --- Priority 1 string function tests ---
+
+   @Test
+   public void testStringFunctionsUpdate() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set rating = strpos(description, 'shooter'), "
+                  + "set description = concat(left(name, 2), '-', right(name, 2), '-', split_part(description, ' ', 2), '-', repeat('!', 2), '-', reverse(name)) "
+                  + "where name = 'Doom'");
+      int count = update.executeStatement();
+
+      assertThat(count).isEqualTo(1);
+      Game g = gameCache.get("g2");
+      assertThat(g.getRating()).isEqualTo(14);
+      assertThat(g.getDescription()).isEqualTo("Do-om-person-!!-mooD");
+   }
 }
