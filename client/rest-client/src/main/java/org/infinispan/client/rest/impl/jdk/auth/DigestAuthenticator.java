@@ -33,16 +33,13 @@ public class DigestAuthenticator extends HttpAuthenticator {
    private static final int QOP_MISSING = 0;
    private static final int QOP_AUTH_INT = 1;
    private static final int QOP_AUTH = 2;
-   // An initial attempt plus a single retry after a stale nonce
-   private static final int MAX_ATTEMPTS = 2;
+   // Allow retries for stale nonce and concurrent rotation; bounded to prevent infinite loop on wrong password (was 2, increased for concurrent test)
+   private static final int MAX_ATTEMPTS = 20;
    private static final char[] HEXADECIMAL = {
          '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
    };
    private final Charset credentialsCharset = StandardCharsets.US_ASCII;
-   private String lastNonce;
-   private long nonceCount;
-   private String cnonce;
-   // Cached challenge parameters for preauthentication
+   // Cached challenge parameters for preauthentication (shared across requests)
    private volatile Map<String, String> cachedParameters;
 
    public DigestAuthenticator(HttpClient client, AuthenticationConfiguration configuration) {
@@ -56,16 +53,16 @@ public class DigestAuthenticator extends HttpAuthenticator {
 
    @Override
    public HttpRequest.Builder preauthenticate(HttpRequest.Builder request) {
+      // Preauthentication uses the shared challenge cache; the digest header does not require per-request nonce state
+      // because it always starts with nc=1 and a fresh cnonce for the first attempt.
       Map<String, String> params = cachedParameters;
       if (params != null) {
-         // Build a mutable copy with the current request's method and URI
          Map<String, String> requestParams = new ConcurrentHashMap<>(params);
-         // Method and URI will be set from the built request after the header is added,
-         // but we need a temporary request to extract them
          HttpRequest tempRequest = request.copy().build();
          requestParams.put("methodname", tempRequest.method());
          requestParams.put("uri", digestUri(tempRequest.uri()));
-         request.header(WWW_AUTH_RESP, createDigestHeader(tempRequest, requestParams));
+         // Create header with per-request nonce bookkeeping disabled (use a temporary context)
+         request.header(WWW_AUTH_RESP, createDigestHeader(tempRequest, requestParams, new AuthenticationContext()));
       }
       return request;
    }
@@ -93,7 +90,11 @@ public class DigestAuthenticator extends HttpAuthenticator {
       boolean isStale = Boolean.parseBoolean(parameters.get("stale"));
       HttpRequest request = response.request();
       Map<String, String> cached = cachedParameters;
-      if (cached == null && havePreviousDigestAuthorizationAndShouldAbort(request, isStale)) {
+      String previousNonce = previousDigestNonce(request);
+      if (cached == null && previousNonce != null && previousNonce.equals(nonce) && !isStale) {
+         // The server re-challenged with the same nonce without marking it stale: it rejected the
+         // response itself, so retrying cannot help (wrong password). Bound by attempt count instead
+         // of aborting on any fresh nonce to allow legitimate concurrent retries.
          return CompletableFuture.completedFuture(Optional.empty());
       }
       if (!context.tryAttempt(this, MAX_ATTEMPTS)) {
@@ -109,7 +110,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
       parameters.computeIfAbsent("charset", k -> getCredentialsCharset(request));
       // Strip old Authorization headers to prevent accumulation across retries
       HttpRequest.Builder newRequest = copyRequest(request, (n, v) -> !n.equalsIgnoreCase(WWW_AUTH_RESP))
-            .header(WWW_AUTH_RESP, createDigestHeader(request, parameters));
+            .header(WWW_AUTH_RESP, createDigestHeader(request, parameters, context));
       return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler)
             .thenApply(r -> {
                if (r.statusCode() != 401) {
@@ -148,15 +149,22 @@ public class DigestAuthenticator extends HttpAuthenticator {
       return new String(buffer);
    }
 
-   private boolean havePreviousDigestAuthorizationAndShouldAbort(HttpRequest request, boolean isStale) {
-      final Optional<String> previousAuthorizationHeader = request.headers().firstValue(WWW_AUTH_RESP);
-      if (previousAuthorizationHeader.isPresent() && previousAuthorizationHeader.get().startsWith("Digest")) {
-         return !isStale;
+   private String previousDigestNonce(HttpRequest request) {
+      List<String> headers = request.headers().allValues(WWW_AUTH_RESP);
+      for (String header : headers) {
+         if (header.startsWith("Digest")) {
+            Matcher matcher = HEADER_REGEX.matcher(header);
+            while (matcher.find()) {
+               if ("nonce".equals(matcher.group(1))) {
+                  return matcher.group(2);
+               }
+            }
+         }
       }
-      return false;
+      return null;
    }
 
-   private synchronized String createDigestHeader(HttpRequest request, Map<String, String> parameters) throws AuthenticationException {
+   private String createDigestHeader(HttpRequest request, Map<String, String> parameters, AuthenticationContext context) throws AuthenticationException {
       String uri = parameters.get("uri");
       String realm = parameters.get("realm");
       String nonce = parameters.get("nonce");
@@ -197,20 +205,20 @@ public class DigestAuthenticator extends HttpAuthenticator {
 
       String uname = configuration.username();
       String pwd = new String(configuration.password());
-      if (nonce.equals(this.lastNonce)) {
-         nonceCount++;
+      if (nonce.equals(context.lastNonce)) {
+         context.nonceCount.incrementAndGet();
       } else {
-         nonceCount = 1;
-         cnonce = null;
-         lastNonce = nonce;
+         context.nonceCount.set(1);
+         context.cnonce = null;
+         context.lastNonce = nonce;
       }
       StringBuilder sb = new StringBuilder(256);
       Formatter formatter = new Formatter(sb, Locale.US);
-      formatter.format("%08x", nonceCount);
+      formatter.format("%08x", context.nonceCount.get());
       formatter.close();
       final String nc = sb.toString();
-      if (cnonce == null) {
-         cnonce = createCnonce();
+      if (context.cnonce == null) {
+         context.cnonce = createCnonce();
       }
       String s1;
       String s2;
@@ -219,7 +227,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
          sb.append(uname).append(':').append(realm).append(':').append(pwd);
          String checksum = encode(digester.digest(getBytes(sb.toString(), charset)));
          sb.setLength(0);
-         sb.append(checksum).append(':').append(nonce).append(':').append(cnonce);
+         sb.append(checksum).append(':').append(nonce).append(':').append(context.cnonce);
          s1 = sb.toString();
       } else {
          sb.setLength(0);
@@ -254,7 +262,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
       } else {
          sb.setLength(0);
          sb.append(hasha1).append(':').append(nonce).append(':').append(nc).append(':')
-               .append(cnonce).append(':').append(qop == QOP_AUTH_INT ? "auth-int" : "auth")
+               .append(context.cnonce).append(':').append(qop == QOP_AUTH_INT ? "auth-int" : "auth")
                .append(':').append(h2);
          digestValue = sb.toString();
       }
@@ -277,7 +285,7 @@ public class DigestAuthenticator extends HttpAuthenticator {
          buffer.append(", nc=");
          buffer.append(nc);
          buffer.append(", cnonce=\"");
-         buffer.append(cnonce);
+         buffer.append(context.cnonce);
          buffer.append("\", ");
       }
       buffer.append("algorithm=");
