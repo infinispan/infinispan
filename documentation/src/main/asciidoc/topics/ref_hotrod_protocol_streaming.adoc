@@ -1,0 +1,217 @@
+[id='hotrod_protocol_streaming_{context}']
+= Hot Rod streaming operations
+
+Since protocol version 4.1, clients can read and write values in chunks, without having to dedicate a socket for the entirety of the get or put operation.
+This is useful so that a client does not have to hold onto the entire contents of a value at any one time.
+
+Streaming replaces the getStream (0x37) and putStream (0x39) operations that protocol version 2.6 introduced, which required a dedicated connection for the whole duration of the operation.
+Protocol version 4.1 officially drops support for these operations.
+See link:#hotrod_protocol_version_history_{context}[Version history] for their formats.
+
+A streaming get operation is started with getStreamStart, which returns a stream ID and the first chunk of the value, and continues with getStreamNext until the complete flag is set.
+A streaming put operation is started with putStreamStart, which returns a stream ID, continues with putStreamNext chunks and is closed with putStreamEnd.
+When the last chunk is sent, the remote server performs the operation based upon the version supplied in the putStreamStart operation.
+
+[id='hotrod_get_stream_start_{context}']
+== getStreamStart
+
+Starts a get stream on a remote server returning it in chunks based on the provided batch size.
+Returns the first chunk in the response along with metadata.
+If the first chunk is the entirety of the value the Complete boolean should be true as well.
+
+Request (0xE9):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose value is being requested.
+| Batch Size          | vInt       | How many bytes to retrieve per request.
+|==============================================================================
+
+Response (0xE8):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if key retrieved +
++0x02+ = if key does not exist +
+| Stream ID           | Int        | If success, Identifier for remote get stream started
+| Complete            | Boolean    | Whether the retrieval is already complete
+| Flag                | 1 byte     | A flag indicating whether the response
+contains expiration information. The value of the flag is obtained as a
+bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and
+`INFINITE_MAXIDLE (0x02)`.
+| Created             | Long       | (optional) a Long representing the
+timestamp when the entry was created on the server. This value is returned
+only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan            | vInt       | (optional) a vInt representing the
+lifespan of the entry in seconds. This value is returned only if the flag's
++INFINITE_LIFESPAN+ bit is not set.
+| LastUsed            | Long       | (optional) a Long representing the
+timestamp when the entry was last accessed on the server. This value is
+returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle             | vInt       | (optional) a vInt representing the
+maxIdle of the entry in seconds. This value is returned only if the flag's
+`INFINITE_MAXIDLE` bit is not set.
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+[id='hotrod_get_stream_next_{context}']
+== getStreamNext
+
+This operation retrieves the next chunk of bytes from the remote server for the get stream.
+If complete is true then this is the last chunk.
+
+Request (0xE7):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Stream ID           | Int        | Stream identifier retrieved from getStreamStart.
+|==============================================================================
+
+Response (0xE6):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the next chunk follows +
++0x8x+ = error, the stream ID is not present on the server +
+| Stream ID           | Int        | If success, Identifier for remote get stream started
+| Complete            | Boolean    | If success, whether all bytes have been retrieved
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+[id='hotrod_get_stream_end_{context}']
+== getStreamEnd
+
+This operation is used to close a get stream that was opened on a remote server.
+
+Request (0xE5):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Stream ID           | Int        | Stream identifier retrieved from getStreamStart.
+|==============================================================================
+
+Response (0xE4):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success. Returned even if the stream ID does not exist. +
+|==============================================================================
+
+[id='hotrod_put_stream_start_{context}']
+== putStreamStart
+
+Opens a put stream on a remote server where it will then accept chunks of data.
+
+Request (0xEF):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose value is being requested.
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Entry Version       | 8 bytes    | Possible values +
+0 = Unconditional put +
+-1 = Put If Absent +
+Other values =  pass a version obtained by `GetWithMetadata` operation to perform a conditional replace.
+|==============================================================================
+
+Response (0xEE):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header    | variable | Response header
+| Stream ID | Int      | Identifier for remote get stream started
+|==============================================================================
+
+[id='hotrod_put_stream_next_{context}']
+== putStreamNext
+
+This operation is used to push a chunk of the value bytes to the remote server.
+When complete is true the remote server will perform the operation based upon the version supplied in the putStreamStart operation.
+
+NOTE: Since protocol version 4.1, the chunk length must be greater than zero.
+The end of the value is signaled by the Complete flag, and the server rejects empty chunks with a request parsing error.
+
+Request (0xED):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Stream ID           | Int        | Stream ID retrieved from Start
+| Complete            | Boolean    | If this is the last chunk for the value
+| Chunk length        | vInt       | Length of the chunk for the values. Must be greater than zero.
+| Value Chunk         | byte array | Byte array consisting of the chunk of data
+|==============================================================================
+
+Response (0xEC):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header    | variable | Response header
+|==============================================================================
+
+NOTE: When the stream ID is not present on the server, putStreamNext returns an error response.
+
+[id='hotrod_put_stream_end_{context}']
+== putStreamEnd
+
+This operation is used to close a put stream that was opened on a remote server.
+
+Request (0xEB):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Stream ID           | Int        | Stream identifier retrieved from getStreamStart.
+|==============================================================================
+
+Response (0xEA):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+|==============================================================================
+
+NOTE: Like getStreamEnd, putStreamEnd always returns a success response, even if the stream ID does not exist.

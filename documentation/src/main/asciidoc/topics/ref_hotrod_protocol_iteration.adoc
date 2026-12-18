@@ -1,0 +1,115 @@
+[id='hotrod_protocol_iteration_{context}']
+= Hot Rod iteration operations
+
+Since protocol version 2.3, clients can iterate over the entries of a cache with the iterationStart, iterationNext and iterationEnd operations.
+An iteration can be restricted to a set of segments, can use a filter converter deployed on the server and can return metadata for each entry.
+
+[id='hotrod_iteration_start_{context}']
+== iterationStart
+
+Request (0x31):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size             | Value
+| Header              | variable         | Request header
+| Segments size       | signed vInt      | Size of the bitset encoding of the segments ids to iterate on. The size is the maximum segment id rounded to nearest multiple of 8. +
+A value -1 indicates no segment filtering is to be done
+| Segments            | byte array       | (Optional) Contains the segments ids bitset encoded, where each bit with value 1 represents a segment in the set. Byte order is little-endian. +
+Example: segments [1,3,12,13] would result in the following encoding: +
+00001010 00110000 +
+size: 16 bits +
+first byte: represents segments from 0 to 7, from which 1 and 3 are set +
+second byte: represents segments from 8 to 15, from which 12 and 13 are set +
+More details in the java.util.BitSet implementation. Segments will be sent if the previous field is not negative
+| FilterConverter size| signed vInt      | The size of the String representing a KeyValueFilterConverter factory name deployed on the server, or -1 if no filter will be used
+| FilterConverter     | UTF-8 byte array | (Optional) KeyValueFilterConverter factory name deployed on the server. Present if previous field is not negative
+| Parameters size     | byte             | (Since 2.4) The number of params of the filter. Only present when FilterConverter is provided.
+| Parameters          | byte[][]         | (Since 2.4) An array of parameters, each parameter is a byte array. Only present if Parameters size is greater than 0.
+| BatchSize           | vInt             | Number of entries to transfers from the server at one go
+| Metadata            | 1 byte           | (Since 2.5) 1 if metadata is to be returned for each entry, 0 otherwise
+|==============================================================================
+
+Response (0x32):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header              | variable   | Response header
+| IterationId         | String     | The unique id of the iteration
+|==============================================================================
+
+[id='hotrod_iteration_next_{context}']
+== iterationNext
+
+Request (0x33):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header              | variable   | Request header
+| IterationId         | String     | The unique id of the iteration
+|==============================================================================
+
+The iterationNext operation can optionally return projections in the value, meaning more than one value is contained in the same entry (since protocol version 2.4).
+
+Response (0x34):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name                    | Size       | Value
+| Header                        | variable   | Response header
+| Finished segments size        | vInt       | Size of the bitset representing segments that were finished iterating
+| Finished segments             | byte array | Bitset encoding of the segments that were finished iterating
+| Entry count                   | vInt       | How many entries are being returned
+| Number of value projections   | vInt       | (Since 2.4) Number of projections for the values. If 1, behaves like protocol version 2.3.
+Only present when the entry count is greater than zero.
+| Metadata (entry 1)            | 1 byte     | (Since 2.5) If set, entry has metadata associated
+| Expiration (entry 1)          | 1 byte     | (Since 2.5) A flag indicating whether the response contains expiration information. The value of the flag is obtained as a bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and `INFINITE_MAXIDLE (0x02)`. Only present if the metadata flag above is set
+| Created (entry 1)             | Long       | (optional) a Long representing the timestamp when the entry was created on the server. This value is returned only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan (entry 1)            | vInt       | (optional) a vInt representing the lifespan of the entry in seconds. This value is returned only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| LastUsed (entry 1)            | Long       | (optional) a Long representing the timestamp when the entry was last accessed on the server. This value is returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle (entry 1)             | vInt       | (optional) a vInt representing the maxIdle of the entry in seconds. This value is returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| Entry Version (entry 1)       | 8 bytes    | Unique value of an existing entry's modification. Only present if Metadata flag is set
+| Key 1 Length                  | vInt       | Length of key
+| Key 1                         | byte array | Retrieved key
+| Value 1 projection1 length    | vInt       | Length of value 1 first projection
+| Value 1 projection1           | byte array | Retrieved value 1 first projection
+| Value 1 projection2 length    | vInt       | Length of value 1 second projection
+| Value 1 projection2           | byte array | Retrieved value 1 second projection
+| ... continues until all projections for the value retrieved | |
+| Metadata (entry 2)            | 1 byte     | Same as for entry 1
+| Expiration (entry 2)          | 1 byte     | Same as for entry 1
+| Created (entry 2)             | Long       | Same as for entry 1
+| Lifespan (entry 2)            | vInt       | Same as for entry 1
+| LastUsed (entry 2)            | Long       | Same as for entry 1
+| MaxIdle (entry 2)             | vInt       | Same as for entry 1
+| Entry Version (entry 2)       | 8 bytes    | Same as for entry 1
+| Key 2 Length                  | vInt       |
+| Key 2                         | byte array |
+| Value 2 projection1 length    | vInt       |
+| Value 2 projection1           | byte array |
+| ... continues until entry count is reached | |
+|==============================================================================
+
+[id='hotrod_iteration_end_{context}']
+== iterationEnd
+
+Request (0x35):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header              | variable   | Request header
+| IterationId         | String     | The unique id of the iteration
+|==============================================================================
+
+Response (0x36):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if execution completed successfully +
++0x05+ = for non-existent IterationId  +
+|==============================================================================

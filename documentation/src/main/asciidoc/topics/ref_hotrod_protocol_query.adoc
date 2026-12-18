@@ -1,0 +1,73 @@
+[id='hotrod_protocol_query_{context}']
+= Hot Rod query operations
+
+The query operation, since protocol version 1.3, executes a query on the server and returns the matching results.
+Since protocol version 2.9, query requests and responses can be sent in JSON format.
+The format of the operations 0x1F (query request) and 0x20 (query response) are not changed: to send JSON payloads, the `Value Format` field in the request header should be _application/json_.
+
+[id='hotrod_query_{context}']
+== query
+
+Request (0x1F):
+
+[cols="3,^2,10a",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Request header
+| Query Length | vInt | The length of the UTF-8 encoded query object.
+| Query | byte array | Byte array containing the JSON (UTF-8) encoded query object, having a length specified by the previous field. Example of payload:
+
+ {
+  "query":"From Entity where field1:'value1'",
+  "offset": 12,
+  "max-results": 1000
+}
+
+Where:
+
+ query: the Ickle query String.
+ offset: the index of the first result to return.
+ max_results: the maximum number of results to return.
+|==============================================================================
+
+Response (0x20):
+
+[cols="3,^2,10a",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Response header
+| Response payload Length | vInt | The length of the UTF-8 encoded response object
+| Response payload | byte array | Byte array containing the JSON encoded response object, having a length specified by previous field. Example payload:
+
+ {
+   "hit_count":801,
+   "hit_count_exact":true,
+   "hits":[
+      {
+         "hit":{
+            "field1":565,
+            "field2":"value2"
+         }
+      },
+      {
+         "hit":{
+            "field1":34,
+            "field2":"value22"
+         }
+      }
+   ]
+ }
+
+Where:
+
+ hit_count: the total number of results from the query.
+ hit_count_exact: is true when the hit_count is exact. Is false when the hit count value is a lower bound.
+ hits: an ARRAY of OBJECT representing the results.
+ hit: each OBJECT above contain another OBJECT in the "hit" field, containing the result of the query, in JSON format.
+|==============================================================================
+
+== Protobuf query format
+
+Before protocol version 2.9, query requests and responses were protobuf encoded objects.
+As of {brandname} 6.0, the query and response objects are specified by the protobuf message types `org.infinispan.client.hotrod.impl.query.QueryRequest` and `org.infinispan.client.hotrod.impl.query.QueryResponse`.
+These definitions could change in future {brandname} versions, but as long as these evolutions will be kept backward compatible (according to the rules defined link:https://developers.google.com/protocol-buffers/docs/proto#updating[here]) no new Hot Rod protocol version will be introduced to accommodate this.

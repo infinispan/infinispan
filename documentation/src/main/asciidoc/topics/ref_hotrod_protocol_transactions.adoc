@@ -1,0 +1,269 @@
+[id='hotrod_protocol_transactions_{context}']
+= Hot Rod transaction operations
+
+Since protocol version 2.7, the protocol includes operations to prepare, commit and rollback transactions on the server.
+Protocol version 2.9 extended the prepare operation and added operations to forget transactions and fetch in-doubt transactions.
+
+Transaction requests identify the transaction with an XID, which has the following format:
+
+== XID format
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|FormatID
+| signed vInt
+| The XID format.
+
+|Length of Global Transaction id
+|byte
+|The length of global transaction id byte array. It max value is `64`.
+
+|Global Transaction Id
+|byte array
+|The global transaction id.
+
+|Length of Branch Qualifier
+|byte
+|The length of branch qualifier byte array. It max value is `64`.
+
+|Branch Qualifier
+|byte array
+|The branch qualifier.
+
+|===
+
+[id='hotrod_tx_prepare_{context}']
+== prepare and prepareV2
+
+Prepare, with the transaction write set (that is, modified keys), tries to prepare and validate the transaction in the server.
+
+Protocol version 2.7 introduced the prepare operation, with request opcode `0x3B` and response opcode `0x3C`.
+Protocol version 2.9 introduced the prepareV2 operation, with request opcode `0x7D` and response opcode `0x7E`, which adds the Recoverable flag and the Timeout field to the request.
+Clients that support protocol version 2.9 or higher send prepareV2 instead of prepare.
+
+Request (prepareV2, 0x7D):
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Request header
+
+|Xid
+|XID
+|The transaction ID (XID)
+
+|OnePhaseCommit
+|byte
+|When it is set to `1`, the server will use one-phase-commit if available (XA only)
+
+|Recoverable
+|byte
+|Set to `1` to allow recovery in this transactions
+
+|Timeout
+|long
+|The idle timeout in milliseconds.
+If the transaction is not recoverable (`Recoverable=0`), the server rollbacks the transaction if it has
+been idle for this amount of time.
+
+|Number of keys
+|vInt
+|The number of keys
+
+3+^|For each key (keys must be distinct)
+
+| Key Length
+| vInt
+| Length of key.
+Note that the size of a vInt can be up to 5 bytes which in theory can produce bigger numbers than `Integer.MAX_VALUE`.
+However, Java cannot create a single array that’s bigger than `Integer.MAX_VALUE`, hence the protocol is limiting vInt array lengths to `Integer.MAX_VALUE`.
+
+|Key
+|byte array
+|Byte array containing the key
+
+|Control Byte
+|Byte
+|A bit set with the following meaning: +
++0x01+ = `NOT_READ` +
++0x02+ = `NON_EXISTING` +
++0x04+ = `REMOVE_OPERATION` +
+Note that `NOT_READ` and `NON_EXISTING` cannot be set at the same time.
+
+|Version Read
+|long
+|The version read. Only sent when `NOT_READ` and `NON_EXISTING` are not present.
+
+| TimeUnits
+| Byte
+| Time units of lifespan (first 4 bits) and maxIdle (last 4 bits).
+Special units `DEFAULT` and `INFINITE` can be used for default server expiration and no expiration respectively.
+Possible values: +
++0x00+ = `SECONDS` +
++0x01+ = `MILLISECONDS` +
++0x02+ = `NANOSECONDS` +
++0x03+ = `MICROSECONDS` +
++0x04+ = `MINUTES` +
++0x05+ = `HOURS` +
++0x06+ = `DAYS` +
++0x07+ = `DEFAULT` +
++0x08+ = `INFINITE` +
+Only sent when `REMOVE_OPERATION` is not set.
+
+| Lifespan
+| vLong
+| Duration which the entry is allowed to life.
+Only sent when time unit is not `DEFAULT` or `INFINITE` and `REMOVE_OPERATION` is not set.
+
+| Max Idle
+| vLong
+| Duration that each entry can be idle before it is evicted from the cache.
+Only sent when time unit is not `DEFAULT` or `INFINITE` and `REMOVE_OPERATION` is not set.
+
+|Value Length
+|vInt
+|Length of value.
+Only sent if `REMOVE_OPERATION` is not set.
+
+|Value
+|byte-array
+|Value to be stored.
+Only sent if `REMOVE_OPERATION` is not set.
+
+|===
+
+The prepare request (0x3B) uses the same format as prepareV2, without the Recoverable and Timeout fields.
+The server then behaves as if Recoverable is set to `0` and the Timeout defaults to 60 seconds of idle time.
+
+Response (prepareV2, 0x7E) and (prepare, 0x3C):
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Response header
+
+|XA return code
+|int (4 bytes)
+|The XA code representing the prepare response. +
+Can be `XA_OK(0)`, `XA_RDONLY(3)` or any of the error codes (see `XaException`). +
+This field is not present if the response state is different from `Successful`.
+|===
+
+[id='hotrod_tx_commit_rollback_{context}']
+== commit and rollback
+
+Commit commits a prepared transaction.
+Rollback rollbacks a prepared transaction.
+
+Request. Commit (0x3D) and Rollback (0x3F):
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Request header
+
+|Xid
+|XID
+|The transaction ID (XID)
+
+|===
+
+Response. Commit (0x3E) and Rollback (0x40)
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Response header
+
+|XA return code
+|int (4 bytes)
+|The XA code representing the prepare response. +
+Can be `XA_OK(0)`, `XA_RDONLY(3)` or any of the error codes (see `XaException`). +
+This field is not present if the response state is different from `Successful`.
+|===
+
+[id='hotrod_tx_forget_{context}']
+== forgetTransaction
+
+Removes transaction information in the server.
+
+Request (0x79)
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Request header
+
+|Xid
+|XID
+|The transaction ID (XID)
+
+|===
+
+Response (0x7A)
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Response header
+
+|===
+
+[id='hotrod_tx_fetch_in_doubt_{context}']
+== fetchInDoubtTransactions
+
+Fetches all in-doubt transaction Xid.
+
+Request (0x7B)
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Request header
+
+|===
+
+Response (0x7C)
+
+[cols="3,^2,10",options="header"]
+|===
+|Field Name |Size |Value
+
+|Header
+|variable
+|Response header
+
+|Number of Xid
+|vInt
+|The number of Xid in response
+
+3+^|For each entry:
+
+|Xid
+|XID
+|The transaction ID (XID)
+
+|===
