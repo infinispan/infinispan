@@ -780,6 +780,62 @@ Conversion functions are useful for performing arithmetic on fields stored as st
 |`'42'`
 |===
 
+[discrete]
+==== Vector functions
+
+Vector functions operate on vectors, such as embeddings stored in `float[]` or `double[]` fields.
+Repeated numeric fields, which are read as collections of numbers, are also accepted.
+`float[]` and `double[]` arguments are read as they are stored, without being narrowed to a lower precision, and all calculations use `double` precision.
+The numbers of a collection are converted to `double`, so a collection can lose precision, for example when it contains `long` values larger than 2^53.
+If any argument is `null`, the function returns `null`.
+If an argument is not a vector, the statement fails.
+
+[%header,cols="1,2,1,1",stripes=even]
+|===
+|Function |Description |Arguments |Returns
+
+|`vectorDim(v)`
+|Returns the number of dimensions of the vector.
+|`vectorDim(embedding)`
+|`768` (int)
+
+|`vectorNorm(v)`
+|Returns the L2 (Euclidean) norm of the vector.
+|`vectorNorm(embedding)`
+|`5.0` for the vector `[3, 4]` (double)
+
+|`vectorDot(a, b)`
+|Returns the dot product of two vectors of the same dimension.
+The second argument is typically a named parameter.
+If the vectors have different dimensions, the statement fails.
+|`vectorDot(embedding, :centroid)`
+|`11.0` for the vectors `[1, 2]` and `[3, 4]` (double)
+|===
+
+The following examples use the vector functions in `UPDATE` statements and in `SELECT` projections:
+
+[source,sql,title="Store the norm of an embedding"]
+----
+UPDATE FROM org.example.Document SET embNorm = vectorNorm(embedding) WHERE name = 'report'
+----
+
+[source,sql,title="Store the score of a document against a bound vector"]
+----
+UPDATE FROM org.example.Document SET spamScore = vectorDot(embedding, :centroid)
+----
+
+[source,sql,title="Project the dimension and the norm"]
+----
+SELECT vectorDim(embedding), vectorNorm(embedding) FROM org.example.Document WHERE name = 'report'
+----
+
+[NOTE]
+====
+Like all built-in functions, vector functions cannot be called in the `WHERE` clause.
+To filter on a computed value, store the result in a field with one `UPDATE` statement, and then filter on that field.
+For example, run `SET dim = vectorDim(embedding)` and then `SET invalid = true WHERE dim != 1536`.
+====
+
 [role="_additional-resources"]
 .Additional resources
 * link:{javadocroot}/org/infinispan/query/dsl/Query.html#executeStatement()[org.infinispan.query.dsl.Query.executeStatement()]

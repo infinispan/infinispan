@@ -249,7 +249,7 @@ public class UpdateValueEvaluatorTest {
       assertThat(reg.names()).contains("abs", "round", "floor", "ceil", "min", "max",
             "divide", "power", "sqrt", "concat", "upper", "lower", "trim", "length", "substring",
             "replace", "adddays", "addhours", "addminutes", "addmonths", "addyears",
-            "dateadd", "tolong", "todouble", "tostring");
+            "dateadd", "tolong", "todouble", "tostring", "vectordim", "vectornorm", "vectordot");
    }
 
    // --- Math function coverage ---
@@ -416,6 +416,82 @@ public class UpdateValueEvaluatorTest {
    public void testFunctionSqrtNull() {
       FunctionCallUpdateValueExpr expr = new FunctionCallUpdateValueExpr("sqrt", Collections.singletonList(null));
       assertThat(expr.evaluate(ctx(null, Map.of()))).isNull();
+   }
+
+   // --- Vector function coverage ---
+
+   private Object vector(String name, Object... args) {
+      return new FunctionCallUpdateValueExpr(name, Arrays.asList(args)).evaluate(ctx(null, Map.of()));
+   }
+
+   public void testFunctionVectorDim() {
+      assertThat(vector("vectorDim", new float[]{1f, 2f, 3f})).isEqualTo(3);
+      assertThat(vector("vectorDim", new float[0])).isEqualTo(0);
+   }
+
+   public void testFunctionVectorNorm() {
+      assertThat(vector("vectorNorm", new float[]{3f, 4f})).isEqualTo(5.0);
+   }
+
+   public void testFunctionVectorDot() {
+      assertThat(vector("vectorDot", new float[]{1f, 2f, 3f}, new float[]{4f, 5f, 6f})).isEqualTo(32.0);
+   }
+
+   public void testFunctionVectorDoubleArrayCoercion() {
+      assertThat(vector("vectorDim", new double[]{1.0, 2.0})).isEqualTo(2);
+      assertThat(vector("vectorNorm", new double[]{3.0, 4.0})).isEqualTo(5.0);
+      assertThat(vector("vectorDot", new double[]{1.0, 2.0}, new float[]{3f, 4f})).isEqualTo(11.0);
+   }
+
+   public void testFunctionVectorDoubleArrayIsNotNarrowed() {
+      // 0.1 is not exactly representable as a float: narrowing would change the result
+      assertThat(vector("vectorNorm", new double[]{0.1})).isEqualTo(0.1);
+      assertThat(vector("vectorDot", new double[]{0.1, 0.2}, new double[]{0.3, 0.4}))
+            .isEqualTo(0.1 * 0.3 + 0.2 * 0.4);
+   }
+
+   public void testFunctionVectorCollectionOfNumbers() {
+      // repeated protobuf fields are read as a list of boxed numbers
+      assertThat(vector("vectorDim", List.of(1f, 2f, 3f))).isEqualTo(3);
+      assertThat(vector("vectorNorm", List.of(3f, 4f))).isEqualTo(5.0);
+      assertThat(vector("vectorDot", List.of(1f, 2f), new float[]{3f, 4f})).isEqualTo(11.0);
+   }
+
+   public void testFunctionVectorCollectionWithNonNumber() {
+      assertThatThrownBy(() -> vector("vectorDim", Arrays.asList(1f, null)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028559")
+            .hasMessageContaining("Collection containing null");
+      assertThatThrownBy(() -> vector("vectorNorm", List.of("a")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028559")
+            .hasMessageContaining("Collection containing String");
+   }
+
+   public void testFunctionVectorNullPropagation() {
+      assertThat(vector("vectorDim", (Object) null)).isNull();
+      assertThat(vector("vectorNorm", (Object) null)).isNull();
+      assertThat(vector("vectorDot", null, new float[]{1f})).isNull();
+      assertThat(vector("vectorDot", new float[]{1f}, null)).isNull();
+   }
+
+   public void testFunctionVectorDotDimensionMismatch() {
+      assertThatThrownBy(() -> vector("vectorDot", new float[]{1f, 2f}, new float[]{1f}))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("dimension");
+   }
+
+   public void testFunctionVectorNotAVector() {
+      assertThatThrownBy(() -> vector("vectorDim", "abc"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028559")
+            .hasMessageContaining("vector");
+   }
+
+   public void testFunctionVectorArity() {
+      assertThatThrownBy(() -> vector("vectorDot", new float[]{1f}))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028548");
    }
 
    // --- String function coverage ---

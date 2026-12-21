@@ -17,6 +17,7 @@ import org.infinispan.query.functions.builtin.DateFunctions;
 import org.infinispan.query.functions.builtin.MathFunctions;
 import org.infinispan.query.functions.builtin.RegexpFunctions;
 import org.infinispan.query.functions.builtin.StringFunctions;
+import org.infinispan.query.functions.builtin.VectorFunctions;
 import org.infinispan.query.objectfilter.impl.logging.Log;
 import org.jboss.logging.Logger;
 
@@ -179,6 +180,11 @@ public final class QueryFunctionRegistry {
       f.put("tolong", new ConversionFunctions.ToLong());
       f.put("todouble", new ConversionFunctions.ToDouble());
       f.put("tostring", new ConversionFunctions.ToString());
+
+      // vector
+      f.put("vectordim", new VectorFunctions.VectorDim());
+      f.put("vectornorm", new VectorFunctions.VectorNorm());
+      f.put("vectordot", new VectorFunctions.VectorDot());
 
       return Map.copyOf(f);
    }
