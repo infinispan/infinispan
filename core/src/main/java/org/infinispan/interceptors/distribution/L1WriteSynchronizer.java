@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.AbstractQueuedSynchronizer;
 
+import org.infinispan.commons.time.TimeService;
 import org.infinispan.container.entries.InternalCacheEntry;
 import org.infinispan.container.impl.InternalDataContainer;
 import org.infinispan.interceptors.locking.ClusteringDependentLogic;
@@ -31,14 +32,16 @@ public class L1WriteSynchronizer {
    private final InternalDataContainer<Object, Object> dc;
    private final StateTransferLock stateTransferLock;
    private final ClusteringDependentLogic cdl;
+   private final TimeService timeService;
 
    public L1WriteSynchronizer(InternalDataContainer dc, long l1Lifespan, StateTransferLock stateTransferLock,
-                              ClusteringDependentLogic cdl) {
+                              ClusteringDependentLogic cdl, TimeService timeService) {
       //noinspection unchecked
       this.dc = dc;
       this.l1Lifespan = l1Lifespan;
       this.stateTransferLock = stateTransferLock;
       this.cdl = cdl;
+      this.timeService = timeService;
    }
 
    private static class L1WriteSync extends AbstractQueuedSynchronizer {
@@ -173,7 +176,7 @@ public class L1WriteSynchronizer {
       try {
          if (ice != null) {
             Object key;
-            if (sync.attemptUpdateToRunning() && !dc.containsKey((key = ice.getKey()))) {
+            if (sync.attemptUpdateToRunning() && !hasValueInMemory((key = ice.getKey()))) {
                runL1Update(key, ice);
             }
          }
@@ -189,7 +192,7 @@ public class L1WriteSynchronizer {
       try {
          // Now we can update the L1 if there isn't a value already there and we haven't now become a write
          // owner
-         if (!dc.containsKey(key) && !cdl.getCacheTopology().isWriteOwner(key)) {
+         if (!hasValueInMemory(key) && !cdl.getCacheTopology().isWriteOwner(key)) {
             log.tracef("Caching remotely retrieved entry for key %s in L1", toStr(key));
             long lifespan = ice.getLifespan() < 0 ? l1Lifespan : Math.min(ice.getLifespan(), l1Lifespan);
             // Make a copy of the metadata stored internally, adjust
@@ -203,5 +206,19 @@ public class L1WriteSynchronizer {
       } finally {
          stateTransferLock.releaseSharedTopologyLock();
       }
+   }
+
+   /**
+    * Whether the data container holds a value for the key that is still valid, in which case the retrieved value
+    * must not overwrite it.
+    * <p>
+    * An expired entry is reported as not present so the retrieved value replaces it. Note that
+    * {@link InternalDataContainer#containsKey(Object)} is deliberately not used here: it starts the expiration
+    * removal of the entry and waits for it to complete, which is a cluster wide operation and this method is
+    * invoked from the thread that completes the remote retrieval.
+    */
+   private boolean hasValueInMemory(Object key) {
+      InternalCacheEntry<Object, Object> entry = dc.peek(key);
+      return entry != null && !entry.isExpired(timeService.wallClockTime());
    }
 }

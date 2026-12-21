@@ -82,6 +82,21 @@ public class EntryFactoryImpl implements EntryFactory {
             }
          } else if (isOwner || readEntry.isL1Entry()) {
             if (!peek && readEntry.canExpire()) {
+               // A peek is deliberately left out: it returns an expired entry on purpose, as long as the reaper has
+               // not removed it yet, and it leaves the data container untouched.
+               long now = timeService.wallClockTime();
+               if (!isOwner && readEntry.isExpired(now)) {
+                  // An L1 copy that outlived its lifespan is simply dropped. Its lifespan is the L1 lifespan, which
+                  // is unrelated to the lifespan the entry has on its owners, so the cluster wide expiration does
+                  // not apply to it: the owners would reject the removal and this node would then use a value it
+                  // already considers expired. Nothing is added to the context, so the value is retrieved from an
+                  // owner, which replaces this copy, and the owner expires the entry if it is expired there too.
+                  if (trace) {
+                     log.tracef("L1 entry for key %s is expired, retrieving the value from an owner", toStr(key));
+                  }
+                  removeExpiredL1Entry(key, segment, now);
+                  return previousStage;
+               }
                CompletionStage<Boolean> expiredStage = expirationManager.handlePossibleExpiration(readEntry, segment, hasLock);
                if (CompletionStages.isCompletedSuccessfully(expiredStage)) {
                   Boolean expired = CompletionStages.join(expiredStage);
@@ -98,6 +113,25 @@ public class EntryFactoryImpl implements EntryFactory {
       }
 
       return previousStage;
+   }
+
+   /**
+    * Removes an expired L1 copy from the data container, without starting a cluster wide expiration for the key.
+    * <p>
+    * The removal is done in a {@link InternalDataContainer#compute(int, Object, org.infinispan.container.DataContainer.ComputeAction)}
+    * block so that a copy stored in L1 in the meantime, either by a concurrent remote retrieval or because this node
+    * became an owner of the key, is left alone. Without this removal the copy would stay in memory until the
+    * expiration reaper runs: the remote retrieval only overwrites it when the owners return a value, and they return
+    * none if the entry is expired there as well.
+    *
+    * @param now the timestamp the entry was found expired with, reused here so that a wall clock that went backwards
+    *            in the meantime cannot make the entry look alive again and leave it in the container.
+    */
+   @SuppressWarnings("unchecked")
+   private void removeExpiredL1Entry(Object key, int segment, long now) {
+      InternalDataContainer<Object, Object> dataContainer = container;
+      dataContainer.compute(segment, key, (k, oldEntry, factory) ->
+            oldEntry != null && oldEntry.isL1Entry() && oldEntry.isExpired(now) ? null : oldEntry);
    }
 
    private void handleExpiredEntryContextAddition(Boolean expired, InvocationContext ctx, InternalCacheEntry readEntry,
