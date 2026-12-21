@@ -22,6 +22,7 @@ import org.infinispan.protostream.types.java.CommonTypes;
             Transaction.class,
             User.class,
             User.Gender.class,
+            VectorDoc.class,
             Metadata.class
       },
       schemaFileName = "test.protostream.sampledomain.proto",

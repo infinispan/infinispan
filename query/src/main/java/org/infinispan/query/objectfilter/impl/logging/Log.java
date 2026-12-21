@@ -197,4 +197,10 @@ public interface Log extends BasicLogger {
 
    @Message(id = 28558, value = "Function already registered: %s")
    IllegalArgumentException functionAlreadyRegisteredException(String name);
+
+   @Message(id = 28559, value = "Function %s expects a vector (float[], double[] or a collection of numbers) argument but got %s")
+   IllegalArgumentException functionVectorArgException(String name, String type);
+
+   @Message(id = 28560, value = "Function %s requires vectors of the same dimension but got %d and %d")
+   IllegalArgumentException functionVectorDimensionMismatchException(String name, int first, int second);
 }
