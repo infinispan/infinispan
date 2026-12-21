@@ -117,6 +117,11 @@ public class UpdateValueTypeCheckerTest {
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.UNKNOWN);
       assertThat(infer(new FunctionCallUpdateValueExpr("upper", java.util.List.of("x"))).category())
             .isEqualTo(UpdateValueTypeChecker.ValueCategory.STRING);
+      // extract always returns a long; date_trunc returns the type of its argument, so it is unknown.
+      assertThat(infer(new FunctionCallUpdateValueExpr("extract", java.util.List.of("year", 1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.INTEGER);
+      assertThat(infer(new FunctionCallUpdateValueExpr("date_trunc", java.util.List.of("day", 1L))).category())
+            .isEqualTo(UpdateValueTypeChecker.ValueCategory.UNKNOWN);
    }
 
    // --- Assignability ---

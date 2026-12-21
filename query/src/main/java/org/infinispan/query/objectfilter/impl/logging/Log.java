@@ -197,4 +197,10 @@ public interface Log extends BasicLogger {
 
    @Message(id = 28558, value = "Function already registered: %s")
    IllegalArgumentException functionAlreadyRegisteredException(String name);
+
+   @Message(id = 28561, value = "Function %s: unknown unit '%s', expected one of %s")
+   IllegalArgumentException functionUnknownUnitException(String name, String unit, Object expected);
+
+   @Message(id = 28562, value = "Function %s cannot apply unit %s to a %s value")
+   IllegalArgumentException functionUnsupportedUnitException(String name, String unit, String type);
 }

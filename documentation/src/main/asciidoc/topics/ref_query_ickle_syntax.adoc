@@ -718,7 +718,10 @@ Patterns that are string literals in the query are compiled once and reused for 
 [discrete]
 ==== Date functions
 
-All date functions accept a `java.util.Date` or `java.time.Instant` as the first argument and an integral amount as the second.
+The `addDays`, `addHours`, `addMinutes`, `addMonths`, `addYears`, and `dateAdd` functions accept a `java.util.Date` or `java.time.Instant` as the first argument and an integral amount as the second.
+The `extract` and `date_trunc` functions take a unit as the first argument and a date/time value as the second.
+Units are case-insensitive and can be plural, for example `'day'` or `'DAYS'`.
+`extract` and `date_trunc` read `java.util.Date`, `java.time.Instant`, and epoch milliseconds in UTC, read a `java.util.Calendar` in its own time zone, and use other `java.time` values as they are.
 
 [%header,cols="1,2,1,1",stripes=even]
 |===
@@ -753,6 +756,16 @@ All date functions accept a `java.util.Date` or `java.time.Instant` as the first
 |Generic date addition. The `unit` argument is a string: `'SECOND'`, `'MINUTE'`, `'HOUR'`, `'DAY'`, `'WEEK'`, `'MONTH'`, or `'YEAR'`.
 |`dateAdd(due, 3, 'DAY')`
 |`Date` / `Instant`
+
+|`extract(field, d)`
+|Returns one field of `d`. The `field` argument is a string: `'YEAR'`, `'MONTH'`, `'DAY'`, `'HOUR'`, `'MINUTE'`, or `'SECOND'`. `'SECOND'` returns whole seconds.
+|`extract('year', releaseDate)`
+|`long`
+
+|`date_trunc(unit, d)`
+|Truncates `d` to the start of the unit. The `unit` argument is a string: `'SECOND'`, `'MINUTE'`, `'HOUR'`, `'DAY'`, `'WEEK'`, `'MONTH'`, `'QUARTER'`, or `'YEAR'`. Weeks start on Monday.
+|`date_trunc('month', created)`
+|Same type as `d`
 |===
 
 [discrete]

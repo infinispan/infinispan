@@ -936,6 +936,57 @@ public class UpdateQueryCoreTest extends SingleCacheManagerTest {
    }
 
    @Test
+   public void testDateTruncToQuarter() {
+      // Doom release: 1993-03-10 → start of its quarter, 1993-01-01
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set releaseDate = date_trunc('quarter', releaseDate) where name = 'Doom'");
+      int count = update.executeStatement();
+
+      assertThat(count).isEqualTo(1);
+      assertThat(gameCache.get("g2").getReleaseDate()).isEqualTo(LocalDateTime.of(1993, 1, 1, 0, 0));
+   }
+
+   @Test
+   public void testDateTruncToWeek() {
+      // Tetris release: Wednesday 1984-06-06 → Monday of its ISO week, 1984-06-04
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set releaseDate = date_trunc('week', releaseDate) where name = 'Tetris'");
+      int count = update.executeStatement();
+
+      assertThat(count).isEqualTo(1);
+      assertThat(gameCache.get("g3").getReleaseDate()).isEqualTo(LocalDateTime.of(1984, 6, 4, 0, 0));
+   }
+
+   @Test
+   public void testExtractYearIntoIntegerField() {
+      // Civilization release: 1991-09-15 → rating = 1991
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set rating = extract('year', releaseDate) where name = 'Civilization'");
+      int count = update.executeStatement();
+
+      assertThat(count).isEqualTo(1);
+      assertThat(gameCache.get("g1").getRating()).isEqualTo(1991);
+   }
+
+   @Test
+   public void testExtractAndDateTruncOnDateField() {
+      // java.util.Date values are read in UTC: 2024-08-15T23:30Z is still 15 August.
+      Event event = eventCache.get(1);
+      event.when = Date.from(java.time.Instant.parse("2024-08-15T23:30:00Z"));
+      eventCache.put(1, event);
+
+      Query<Event> extract = eventCache.query(
+            "update from " + EVENT_ENTITY + " set count = extract('day', when) where title = 'Alpha'");
+      assertThat(extract.executeStatement()).isEqualTo(1);
+      assertThat(eventCache.get(1).count).isEqualTo(15);
+
+      Query<Event> trunc = eventCache.query(
+            "update from " + EVENT_ENTITY + " set when = date_trunc('day', when) where title = 'Alpha'");
+      assertThat(trunc.executeStatement()).isEqualTo(1);
+      assertThat(eventCache.get(1).when).isEqualTo(Date.from(java.time.Instant.parse("2024-08-15T00:00:00Z")));
+   }
+
+   @Test
    public void testDateAddNullField() {
       // Set releaseDate to null first, then adddays should return null
       gameCache.put("g4", new Game("Minecraft", "Block game", 92, 29.99,
