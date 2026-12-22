@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.multimap.impl.ScoredValue;
 import org.infinispan.multimap.impl.SortedSetBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -45,7 +46,7 @@ public final class PopFunction<K, V> implements SortedSetBucketBaseFunction<K, V
          if (result.bucket().size() == 0) {
             entryView.remove();
          } else {
-            entryView.set(result.bucket());
+            EntryViews.setPreservingExpiration(entryView, result.bucket());
          }
          return poppedValues;
       }

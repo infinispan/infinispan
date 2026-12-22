@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.multimap.impl.SetBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
@@ -55,7 +56,7 @@ public final class SPopFunction<K, V> implements SetBucketBaseFunction<K, V, Col
             if (s.isEmpty()) {
                entryView.remove();
             } else {
-               entryView.set(s);
+               EntryViews.setPreservingExpiration(entryView, s);
             }
          }
 

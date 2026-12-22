@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.SortedSetAddArgs;
 import org.infinispan.multimap.impl.SortedSetBucket;
@@ -79,7 +80,7 @@ public final class IncrFunction<K, V> implements SortedSetBucketBaseFunction<K, 
          //don't change if nothing was added or updated. it avoids replicating a no-op
          if (res != null) {
             result = res.result();
-            entryView.set(res.bucket());
+            EntryViews.setPreservingExpiration(entryView, res.bucket());
          }
       }
 

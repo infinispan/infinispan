@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
+import org.infinispan.AdvancedCache;
+import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.server.resp.AclCategory;
 import org.infinispan.server.resp.Resp3Handler;
 import org.infinispan.server.resp.RespCommand;
@@ -34,11 +36,15 @@ public class PERSIST extends RespCommand implements Resp3Command {
    }
 
    private static CompletableFuture<Long> persist(Resp3Handler handler, byte[] keyBytes) {
-      return handler.cache().getCacheEntryAsync(keyBytes).thenCompose(e -> {
+      // The value must be read and written with the storage media type, otherwise collection types, e.g. hashes,
+      // are rewritten as plain strings.
+      MediaType vmt = handler.cache().getValueDataConversion().getStorageMediaType();
+      final AdvancedCache<byte[], Object> acm = handler.typedCache(vmt);
+      return acm.getCacheEntryAsync(keyBytes).thenCompose(e -> {
          if (e == null || e.getLifespan() < 0) {
             return EXPIRE.NOT_APPLIED;
          } else {
-            return handler.cache().replaceAsync(e.getKey(), e.getValue(), e.getValue())
+            return acm.replaceAsync(e.getKey(), e.getValue(), e.getValue())
                   .thenCompose(replaced -> replaced ? EXPIRE.APPLIED : persist(handler, keyBytes));
          }
       });

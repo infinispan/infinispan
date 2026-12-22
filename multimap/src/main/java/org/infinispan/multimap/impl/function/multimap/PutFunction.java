@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.Bucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -51,7 +52,7 @@ public final class PutFunction<K, V> implements BaseFunction<K, V, Void> {
          Bucket<V> newBucket = existing.get().add(value, supportsDuplicates);
          //don't change the cache is the value already exists. it avoids replicating a no-op
          if (newBucket != null) {
-            entryView.set(newBucket);
+            EntryViews.setPreservingExpiration(entryView, newBucket);
          }
       } else {
          entryView.set(new Bucket<>(value));

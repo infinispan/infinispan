@@ -189,12 +189,19 @@ public class InternalEntryFactoryImpl implements InternalEntryFactory {
       // partially applied cache entry updates
       synchronized (cacheEntry) {
          boolean reincarnate = metadata == null || metadata.updateCreationTimestamp();
+         long created = cacheEntry.getCreated();
          cacheEntry.setValue(value);
          InternalCacheEntry original = cacheEntry;
          cacheEntry = update(cacheEntry, metadata);
-         // we have the same instance. So we need to reincarnate, if mortal.
-         if (reincarnate && cacheEntry.getLifespan() > 0 && original == cacheEntry) {
-            cacheEntry.reincarnate(timeService.wallClockTime());
+         if (cacheEntry.getLifespan() > 0) {
+            if (reincarnate && original == cacheEntry) {
+               // we have the same instance. So we need to reincarnate, if mortal.
+               cacheEntry.reincarnate(timeService.wallClockTime());
+            } else if (!reincarnate && original != cacheEntry && created >= 0) {
+               // the update created a new instance, which starts its life now. Restore the original creation
+               // timestamp so the expiration deadline of the entry is not postponed.
+               cacheEntry.reincarnate(created);
+            }
          }
          return cacheEntry;
       }

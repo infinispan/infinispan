@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.HashMapBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -53,7 +54,7 @@ public class HashMapReplaceFunction<K, HK, HV> extends HashMapBucketBaseFunction
 
       // Replace returns null when there are no changes.
       HashMapBucket<HK, HV> next = bucket.replace(property, expected, replacement);
-      if (next != null && next != bucket) view.set(next);
+      if (next != null && next != bucket) EntryViews.setPreservingExpiration(view, next);
 
       return next != null;
    }

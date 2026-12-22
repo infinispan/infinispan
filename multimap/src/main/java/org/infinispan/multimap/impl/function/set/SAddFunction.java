@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableCollection;
 import org.infinispan.multimap.impl.SetBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -54,7 +55,7 @@ public final class SAddFunction<K, V> implements SetBucketBaseFunction<K, V, Lon
       // don't change the cache if the value already exists. it avoids replicating a
       // no-op
       if (added > 0) {
-         entryView.set(s);
+         EntryViews.setPreservingExpiration(entryView, s);
       }
       return added;
    }

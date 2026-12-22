@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
@@ -62,7 +63,7 @@ public final class PollFunction<K, V> implements ListBucketBaseFunction<K, V, Co
          if (result.bucket().isEmpty()) {
             entryView.remove();
          } else {
-            entryView.set(result.bucket());
+            EntryViews.setPreservingExpiration(entryView, result.bucket());
          }
          return result.result();
       }

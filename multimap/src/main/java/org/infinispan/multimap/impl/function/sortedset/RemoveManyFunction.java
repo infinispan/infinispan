@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableList;
 import org.infinispan.multimap.impl.SortedSetBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -78,11 +79,14 @@ public final class RemoveManyFunction<K, V, T> implements SortedSetBucketBaseFun
             default -> bucket.removeAll(unchecked(values));
          };
 
+         // Nothing was removed, don't touch the entry. It avoids replicating a no-op and losing the expiration metadata.
+         if (result.result() == 0) return 0L;
+
          SortedSetBucket<V> next = result.bucket();
          if (next.size() == 0) {
             entryView.remove();
          } else {
-            entryView.set(next);
+            EntryViews.setPreservingExpiration(entryView, next);
          }
          return result.result();
       }

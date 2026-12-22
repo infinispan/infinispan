@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -61,7 +62,7 @@ public final class InsertFunction<K, V> implements ListBucketBaseFunction<K, V, 
             // pivot not found
             return -1L;
          } else {
-            entryView.set(bucket);
+            EntryViews.setPreservingExpiration(entryView, bucket);
             return (long) bucket.size();
          }
 

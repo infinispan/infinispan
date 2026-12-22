@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.multimap.impl.HashMapBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
@@ -67,7 +68,7 @@ public class HashMapPutFunction<K, HK, HV> extends HashMapBucketBaseFunction<K, 
       HashMapBucket.HashMapBucketResponse<Integer, HK, HV> res = putIfAbsent
             ? bucket.putIfAbsent(values)
             : bucket.putAll(values);
-      view.set(res.bucket());
+      EntryViews.setPreservingExpiration(view, res.bucket());
 
       return res.response();
    }

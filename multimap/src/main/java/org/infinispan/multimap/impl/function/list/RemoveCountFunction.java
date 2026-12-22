@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -53,7 +54,7 @@ public final class RemoveCountFunction<K, V> implements ListBucketBaseFunction<K
             return result.result();
          }
 
-         entryView.set(result.bucket());
+         EntryViews.setPreservingExpiration(entryView, result.bucket());
          return result.result();
       }
       // key does not exist

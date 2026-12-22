@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
 import org.infinispan.protostream.annotations.ProtoField;
@@ -42,7 +43,7 @@ public final class TrimFunction<K, V> implements ListBucketBaseFunction<K, V, Bo
          if (trimmed.isEmpty()) {
             entryView.remove();
          } else {
-            entryView.set(trimmed);
+            EntryViews.setPreservingExpiration(entryView, trimmed);
          }
          return true;
       }

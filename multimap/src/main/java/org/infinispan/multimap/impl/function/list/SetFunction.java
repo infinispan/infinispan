@@ -5,6 +5,7 @@ import java.util.Optional;
 import org.infinispan.commons.CacheException;
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -48,7 +49,7 @@ public final class SetFunction<K, V> implements ListBucketBaseFunction<K, V, Boo
       if (existing.isPresent()) {
          ListBucket<V> newBucket = existing.get().set(index, value);
          if (newBucket != null) {
-            entryView.set(newBucket);
+            EntryViews.setPreservingExpiration(entryView, newBucket);
             return true;
          }
 

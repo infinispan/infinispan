@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableCollection;
 import org.infinispan.multimap.impl.SetBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -58,7 +59,7 @@ public final class SRemoveFunction<K, V> implements SetBucketBaseFunction<K, V, 
       // no-op
       if (removed > 0) {
          if (!s.isEmpty()) {
-            entryView.set(s);
+            EntryViews.setPreservingExpiration(entryView, s);
          } else {
             entryView.remove();
          }

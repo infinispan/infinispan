@@ -2,6 +2,7 @@ package org.infinispan.multimap.impl.function.multimap;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableObject;
 import org.infinispan.multimap.impl.Bucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -77,7 +78,7 @@ public final class RemoveFunction<K, V> implements BaseFunction<K, V, Boolean> {
                   if (newBucket.isEmpty()) {
                      entryView.remove();
                   } else {
-                     entryView.set(newBucket);
+                     EntryViews.setPreservingExpiration(entryView, newBucket);
                   }
                   return Boolean.TRUE;
                }

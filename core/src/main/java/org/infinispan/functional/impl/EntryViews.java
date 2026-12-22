@@ -2,6 +2,8 @@ package org.infinispan.functional.impl;
 
 import static org.infinispan.metadata.Metadatas.updateMetadata;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 
@@ -129,14 +131,7 @@ public final class EntryViews {
 
       @Override
       public <T extends MetaParam> Optional<T> findMetaParam(Class<T> type) {
-         Metadata metadata = entry.getMetadata();
-         if (metadata instanceof MetaParamsInternalMetadata metaParamsMetadata) {
-            return metaParamsMetadata.findMetaParam(type);
-         }
-
-         // TODO: Add interoperability support, e.g. able to retrieve lifespan for data stored in Cache via lifespan API
-
-         return Optional.empty();
+         return EntryViews.findMetaParam(entry.getMetadata(), type);
       }
 
       @Override
@@ -302,17 +297,10 @@ public final class EntryViews {
 
       @Override
       public <T extends MetaParam> Optional<T> findMetaParam(Class<T> type) {
-         Metadata metadata = entry.getMetadata();
          if (type == MetaParam.MetaLoadedFromPersistence.class) {
             return Optional.of((T) MetaParam.MetaLoadedFromPersistence.of(entry.isLoaded()));
          }
-         if (metadata instanceof MetaParamsInternalMetadata metaParamsMetadata) {
-            return metaParamsMetadata.findMetaParam(type);
-         }
-
-         // TODO: Add interoperability support, e.g. able to retrieve lifespan for data stored in Cache via lifespan API
-
-         return Optional.empty();
+         return EntryViews.findMetaParam(entry.getMetadata(), type);
       }
 
       @Override
@@ -433,13 +421,7 @@ public final class EntryViews {
             return Optional.of((T) MetaParam.MetaLoadedFromPersistence.of(entry.isLoaded()));
          }
          // Use previous metadata
-         if (prevMetadata instanceof MetaParamsInternalMetadata metaParamsMetadata) {
-            return metaParamsMetadata.findMetaParam(type);
-         }
-
-         // TODO: Add interoperability support, e.g. able to retrieve lifespan for data stored in Cache via lifespan API
-
-         return Optional.empty();
+         return EntryViews.findMetaParam(prevMetadata, type);
       }
 
       @Override
@@ -559,12 +541,7 @@ public final class EntryViews {
 
       @Override
       public <T extends MetaParam> Optional<T> findMetaParam(Class<T> type) {
-         if (metadata instanceof MetaParamsInternalMetadata metaParamsMetadata) {
-            return metaParamsMetadata.findMetaParam(type);
-         }
-
-         // TODO: Add interoperability support, e.g. able to retrieve lifespan for data stored in Cache via lifespan API
-         return Optional.empty();
+         return EntryViews.findMetaParam(metadata, type);
       }
    }
 
@@ -607,6 +584,72 @@ public final class EntryViews {
                ", metadata=" + metadata +
                '}';
       }
+   }
+
+   /**
+    * Looks up a {@link MetaParam} in the given {@link Metadata}.
+    * <p>
+    * Entries written through the functional API store their meta parameters in a
+    * {@link MetaParamsInternalMetadata} instance, which is queried directly. Entries written through the
+    * {@link org.infinispan.Cache} API store a regular {@link Metadata} instance instead, so the expiration
+    * information is adapted to the equivalent meta parameters.
+    *
+    * @param metadata the metadata associated with the entry, possibly {@code null}.
+    * @param type     the {@link MetaParam} type to look up.
+    * @return an {@link Optional} with the meta parameter, or empty if the entry has no such information.
+    */
+   private static <T extends MetaParam> Optional<T> findMetaParam(Metadata metadata, Class<T> type) {
+      if (metadata == null) {
+         return Optional.empty();
+      }
+
+      if (metadata instanceof MetaParamsInternalMetadata metaParamsMetadata) {
+         return metaParamsMetadata.findMetaParam(type);
+      }
+
+      // Interoperability with entries written via the Cache API, which do not use meta parameters.
+      if (type == MetaParam.MetaLifespan.class && metadata.lifespan() >= 0) {
+         return Optional.of(type.cast(new MetaParam.MetaLifespan(metadata.lifespan())));
+      }
+
+      if (type == MetaParam.MetaMaxIdle.class && metadata.maxIdle() >= 0) {
+         return Optional.of(type.cast(new MetaParam.MetaMaxIdle(metadata.maxIdle())));
+      }
+
+      return Optional.empty();
+   }
+
+   /**
+    * Updates the value of an entry, keeping the expiration information of the existing entry.
+    * <p>
+    * {@link WriteEntryView#set(Object, MetaParam.Writable[])} replaces the metadata of the entry, which makes an
+    * entry that has an expiration become immortal. This method copies the lifespan and the max idle of the existing
+    * entry, and keeps the original creation timestamp, so updating the value does not postpone the expiration
+    * deadline. Entries without expiration, and new entries, are written without any meta parameter.
+    *
+    * @param view  the entry view to update.
+    * @param value the new value.
+    */
+   public static <K, V> void setPreservingExpiration(ReadWriteEntryView<K, V> view, V value) {
+      long lifespan = view.findMetaParam(MetaParam.MetaLifespan.class).map(MetaParam.MetaLifespan::get).orElse(-1L);
+      long maxIdle = view.findMetaParam(MetaParam.MetaMaxIdle.class).map(MetaParam.MetaMaxIdle::get).orElse(-1L);
+
+      if (lifespan < 0 && maxIdle < 0) {
+         view.set(value);
+         return;
+      }
+
+      List<MetaParam.Writable> metas = new ArrayList<>(3);
+      if (lifespan >= 0) {
+         metas.add(new MetaParam.MetaLifespan(lifespan));
+         // Updating the value must not postpone the expiration deadline of the entry.
+         metas.add(MetaParam.MetaUpdateCreationTime.of(false));
+      }
+      if (maxIdle >= 0) {
+         metas.add(new MetaParam.MetaMaxIdle(maxIdle));
+      }
+
+      view.set(value, metas.toArray(new MetaParam.Writable[0]));
    }
 
    private static <K, V> void updateMetaParams(CacheEntry<K, V> entry, MetaParam.Writable[] metas) {

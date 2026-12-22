@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableCollection;
 import org.infinispan.multimap.impl.HashMapBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -38,10 +39,13 @@ public class HashMapRemoveFunction<K, HK, HV> extends HashMapBucketBaseFunction<
       HashMapBucket<HK, HV> bucket = existing.get();
       var res = bucket.removeAll(keys);
 
+      // Nothing was removed, don't touch the entry. It avoids replicating a no-op and losing the expiration metadata.
+      if (res.response() == 0) return 0;
+
       if (res.bucket().isEmpty()) {
          view.remove();
       } else {
-         view.set(res.bucket());
+         EntryViews.setPreservingExpiration(view, res.bucket());
       }
       return res.response();
    }

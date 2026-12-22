@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import org.infinispan.commons.marshall.ProtoStreamTypeIds;
 import org.infinispan.functional.EntryView;
+import org.infinispan.functional.impl.EntryViews;
 import org.infinispan.marshall.protostream.impl.MarshallableCollection;
 import org.infinispan.multimap.impl.ListBucket;
 import org.infinispan.protostream.annotations.ProtoFactory;
@@ -67,7 +68,7 @@ public final class OfferFunction<K, V> implements ListBucketBaseFunction<K, V, V
          // don't change the cache is the value already exists. it avoids replicating a
          // no-op
          if (newBucket != null) {
-            entryView.set(newBucket);
+            EntryViews.setPreservingExpiration(entryView, newBucket);
          }
       } else {
          if (first) {
