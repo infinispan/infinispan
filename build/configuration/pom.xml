@@ -84,7 +84,7 @@
       <version.console>16.3.2</version.console>
       <version.ehcache.sizeof>0.3.0</version.ehcache.sizeof>
       <version.fabric8.docker-maven-plugin>0.49.0</version.fabric8.docker-maven-plugin>
-      <version.fabric8.kubernetes-client>7.9.0</version.fabric8.kubernetes-client>
+      <version.fabric8.kubernetes-client>7.9.1</version.fabric8.kubernetes-client>
       <version.gdx-jnigen-loader>2.5.2</version.gdx-jnigen-loader>
       <version.glassfish.jaxb>4.0.10</version.glassfish.jaxb>
       <version.hamcrest>2.2</version.hamcrest>
@@ -97,7 +97,7 @@
       <version.insights>2.0.4</version.insights>
       <version.io.agroal>2.8.2</version.io.agroal>
       <version.io.lettuce>6.9.0.RELEASE</version.io.lettuce>
-      <version.vertx>4.5.37</version.vertx>
+      <version.vertx>4.5.38</version.vertx>
       <version.io.mashona>1.1.0</version.io.mashona>
       <version.jackson>2.23.1</version.jackson>
       <version.jackson.annotations>2.23</version.jackson.annotations>
@@ -120,7 +120,7 @@
       <version.jboss.shrinkwrap.resolver>3.3.7</version.jboss.shrinkwrap.resolver>
       <version.jboss.threads>3.11.1</version.jboss.threads>
       <version.jgroups>5.5.8.Final</version.jgroups>
-      <version.jgroups.raft>1.1.5.Final</version.jgroups.raft>
+      <version.jgroups.raft>1.1.6.Final</version.jgroups.raft>
       <version.json-path>2.10.0</version.json-path>
       <version.json-smart>2.6.1</version.json-smart>
       <version.junit>4.13.2</version.junit>
