@@ -325,6 +325,37 @@ public class UpdateQueryCoreTest extends SingleCacheManagerTest {
    }
 
    @Test
+   public void testPaddingResultRejectedForTemporalField() {
+      for (String function : List.of("lpad", "rpad")) {
+         assertThatThrownBy(() -> eventCache.query(
+               "update from " + EVENT_ENTITY + " set when = " + function + "(title, 10)"))
+               .isInstanceOf(ParsingException.class)
+               .hasMessageContaining("ISPN028537");
+      }
+   }
+
+   @Test
+   public void testExcessivePaddingLeavesEntryUnchanged() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set name = lpad(name, :width) where name = 'Doom'");
+      update.setParameter("width", Long.MAX_VALUE);
+      assertThatThrownBy(update::executeStatement)
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028563");
+      assertThat(gameCache.get("g2").getName()).isEqualTo("Doom");
+   }
+
+   @Test
+   public void testNonFinitePaddingLeavesEntryUnchanged() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set name = rpad(name, sqrt(-1)) where name = 'Doom'");
+      assertThatThrownBy(update::executeStatement)
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028551");
+      assertThat(gameCache.get("g2").getName()).isEqualTo("Doom");
+   }
+
+   @Test
    public void testSetFunctionResultToTemporalFieldRejectedAtParseTime() {
       // upper() declares a String return type; a string cannot be assigned
       // to a temporal field.

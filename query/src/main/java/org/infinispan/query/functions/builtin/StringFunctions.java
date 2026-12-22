@@ -3,8 +3,11 @@ package org.infinispan.query.functions.builtin;
 import static org.infinispan.query.functions.builtin.FunctionArgs.requireArity;
 import static org.infinispan.query.functions.builtin.FunctionArgs.singleValue;
 import static org.infinispan.query.functions.builtin.FunctionArgs.toInt;
+import static org.infinispan.query.functions.builtin.FunctionArgs.toLong;
 
 import java.lang.invoke.MethodHandles;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Locale;
 
@@ -18,6 +21,9 @@ public final class StringFunctions {
 
    private static final Log log = Logger.getMessageLogger(MethodHandles.lookup(), Log.class,
          StringFunctions.class.getName());
+
+   // Bound the result of a single call to at most 2 MiB of UTF-16 data.
+   private static final int MAX_PAD_LENGTH = 1 << 20;
 
    private StringFunctions() {
    }
@@ -91,6 +97,77 @@ public final class StringFunctions {
          } catch (StringIndexOutOfBoundsException e) {
             throw log.substringRangeException(begin, end, str.length());
          }
+      }
+   }
+
+   public static final class LPad implements QueryFunction {
+      @QueryFunctionSignature(args = {Object.class, Number.class}, returns = String.class, category = QueryFunctionSignature.STRING)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         return pad("lpad", args, true);
+      }
+   }
+
+   public static final class RPad implements QueryFunction {
+      @QueryFunctionSignature(args = {Object.class, Number.class}, returns = String.class, category = QueryFunctionSignature.STRING)
+      @Override
+      public Object evaluate(List<Object> args, QueryFunctionContext ctx) {
+         return pad("rpad", args, false);
+      }
+   }
+
+   private static String pad(String name, List<Object> args, boolean left) {
+      requireArity(name, args, 2, 3);
+      Object value = args.get(0);
+      Object length = args.get(1);
+      Object fill = args.size() == 3 ? args.get(2) : " ";
+      if (value == null || length == null || fill == null) {
+         return null;
+      }
+
+      long target = padLength(name, length);
+      if (target <= 0) {
+         return "";
+      }
+
+      String str = String.valueOf(value);
+      String pattern = String.valueOf(fill);
+      int size = str.codePointCount(0, str.length());
+      if (target <= size || pattern.isEmpty()) {
+         int end = target < size ? str.offsetByCodePoints(0, (int) target) : str.length();
+         checkPadLength(name, end);
+         return str.substring(0, end);
+      }
+
+      // Each code point needs at least one UTF-16 unit. Check before narrowing.
+      checkPadLength(name, target);
+      int missing = (int) target - size;
+      int patternSize = pattern.codePointCount(0, pattern.length());
+      int copies = missing / patternSize;
+      int end = pattern.offsetByCodePoints(0, missing % patternSize);
+      checkPadLength(name, str.length() + (long) copies * pattern.length() + end);
+      String padding = pattern.repeat(copies).concat(pattern.substring(0, end));
+      return left ? padding.concat(str) : str.concat(padding);
+   }
+
+   private static long padLength(String name, Object length) {
+      // NaN would silently truncate the value to an empty string.
+      if (length instanceof Double d && !Double.isFinite(d) || length instanceof Float f && !Float.isFinite(f)) {
+         throw log.functionArgumentNotNumberException(name, 2, length.toString());
+      }
+      // Clamp before conversion because BigInteger and BigDecimal can wrap around in longValue().
+      if (length instanceof BigInteger n) {
+         length = new BigDecimal(n);
+      }
+      if (length instanceof BigDecimal n) {
+         length = n.max(BigDecimal.ZERO).min(BigDecimal.valueOf(Long.MAX_VALUE));
+      }
+      return toLong(name, length, 1);
+   }
+
+   private static void checkPadLength(String name, long length) {
+      if (length > MAX_PAD_LENGTH) {
+         throw log.paddingLengthExceededException(name, MAX_PAD_LENGTH);
       }
    }
 

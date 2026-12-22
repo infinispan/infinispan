@@ -106,6 +106,18 @@ public class HotRodCacheQueryExpressions {
 
    @ParameterizedTest
    @ValueSource(booleans = {true, false})
+   public void testSelectPadding(boolean indexed) {
+      RemoteCache<Integer, User> remoteCache = createQueryableCache(SERVERS, indexed, TestDomainSCI.INSTANCE, User.ENTITY_NAME);
+      remoteCache.put(1, createUser1());
+
+      Query<Object[]> query = remoteCache.query("SELECT lpad(name, 6, 'xy'), rpad(surname, 2) FROM sample_domain.User");
+      List<Object[]> rows = query.execute().list();
+      assertThat(rows).hasSize(1);
+      assertThat(rows.get(0)).containsExactly("xyxTom", "Ca");
+   }
+
+   @ParameterizedTest
+   @ValueSource(booleans = {true, false})
    public void testSelectFunctionCallWithParameter(boolean indexed) {
       RemoteCache<Integer, User> remoteCache = createQueryableCache(SERVERS, indexed, TestDomainSCI.INSTANCE, User.ENTITY_NAME);
       remoteCache.put(1, createUser1());
