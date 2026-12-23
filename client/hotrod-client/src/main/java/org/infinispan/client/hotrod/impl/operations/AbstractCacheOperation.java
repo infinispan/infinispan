@@ -36,4 +36,15 @@ public abstract class AbstractCacheOperation<V> extends AbstractHotRodOperation<
    public Configuration getConfiguration() {
       return internalRemoteCache.getRemoteCacheContainer().getConfiguration();
    }
+
+   /**
+    * The timeout to apply to operations which are not bound to a single entry and may therefore take considerably
+    * longer than {@link Configuration#socketTimeout()}.
+    *
+    * @return the timeout in milliseconds.
+    */
+   protected final long longRunningTimeout() {
+      long override = internalRemoteCache.timeoutOverride();
+      return override > 0 ? override : getConfiguration().longRunningOperationTimeout();
+   }
 }

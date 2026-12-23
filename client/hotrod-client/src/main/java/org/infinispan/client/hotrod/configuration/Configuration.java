@@ -14,6 +14,7 @@ import static org.infinispan.client.hotrod.impl.ConfigurationProperties.CLIENT_I
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.CONNECT_TIMEOUT;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.CONTEXT_INITIALIZERS;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.DEFAULT_EXECUTOR_FACTORY_POOL_SIZE;
+import static org.infinispan.client.hotrod.impl.ConfigurationProperties.DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.DNS_RESOLVER_MAX_TTL;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.DNS_RESOLVER_MIN_TTL;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.DNS_RESOLVER_NEGATIVE_TTL;
@@ -22,6 +23,7 @@ import static org.infinispan.client.hotrod.impl.ConfigurationProperties.HASH_FUN
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.JAVA_SERIAL_ALLOWLIST;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.KEY_STORE_FILE_NAME;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.KEY_STORE_PASSWORD;
+import static org.infinispan.client.hotrod.impl.ConfigurationProperties.LONG_RUNNING_OPERATION_TIMEOUT;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.MARSHALLER;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.MAX_RETRIES;
 import static org.infinispan.client.hotrod.impl.ConfigurationProperties.PROTOCOL_VERSION;
@@ -90,6 +92,7 @@ public class Configuration implements org.infinispan.api.configuration.Configura
    private final ProtocolVersion protocolVersion;
    private final List<ServerConfiguration> servers;
    private final int socketTimeout;
+   private final int longRunningOperationTimeout;
    private final SecurityConfiguration security;
    private final boolean tcpNoDelay;
    private final boolean tcpKeepAlive;
@@ -124,6 +127,28 @@ public class Configuration implements org.infinispan.api.configuration.Configura
                         Map<String, RemoteCacheConfiguration> remoteCaches,
                         TransportFactory transportFactory, boolean tracingPropagationEnabled, RemoteCacheManagerMetricsRegistry metricRegistry,
                         int serverFailureTimeout) {
+      this(asyncExecutorFactory, balancingStrategyFactory, classLoader, clientIntelligence, connectionPool,
+            connectionTimeout, consistentHashImpl, dnsResolverMinTTL, dnsResolverMaxTTL, dnsResolverNegativeTTL,
+            forceReturnValues, marshaller, marshallerClass, protocolVersion, servers, socketTimeout,
+            DEFAULT_LONG_RUNNING_OPERATION_TIMEOUT, security, tcpNoDelay, tcpKeepAlive,
+            maxRetries, clusters, serialAllowList, batchSize, transactionTimeout, statistics, features,
+            contextInitializers, remoteCaches, transportFactory, tracingPropagationEnabled, metricRegistry,
+            serverFailureTimeout);
+   }
+
+   public Configuration(ExecutorFactoryConfiguration asyncExecutorFactory, Supplier<FailoverRequestBalancingStrategy> balancingStrategyFactory, ClassLoader classLoader,
+                        ClientIntelligence clientIntelligence, ConnectionPoolConfiguration connectionPool, int connectionTimeout, Class<? extends ConsistentHash>[] consistentHashImpl,
+                        int dnsResolverMinTTL, int dnsResolverMaxTTL, int dnsResolverNegativeTTL,
+                        boolean forceReturnValues,
+                        Marshaller marshaller, Class<? extends Marshaller> marshallerClass,
+                        ProtocolVersion protocolVersion, List<ServerConfiguration> servers, int socketTimeout, int longRunningOperationTimeout, SecurityConfiguration security, boolean tcpNoDelay, boolean tcpKeepAlive,
+                        int maxRetries,
+                        List<ClusterConfiguration> clusters, List<String> serialAllowList, int batchSize, long transactionTimeout,
+                        StatisticsConfiguration statistics, Features features,
+                        List<SerializationContextInitializer> contextInitializers,
+                        Map<String, RemoteCacheConfiguration> remoteCaches,
+                        TransportFactory transportFactory, boolean tracingPropagationEnabled, RemoteCacheManagerMetricsRegistry metricRegistry,
+                        int serverFailureTimeout) {
       this.asyncExecutorFactory = asyncExecutorFactory;
       this.balancingStrategyFactory = balancingStrategyFactory;
       this.maxRetries = maxRetries;
@@ -141,6 +166,7 @@ public class Configuration implements org.infinispan.api.configuration.Configura
       this.protocolVersion = protocolVersion;
       this.servers = List.copyOf(servers);
       this.socketTimeout = socketTimeout;
+      this.longRunningOperationTimeout = longRunningOperationTimeout;
       this.security = security;
       this.tcpNoDelay = tcpNoDelay;
       this.tcpKeepAlive = tcpKeepAlive;
@@ -230,6 +256,18 @@ public class Configuration implements org.infinispan.api.configuration.Configura
 
    public int socketTimeout() {
       return socketTimeout;
+   }
+
+   /**
+    * The timeout applied to operations which are not bound to a single entry, such as
+    * {@link org.infinispan.client.hotrod.RemoteCache#size()}, bulk operations, queries, server tasks and
+    * administrative operations. Their duration grows with the size of the data set, so {@link #socketTimeout()} is
+    * rarely appropriate for them.
+    *
+    * @return the timeout in milliseconds.
+    */
+   public int longRunningOperationTimeout() {
+      return longRunningOperationTimeout;
    }
 
    public SecurityConfiguration security() {
@@ -348,7 +386,7 @@ public class Configuration implements org.infinispan.api.configuration.Configura
             + ",classLoader=" + classLoader + ", clientIntelligence=" + clientIntelligence + ", connectionPool="
             + connectionPool + ", connectionTimeout=" + connectionTimeout + ", consistentHashImpl=" + Arrays.toString(consistentHashImpl) + ", forceReturnValues="
             + forceReturnValues + ", marshallerClass=" + marshallerClass + ", marshaller=" + marshaller + ", protocolVersion="
-            + protocolVersion + ", servers=" + servers + ", socketTimeout=" + socketTimeout + ", security=" + security + ", tcpNoDelay=" + tcpNoDelay + ", tcpKeepAlive=" + tcpKeepAlive
+            + protocolVersion + ", servers=" + servers + ", socketTimeout=" + socketTimeout + ", longRunningOperationTimeout=" + longRunningOperationTimeout + ", security=" + security + ", tcpNoDelay=" + tcpNoDelay + ", tcpKeepAlive=" + tcpKeepAlive
             + ", maxRetries=" + maxRetries
             + ", serialAllowList=" + serialAllowList
             + ", batchSize=" + batchSize
@@ -383,6 +421,7 @@ public class Configuration implements org.infinispan.api.configuration.Configura
       properties.setProperty(MARSHALLER, marshallerClass().getName());
       properties.setProperty(PROTOCOL_VERSION, version().toString());
       properties.setProperty(SO_TIMEOUT, socketTimeout());
+      properties.setProperty(LONG_RUNNING_OPERATION_TIMEOUT, longRunningOperationTimeout());
       properties.setProperty(TCP_NO_DELAY, tcpNoDelay());
       properties.setProperty(TCP_KEEP_ALIVE, tcpKeepAlive());
       properties.setProperty(MAX_RETRIES, maxRetries());

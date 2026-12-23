@@ -39,14 +39,32 @@ public class RemoteCacheManagerAdminImpl implements RemoteCacheManagerAdmin {
    private final OperationDispatcher operationDispatcher;
    private final EnumSet<AdminFlag> flags;
    private final Consumer<String> remover;
+   // 0 when no withTimeout(...) override is installed
+   private final long timeoutOverride;
 
    public RemoteCacheManagerAdminImpl(RemoteCacheManager cacheManager, ManagerOperationsFactory operationsFactory,
                                       OperationDispatcher operationDispatcher, EnumSet<AdminFlag> flags, Consumer<String> remover) {
+      this(cacheManager, operationsFactory, operationDispatcher, flags, remover, 0);
+   }
+
+   private RemoteCacheManagerAdminImpl(RemoteCacheManager cacheManager, ManagerOperationsFactory operationsFactory,
+                                       OperationDispatcher operationDispatcher, EnumSet<AdminFlag> flags,
+                                       Consumer<String> remover, long timeoutOverride) {
       this.cacheManager = cacheManager;
       this.operationsFactory = operationsFactory;
       this.operationDispatcher = operationDispatcher;
       this.flags = flags;
       this.remover = remover;
+      this.timeoutOverride = timeoutOverride;
+   }
+
+   @Override
+   public RemoteCacheManagerAdmin withTimeout(long timeout, TimeUnit timeUnit) {
+      long millis = timeUnit.toMillis(timeout);
+      if (millis <= 0) {
+         throw new IllegalArgumentException("Timeout must be greater than zero");
+      }
+      return new RemoteCacheManagerAdminImpl(cacheManager, operationsFactory, operationDispatcher, flags, remover, millis);
    }
 
    @Override
@@ -172,7 +190,7 @@ public class RemoteCacheManagerAdminImpl implements RemoteCacheManagerAdmin {
       params.put(CACHE_NAME, string(name));
       if (configuration != null) params.put(CACHE_CONFIGURATION, string(configuration.toStringConfiguration(name)));
       if (flags != null && !flags.isEmpty()) params.put(FLAGS, flags(flags));
-      operationDispatcher.await(operationDispatcher.execute(operationsFactory.executeOperation("@@template@create", params)));
+      operationDispatcher.await(operationDispatcher.execute(adminOperation("@@template@create", params)));
    }
 
    @Override
@@ -180,7 +198,7 @@ public class RemoteCacheManagerAdminImpl implements RemoteCacheManagerAdmin {
       Map<String, byte[]> params = new HashMap<>(2);
       params.put(CACHE_NAME, string(name));
       if (flags != null && !flags.isEmpty()) params.put(FLAGS, flags(flags));
-      operationDispatcher.await(operationDispatcher.execute(operationsFactory.executeOperation("@@template@remove", params)));
+      operationDispatcher.await(operationDispatcher.execute(adminOperation("@@template@remove", params)));
    }
 
    @Override
@@ -191,7 +209,7 @@ public class RemoteCacheManagerAdminImpl implements RemoteCacheManagerAdmin {
       if (flags != null && !flags.isEmpty()) {
          params.put(FLAGS, flags(flags));
       }
-      operationDispatcher.await(operationDispatcher.execute(operationsFactory.executeOperation("@@cache@assignAlias", params)));
+      operationDispatcher.await(operationDispatcher.execute(adminOperation("@@cache@assignAlias", params)));
    }
 
    @Override
@@ -209,7 +227,17 @@ public class RemoteCacheManagerAdminImpl implements RemoteCacheManagerAdmin {
    }
 
    private CompletionStage<String> submitOperation(String name, String operation, Map<String, byte[]> params) {
-      HotRodOperation<String> op = operationsFactory.executeOperation(operation, params);
-      return operationDispatcher.executeOnSingleAddress(op, operationDispatcher.addressForCache(name));
+      return operationDispatcher.executeOnSingleAddress(adminOperation(operation, params), operationDispatcher.addressForCache(name));
+   }
+
+   /**
+    * Administrative operations may involve the whole cluster and the whole data set, so they are given the long
+    * running operation timeout rather than the socket timeout.
+    */
+   private HotRodOperation<String> adminOperation(String operation, Map<String, byte[]> params) {
+      long timeout = timeoutOverride > 0
+            ? timeoutOverride
+            : cacheManager.getConfiguration().longRunningOperationTimeout();
+      return new TimeoutHotRodOperation<>(operationsFactory.executeOperation(operation, params), timeout);
    }
 }
