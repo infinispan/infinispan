@@ -187,6 +187,21 @@ public class EncoderCache<K, V> extends AbstractDelegatingAdvancedCache<K, V> {
    }
 
    @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      return cache.putForExternalReadAsync(keyToStorage(key), valueToStorage(value));
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit unit) {
+      return cache.putForExternalReadAsync(keyToStorage(key), valueToStorage(value), lifespan, unit);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit) {
+      return cache.putForExternalReadAsync(keyToStorage(key), valueToStorage(value), lifespan, lifespanUnit, maxIdle, maxIdleUnit);
+   }
+
+   @Override
    public void evict(K key) {
       cache.evict(keyToStorage(key));
    }
@@ -507,6 +522,11 @@ public class EncoderCache<K, V> extends AbstractDelegatingAdvancedCache<K, V> {
    @Override
    public void putForExternalRead(K key, V value, Metadata metadata) {
       cache.putForExternalRead(keyToStorage(key), valueToStorage(value), metadata);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      return cache.putForExternalReadAsync(keyToStorage(key), valueToStorage(value), metadata);
    }
 
    @Override

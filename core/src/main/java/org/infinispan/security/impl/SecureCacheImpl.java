@@ -409,6 +409,30 @@ public final class SecureCacheImpl<K, V> extends AbstractDelegatingAdvancedCache
    }
 
    @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      authzManager.checkPermission(subject, writePermission);
+      return delegate.putForExternalReadAsync(key, value);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      authzManager.checkPermission(subject, writePermission);
+      return delegate.putForExternalReadAsync(key, value, metadata);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit unit) {
+      authzManager.checkPermission(subject, writePermission);
+      return delegate.putForExternalReadAsync(key, value, lifespan, unit);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit) {
+      authzManager.checkPermission(subject, writePermission);
+      return delegate.putForExternalReadAsync(key, value, lifespan, lifespanUnit, maxIdle, maxIdleUnit);
+   }
+
+   @Override
    public V compute(K key, BiFunction<? super K, ? super V, ? extends V> remappingFunction) {
       authzManager.checkPermission(subject, writePermission);
       return delegate.compute(key, remappingFunction);
