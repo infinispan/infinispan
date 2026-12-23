@@ -80,10 +80,17 @@ public class HotRodPrimaryNearCacheTopologyCoalescingTest extends HotRodMultiNod
          }
          assertFalse(expected.isEmpty(), "The segments must be distributed over both members");
 
-         // The registration snapshot has to be written before the channel is blocked
-         eventually(() -> TestingUtil.extractField(sender, "pendingConsistentHash") == null);
-         eventually(() -> pendingTopology.get() == null);
-         int lastSent = (int) TestingUtil.extractField(sender, "lastSentSequence");
+         // Wait for registration and event publication under the sender's lock before blocking the channel.
+         eventually(() -> {
+            synchronized (sender) {
+               return (int) TestingUtil.extractField(sender, "lastSentSequence") == topologyId &&
+                     TestingUtil.extractField(sender, "pendingConsistentHash") == null && pendingTopology.get() == null;
+            }
+         });
+         int lastSent;
+         synchronized (sender) {
+            lastSent = (int) TestingUtil.extractField(sender, "lastSentSequence");
+         }
 
          Channel channel = ch;
          channel.config().setWriteBufferWaterMark(new WriteBufferWaterMark(1, 2));
