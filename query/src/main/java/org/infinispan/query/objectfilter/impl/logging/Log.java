@@ -197,4 +197,10 @@ public interface Log extends BasicLogger {
 
    @Message(id = 28558, value = "Function already registered: %s")
    IllegalArgumentException functionAlreadyRegisteredException(String name);
+
+   @Message(id = 28559, value = "split_part: field position must not be zero")
+   IllegalArgumentException splitPartFieldPositionZeroException();
+
+   @Message(id = 28560, value = "repeat: result length %d exceeds maximum allowed length %d")
+   IllegalArgumentException repeatResultTooLargeException(long length, int maxLength);
 }

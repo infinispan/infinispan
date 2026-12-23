@@ -196,6 +196,38 @@ public class SelectFunctionCallTest extends SingleCacheManagerTest {
       assertThat(((Object[]) results.get(0))[0]).isEqualTo("Puzzle classic with blocks");
    }
 
+   @Test
+   public void testPriorityOneStringFunctionsIndexed() {
+      Query<Object> query = indexedCache.query(
+            "select strpos(description, 'game'), left(name, 3), right(name, 3), split_part(description, ' ', 2), repeat(left(name, 2), 2), reverse(name) from "
+                  + Game.ENTITY_NAME + " where name = 'Tetris'");
+      List<Object> results = query.list();
+      assertThat(results).hasSize(1);
+      Object[] row = (Object[]) results.get(0);
+      assertThat(row[0]).isEqualTo(8);
+      assertThat(row[1]).isEqualTo("Tet");
+      assertThat(row[2]).isEqualTo("ris");
+      assertThat(row[3]).isEqualTo("game");
+      assertThat(row[4]).isEqualTo("TeTe");
+      assertThat(row[5]).isEqualTo("sirteT");
+   }
+
+   @Test
+   public void testPriorityOneStringFunctionsNonIndexed() {
+      Query<Object> query = nonIndexedCache.query(
+            "select strpos(name, 'oo'), left(name, -1), right(name, -1), split_part(description, ' ', -1), repeat(name, 2), reverse(name) from "
+                  + Game.ENTITY_NAME + " where name = 'Doom'");
+      List<Object> results = query.list();
+      assertThat(results).hasSize(1);
+      Object[] row = (Object[]) results.get(0);
+      assertThat(row[0]).isEqualTo(2);
+      assertThat(row[1]).isEqualTo("Doo");
+      assertThat(row[2]).isEqualTo("oom");
+      assertThat(row[3]).isEqualTo("classic");
+      assertThat(row[4]).isEqualTo("DoomDoom");
+      assertThat(row[5]).isEqualTo("mooD");
+   }
+
    // --- Non-indexed path tests ---
 
    @Test

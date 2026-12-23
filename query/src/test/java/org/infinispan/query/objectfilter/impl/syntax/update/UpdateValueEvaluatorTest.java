@@ -248,7 +248,8 @@ public class UpdateValueEvaluatorTest {
       QueryFunctionRegistry reg = QueryFunctionRegistry.standard();
       assertThat(reg.names()).contains("abs", "round", "floor", "ceil", "min", "max",
             "divide", "power", "sqrt", "concat", "upper", "lower", "trim", "length", "substring",
-            "replace", "adddays", "addhours", "addminutes", "addmonths", "addyears",
+            "replace", "strpos", "left", "right", "split_part", "repeat", "reverse",
+            "adddays", "addhours", "addminutes", "addmonths", "addyears",
             "dateadd", "tolong", "todouble", "tostring");
    }
 
@@ -486,6 +487,221 @@ public class UpdateValueEvaluatorTest {
       FunctionCallUpdateValueExpr expr = new FunctionCallUpdateValueExpr("concat",
             Arrays.asList("a", null, "b"));
       assertThat(expr.evaluate(ctx(null, Map.of()))).isNull();
+   }
+
+   public void testFunctionStrpos() {
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of("high", "ig")).evaluate(ctx(null, Map.of())))
+            .isEqualTo(2);
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of("high", "xyz")).evaluate(ctx(null, Map.of())))
+            .isEqualTo(0);
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of("high", "")).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1);
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of("", "")).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1);
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of("", "a")).evaluate(ctx(null, Map.of())))
+            .isEqualTo(0);
+      assertThat(new FunctionCallUpdateValueExpr("strpos", List.of(12345L, 34L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(3);
+   }
+
+   public void testFunctionStrposNullAndArity() {
+      assertThat(new FunctionCallUpdateValueExpr("strpos", Arrays.asList(null, "a")).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("strpos", Arrays.asList("abc", null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("strpos", List.of("abc")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 2 argument");
+   }
+
+   public void testFunctionLeft() {
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("ab");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", 0L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", 10L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abcde");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abc");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", -5L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", -10L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", Long.MAX_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abcde");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("abcde", Long.MIN_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("left", List.of("", 3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+   }
+
+   public void testFunctionLeftNullAndErrors() {
+      assertThat(new FunctionCallUpdateValueExpr("left", Arrays.asList(null, 2L)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("left", Arrays.asList("abc", null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("left", List.of("abc", "nan")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("must be a number");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("left", List.of("abc")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 2 argument");
+   }
+
+   public void testFunctionRight() {
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("de");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", 0L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", 10L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abcde");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("cde");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", -5L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", -10L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", Long.MAX_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abcde");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("abcde", Long.MIN_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("right", List.of("", 3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+   }
+
+   public void testFunctionRightNullAndErrors() {
+      assertThat(new FunctionCallUpdateValueExpr("right", Arrays.asList(null, 2L)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("right", Arrays.asList("abc", null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("right", List.of("abc", "nan")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("must be a number");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("right", List.of("abc")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 2 argument");
+   }
+
+   public void testFunctionSplitPart() {
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", 1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abc");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("def");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", 3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("ghi");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", 4L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", -1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("ghi");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("def");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", -3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abc");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc~@~def~@~ghi", "~@~", -4L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      // Literal regex metacharacters and empty/trailing segments
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a.b.c", ".", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("b");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,,c", ",", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,b,", ",", 3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,b,", ",", -1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,b,", ",", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("b");
+      // Empty delimiter treats the entire string as one field (PostgreSQL behavior)
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc", "", 1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abc");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc", "", -1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("abc");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc", "", 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("abc", "", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      // Overlapping delimiters follow left-to-right non-overlapping splitting
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("aaa", "aa", -1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("a");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("aaa", "aa", -2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      // Extreme long positions do not overflow
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,b", ",", Long.MAX_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("split_part", List.of("a,b", ",", Long.MIN_VALUE)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+   }
+
+   public void testFunctionSplitPartNullAndErrors() {
+      assertThat(new FunctionCallUpdateValueExpr("split_part", Arrays.asList(null, ",", 1L)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("split_part", Arrays.asList("a,b", null, 1L)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("split_part", Arrays.asList("a,b", ",", null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("split_part", List.of("a,b", ",", 0L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028559");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("split_part", List.of("a,b", ",", "nan")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("must be a number");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("split_part", List.of("a,b", ",")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 3 argument");
+   }
+
+   public void testFunctionRepeat() {
+      assertThat(new FunctionCallUpdateValueExpr("repeat", List.of("Pg", 4L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("PgPgPgPg");
+      assertThat(new FunctionCallUpdateValueExpr("repeat", List.of("Pg", 1L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("Pg");
+      assertThat(new FunctionCallUpdateValueExpr("repeat", List.of("Pg", 0L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("repeat", List.of("Pg", -3L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("repeat", List.of("", 1_000_000_000L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+   }
+
+   public void testFunctionRepeatNullAndErrors() {
+      assertThat(new FunctionCallUpdateValueExpr("repeat", Arrays.asList(null, 3L)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThat(new FunctionCallUpdateValueExpr("repeat", Arrays.asList("a", null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("repeat", List.of("ab", 1_000_000L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028560");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("repeat", List.of("ab", Long.MAX_VALUE)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028560");
+      String oversized = "a".repeat((1 << 20) + 1);
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("repeat", List.of(oversized, 1L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("ISPN028560");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("repeat", List.of("a", "nan")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("must be a number");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("repeat", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 2 argument");
+   }
+
+   public void testFunctionReverse() {
+      assertThat(new FunctionCallUpdateValueExpr("reverse", List.of("abcde")).evaluate(ctx(null, Map.of())))
+            .isEqualTo("edcba");
+      assertThat(new FunctionCallUpdateValueExpr("reverse", List.of("")).evaluate(ctx(null, Map.of())))
+            .isEqualTo("");
+      assertThat(new FunctionCallUpdateValueExpr("reverse", List.of("a\uD83D\uDE00b")).evaluate(ctx(null, Map.of())))
+            .isEqualTo("b\uD83D\uDE00a");
+      assertThat(new FunctionCallUpdateValueExpr("reverse", List.of(12345L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo("54321");
+   }
+
+   public void testFunctionReverseNullAndArity() {
+      assertThat(new FunctionCallUpdateValueExpr("reverse", Collections.singletonList(null)).evaluate(ctx(null, Map.of())))
+            .isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("reverse", List.of("a", "b")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 1 argument");
    }
 
    // --- Date function coverage ---
