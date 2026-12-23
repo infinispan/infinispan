@@ -174,6 +174,8 @@ public final class QueryFunctionRegistry {
       f.put("addmonths", new DateFunctions.AddMonths());
       f.put("addyears", new DateFunctions.AddYears());
       f.put("dateadd", new DateFunctions.DateAdd());
+      f.put("extract", new DateFunctions.Extract());
+      f.put("date_trunc", new DateFunctions.DateTrunc());
 
       // conversion
       f.put("tolong", new ConversionFunctions.ToLong());

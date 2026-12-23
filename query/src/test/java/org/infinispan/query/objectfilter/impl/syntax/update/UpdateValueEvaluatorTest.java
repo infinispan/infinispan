@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.util.Arrays;
@@ -14,6 +16,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 import org.infinispan.query.functions.QueryFunctionContext;
 import org.infinispan.query.objectfilter.impl.syntax.ConstantValueExpr;
@@ -609,6 +612,171 @@ public class UpdateValueEvaluatorTest {
       assertThatThrownBy(() -> expr.evaluate(ctx(null, Map.of())))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("unknown unit");
+   }
+
+   // --- extract / date_trunc coverage ---
+
+   private Object call(String function, Object... args) {
+      return new FunctionCallUpdateValueExpr(function, Arrays.asList(args)).evaluate(ctx(null, Map.of()));
+   }
+
+   public void testFunctionExtractEachField() {
+      LocalDateTime ts = LocalDateTime.of(2024, 8, 15, 13, 45, 30, 123_000_000);
+      assertThat(call("extract", "YEAR", ts)).isEqualTo(2024L);
+      assertThat(call("extract", "MONTH", ts)).isEqualTo(8L);
+      assertThat(call("extract", "DAY", ts)).isEqualTo(15L);
+      assertThat(call("extract", "HOUR", ts)).isEqualTo(13L);
+      assertThat(call("extract", "MINUTE", ts)).isEqualTo(45L);
+      assertThat(call("extract", "SECOND", ts)).isEqualTo(30L);
+   }
+
+   public void testFunctionExtractFieldIsCaseInsensitiveAndAcceptsPlural() {
+      LocalDate date = LocalDate.of(2024, 8, 15);
+      assertThat(call("extract", "year", date)).isEqualTo(2024L);
+      assertThat(call("extract", "Months", date)).isEqualTo(8L);
+      assertThat(call("EXTRACT", "days", date)).isEqualTo(15L);
+   }
+
+   public void testFunctionExtractReadsInstantDateAndMillisInUtc() {
+      // 2024-08-15T23:30:00Z is already 16 August in time zones east of UTC: the result must not depend on the JVM zone.
+      Instant instant = Instant.parse("2024-08-15T23:30:00Z");
+      assertThat(call("extract", "DAY", instant)).isEqualTo(15L);
+      assertThat(call("extract", "HOUR", instant)).isEqualTo(23L);
+      assertThat(call("extract", "DAY", Date.from(instant))).isEqualTo(15L);
+      assertThat(call("extract", "HOUR", instant.toEpochMilli())).isEqualTo(23L);
+   }
+
+   public void testFunctionExtractUsesTheZoneOfZonedValuesAndCalendars() {
+      ZonedDateTime kolkata = ZonedDateTime.of(2024, 8, 16, 5, 0, 0, 0, ZoneId.of("Asia/Kolkata"));
+      assertThat(call("extract", "DAY", kolkata)).isEqualTo(16L);
+      assertThat(call("extract", "HOUR", kolkata)).isEqualTo(5L);
+
+      Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"));
+      calendar.setTimeInMillis(kolkata.toInstant().toEpochMilli());
+      assertThat(call("extract", "DAY", calendar)).isEqualTo(16L);
+      assertThat(call("extract", "HOUR", calendar)).isEqualTo(5L);
+   }
+
+   public void testFunctionExtractNull() {
+      assertThat(call("extract", null, LocalDate.of(2024, 8, 15))).isNull();
+      assertThat(call("extract", "YEAR", null)).isNull();
+   }
+
+   public void testFunctionExtractUnknownField() {
+      assertThatThrownBy(() -> call("extract", "CENTURY", LocalDate.of(2024, 8, 15)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("extract")
+            .hasMessageContaining("unknown unit 'CENTURY'");
+   }
+
+   public void testFunctionExtractFieldTheValueDoesNotHave() {
+      assertThatThrownBy(() -> call("extract", "HOUR", LocalDate.of(2024, 8, 15)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("cannot apply unit HOUR to a LocalDate");
+      assertThatThrownBy(() -> call("extract", "YEAR", LocalTime.of(13, 45)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("cannot apply unit YEAR to a LocalTime");
+   }
+
+   public void testFunctionExtractWrongType() {
+      assertThatThrownBy(() -> call("extract", "YEAR", "2024-08-15"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects a date/time argument");
+   }
+
+   public void testFunctionExtractArity() {
+      assertThatThrownBy(() -> call("extract", "YEAR"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects 2 argument(s) but got 1");
+   }
+
+   public void testFunctionDateTruncEachUnit() {
+      // Thursday 15 August 2024
+      LocalDateTime ts = LocalDateTime.of(2024, 8, 15, 13, 45, 30, 123_000_000);
+      assertThat(call("date_trunc", "SECOND", ts)).isEqualTo(LocalDateTime.of(2024, 8, 15, 13, 45, 30));
+      assertThat(call("date_trunc", "MINUTE", ts)).isEqualTo(LocalDateTime.of(2024, 8, 15, 13, 45));
+      assertThat(call("date_trunc", "HOUR", ts)).isEqualTo(LocalDateTime.of(2024, 8, 15, 13, 0));
+      assertThat(call("date_trunc", "DAY", ts)).isEqualTo(LocalDateTime.of(2024, 8, 15, 0, 0));
+      assertThat(call("date_trunc", "WEEK", ts)).isEqualTo(LocalDateTime.of(2024, 8, 12, 0, 0));
+      assertThat(call("date_trunc", "MONTH", ts)).isEqualTo(LocalDateTime.of(2024, 8, 1, 0, 0));
+      assertThat(call("date_trunc", "QUARTER", ts)).isEqualTo(LocalDateTime.of(2024, 7, 1, 0, 0));
+      assertThat(call("date_trunc", "YEAR", ts)).isEqualTo(LocalDateTime.of(2024, 1, 1, 0, 0));
+   }
+
+   public void testFunctionDateTruncWeekStartsOnMondayAcrossAYearBoundary() {
+      // Wednesday 1 January 2020 belongs to the ISO week that starts on Monday 30 December 2019.
+      assertThat(call("date_trunc", "week", LocalDate.of(2020, 1, 1))).isEqualTo(LocalDate.of(2019, 12, 30));
+      // A Monday is already the start of its week.
+      assertThat(call("date_trunc", "weeks", LocalDate.of(2024, 8, 12))).isEqualTo(LocalDate.of(2024, 8, 12));
+   }
+
+   public void testFunctionDateTruncQuarterBoundaries() {
+      assertThat(call("date_trunc", "QUARTER", LocalDate.of(2024, 3, 31))).isEqualTo(LocalDate.of(2024, 1, 1));
+      assertThat(call("date_trunc", "QUARTER", LocalDate.of(2024, 4, 1))).isEqualTo(LocalDate.of(2024, 4, 1));
+      assertThat(call("date_trunc", "QUARTER", LocalDate.of(2024, 12, 31))).isEqualTo(LocalDate.of(2024, 10, 1));
+   }
+
+   public void testFunctionDateTruncKeepsTheArgumentType() {
+      Instant instant = Instant.parse("2024-08-15T23:30:00Z");
+      Instant day = Instant.parse("2024-08-15T00:00:00Z");
+
+      assertThat(call("date_trunc", "DAY", instant)).isEqualTo(day);
+
+      Object date = call("date_trunc", "DAY", Date.from(instant));
+      assertThat(date).isInstanceOf(Date.class);
+      assertThat(((Date) date).getTime()).isEqualTo(day.toEpochMilli());
+
+      assertThat(call("date_trunc", "DAY", instant.toEpochMilli())).isEqualTo(day.toEpochMilli());
+
+      ZonedDateTime kolkata = ZonedDateTime.of(2024, 8, 16, 5, 0, 0, 0, ZoneId.of("Asia/Kolkata"));
+      assertThat(call("date_trunc", "DAY", kolkata))
+            .isEqualTo(ZonedDateTime.of(2024, 8, 16, 0, 0, 0, 0, ZoneId.of("Asia/Kolkata")));
+
+      LocalTime time = LocalTime.of(13, 45, 30);
+      assertThat(call("date_trunc", "HOUR", time)).isEqualTo(LocalTime.of(13, 0));
+   }
+
+   public void testFunctionDateTruncCalendarUsesItsOwnZoneAndIsNotModified() {
+      Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"));
+      calendar.clear();
+      calendar.set(2024, Calendar.AUGUST, 16, 5, 0, 0);
+      long before = calendar.getTimeInMillis();
+
+      Object result = call("date_trunc", "DAY", calendar);
+
+      assertThat(result).isInstanceOf(Calendar.class).isNotSameAs(calendar);
+      Calendar truncated = (Calendar) result;
+      assertThat(truncated.getTimeZone()).isEqualTo(calendar.getTimeZone());
+      assertThat(truncated.get(Calendar.DAY_OF_MONTH)).isEqualTo(16);
+      assertThat(truncated.get(Calendar.HOUR_OF_DAY)).isZero();
+      assertThat(calendar.getTimeInMillis()).isEqualTo(before);
+   }
+
+   public void testFunctionDateTruncNull() {
+      assertThat(call("date_trunc", null, LocalDate.of(2024, 8, 15))).isNull();
+      assertThat(call("date_trunc", "DAY", null)).isNull();
+   }
+
+   public void testFunctionDateTruncUnknownUnit() {
+      assertThatThrownBy(() -> call("date_trunc", "DECADE", LocalDate.of(2024, 8, 15)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("date_trunc")
+            .hasMessageContaining("unknown unit 'DECADE'");
+   }
+
+   public void testFunctionDateTruncUnitTheValueDoesNotHave() {
+      assertThatThrownBy(() -> call("date_trunc", "HOUR", LocalDate.of(2024, 8, 15)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("cannot apply unit HOUR to a LocalDate");
+      assertThatThrownBy(() -> call("date_trunc", "DAY", LocalTime.of(13, 45)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("cannot apply unit DAY to a LocalTime");
+   }
+
+   public void testFunctionDateTruncWrongType() {
+      assertThatThrownBy(() -> call("date_trunc", "DAY", "2024-08-15"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("expects a date/time argument");
    }
 
    // --- Conversion function coverage ---
