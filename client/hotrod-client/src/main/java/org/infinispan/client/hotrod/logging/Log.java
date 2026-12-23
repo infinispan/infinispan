@@ -487,4 +487,7 @@ public interface Log extends BasicLogger {
    @Message(value = "Primary listener operation queue failed", id = 4134)
    void primaryListenerOperationQueueFailed(@Cause Throwable cause);
 
+   @Message(value = "Invalid long_running_operation_timeout (value=%s). Value should be greater than zero.", id = 4135)
+   CacheConfigurationException invalidLongRunningOperationTimeout(long longRunningOperationTimeout);
+
 }

@@ -1,9 +1,11 @@
 package org.infinispan.client.hotrod;
 
 
+import java.time.Duration;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Flow;
 import java.util.stream.Collectors;
 
@@ -55,6 +57,14 @@ final class HotRodSyncCache<K, V> implements SyncCache<K, V> {
       return single.blockingGet();
    }
 
+   /**
+    * Blocks for the result, letting the dispatcher know about any explicit timeout carried by {@code options} so that
+    * the blocking wait does not expire before the operation itself times out.
+    */
+   private <E> E await(CompletionStage<E> cs, CacheOptions options) {
+      return dispatcher.await(cs, options.timeout().map(Duration::toMillis).orElse(0L));
+   }
+
    @Override
    public String name() {
       return remoteCache.getName();
@@ -72,52 +82,52 @@ final class HotRodSyncCache<K, V> implements SyncCache<K, V> {
 
    @Override
    public CacheEntry<K, V> getEntry(K key, CacheOptions options) {
-      return dispatcher.await(remoteCache.getEntry(key, options));
+      return await(remoteCache.getEntry(key, options), options);
    }
 
    @Override
    public CacheEntry<K, V> put(K key, V value, CacheWriteOptions options) {
-      return dispatcher.await(remoteCache.put(key, value, options));
+      return await(remoteCache.put(key, value, options), options);
    }
 
    @Override
    public void set(K key, V value, CacheWriteOptions options) {
-      dispatcher.await(remoteCache.set(key, value, options));
+      await(remoteCache.set(key, value, options), options);
    }
 
    @Override
    public CacheEntry<K, V> putIfAbsent(K key, V value, CacheWriteOptions options) {
-      return dispatcher.await(remoteCache.putIfAbsent(key, value, options));
+      return await(remoteCache.putIfAbsent(key, value, options), options);
    }
 
    @Override
    public boolean setIfAbsent(K key, V value, CacheWriteOptions options) {
-      return dispatcher.await(remoteCache.setIfAbsent(key, value, options));
+      return await(remoteCache.setIfAbsent(key, value, options), options);
    }
 
    @Override
    public boolean replace(K key, V value, CacheEntryVersion version, CacheWriteOptions options) {
-      return dispatcher.await(remoteCache.replace(key, value, version, options));
+      return await(remoteCache.replace(key, value, version, options), options);
    }
 
    @Override
    public CacheEntry<K, V> getOrReplaceEntry(K key, V value, CacheEntryVersion version, CacheWriteOptions options) {
-      return dispatcher.await(remoteCache.getOrReplaceEntry(key, value, version, options));
+      return await(remoteCache.getOrReplaceEntry(key, value, version, options), options);
    }
 
    @Override
    public boolean remove(K key, CacheOptions options) {
-      return dispatcher.await(remoteCache.remove(key, options));
+      return await(remoteCache.remove(key, options), options);
    }
 
    @Override
    public boolean remove(K key, CacheEntryVersion version, CacheOptions options) {
-      return dispatcher.await(remoteCache.remove(key, version, options));
+      return await(remoteCache.remove(key, version, options), options);
    }
 
    @Override
    public CacheEntry<K, V> getAndRemove(K key, CacheOptions options) {
-      return dispatcher.await(remoteCache.getAndRemove(key, options));
+      return await(remoteCache.getAndRemove(key, options), options);
    }
 
    @Override
@@ -155,7 +165,7 @@ final class HotRodSyncCache<K, V> implements SyncCache<K, V> {
 
    @Override
    public void putAll(Map<K, V> entries, CacheWriteOptions options) {
-      dispatcher.await(remoteCache.putAll(entries, options));
+      await(remoteCache.putAll(entries, options), options);
    }
 
    @Override
@@ -184,12 +194,12 @@ final class HotRodSyncCache<K, V> implements SyncCache<K, V> {
 
    @Override
    public long estimateSize(CacheOptions options) {
-      return dispatcher.await(remoteCache.estimateSize(options));
+      return await(remoteCache.estimateSize(options), options);
    }
 
    @Override
    public void clear(CacheOptions options) {
-      dispatcher.await(remoteCache.clear(options));
+      await(remoteCache.clear(options), options);
    }
 
    @Override
