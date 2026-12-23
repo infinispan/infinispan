@@ -99,7 +99,7 @@ public class MagicKey implements Serializable {
       if (segment < 0) {
          throw new IllegalStateException("Could not find any segment owned by " + primaryOwner + ", "
                + Arrays.toString(backupOwners) + ", primary segments: " + segments(primaryOwner)
-               + ", backup segments: " + Stream.of(backupOwners).collect(Collectors.toMap(Function.identity(), this::segments)));
+               + ", primary segments of backup owners: " + Stream.of(backupOwners).collect(Collectors.toMap(Function.identity(), this::segments)));
       }
       hashcode = getHashCodeForSegment(cacheTopology, segment);
       unique = counter.getAndIncrement();
