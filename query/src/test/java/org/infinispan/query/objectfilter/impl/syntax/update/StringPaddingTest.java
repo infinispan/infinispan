@@ -94,6 +94,16 @@ public class StringPaddingTest {
    }
 
    @Test
+   public void testPartialFillAtOutputLimit() {
+      int limit = 1 << 20;
+      // Only the first code point of the fill is needed. It occupies two UTF-16 units.
+      String text = "a".repeat(limit - 2);
+      assertThat(evaluate("rpad", text, limit - 1, "🚀x")).isEqualTo(text + "🚀");
+      assertThatThrownBy(() -> evaluate("lpad", text + "a", limit, "🚀x"))
+            .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("ISPN028563");
+   }
+
+   @Test
    public void testWidthCannotWrap() {
       BigInteger wide = BigInteger.ONE.shiftLeft(64).add(BigInteger.TWO);
       BigInteger negative = BigInteger.TWO.subtract(BigInteger.ONE.shiftLeft(64));
