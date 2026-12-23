@@ -36,12 +36,14 @@ public class BasicAuthenticator extends HttpAuthenticator {
       HttpRequest request = response.request();
       List<String> authorization = request.headers().allValues(WWW_AUTH_RESP);
       if (authzValue == null
-            || (!authorization.isEmpty() && authorization.get(0).startsWith("Basic"))
+            || authorization.stream().anyMatch(v -> v.startsWith("Basic"))
             || !context.tryAttempt(this, 1)) {
          // We have already attempted to authenticate, fail
          return CompletableFuture.completedFuture(Optional.empty());
       }
-      HttpRequest.Builder newRequest = copyRequest(request, (n, v) -> true).header(WWW_AUTH_RESP, authzValue);
+      // Strip old Authorization headers to prevent accumulation and stale Digest confusion
+      HttpRequest.Builder newRequest = copyRequest(request, (n, v) -> !n.equalsIgnoreCase(WWW_AUTH_RESP))
+            .header(WWW_AUTH_RESP, authzValue);
       return client.sendAsync(newRequest.build(), (HttpResponse.BodyHandler<T>) bodyHandler).thenApply(Optional::of);
    }
 
