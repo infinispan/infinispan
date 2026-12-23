@@ -2,6 +2,7 @@ package org.infinispan.persistence.jdbc.stringbased;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -19,13 +20,17 @@ import org.infinispan.configuration.cache.PersistenceConfigurationBuilder;
 import org.infinispan.configuration.cache.StoreConfigurationBuilder;
 import org.infinispan.container.impl.InternalDataContainer;
 import org.infinispan.distribution.BaseDistStoreTest;
+import org.infinispan.expiration.impl.InternalExpirationManager;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.persistence.jdbc.UnitTestDatabaseManager;
 import org.infinispan.persistence.jdbc.common.connectionfactory.ConnectionFactory;
 import org.infinispan.persistence.jdbc.configuration.JdbcStringBasedStoreConfigurationBuilder;
 import org.infinispan.persistence.manager.PersistenceManager;
+import org.infinispan.persistence.spi.MarshallableEntry;
 import org.infinispan.test.TestingUtil;
 import org.testng.annotations.Test;
+
+import io.reactivex.rxjava3.processors.UnicastProcessor;
 
 @Test(groups = "functional", testName = "persistence.jdbc.JdbcStringBasedClusterTest")
 public class JdbcStringBasedClusterTest extends BaseDistStoreTest<Integer, String, JdbcStringBasedClusterTest> {
@@ -62,6 +67,49 @@ public class JdbcStringBasedClusterTest extends BaseDistStoreTest<Integer, Strin
       UnitTestDatabaseManager.buildTableManipulation(storeBuilder.table());
 
       return storeBuilder;
+   }
+
+   public void testRefreshAfterPurgeDelete() throws SQLException {
+      assertRefreshAfterPurgeDelete(TimeUnit.MINUTES.toMillis(10));
+   }
+
+   public void testImmortalRefreshAfterPurgeDelete() throws SQLException {
+      assertRefreshAfterPurgeDelete(-1);
+   }
+
+   private void assertRefreshAfterPurgeDelete(long refreshedLifespan) throws SQLException {
+      Cache<String, String> cacheToUse = cache(0, cacheName);
+      long lifespan = TimeUnit.MINUTES.toMillis(10);
+      cacheToUse.put("refresh", "value", lifespan, TimeUnit.MILLISECONDS);
+      controlledTimeService.advance(lifespan + 1);
+
+      PersistenceManager persistenceManager = TestingUtil.extractComponent(cacheToUse, PersistenceManager.class);
+      JdbcStringBasedStore<String, String> jdbcStore = persistenceManager.getStores(JdbcStringBasedStore.class).iterator().next();
+      var candidates = jdbcStore.getEntriesToBeDeleted();
+      assertEquals(1, candidates.size());
+      int[] deleted = jdbcStore.deleteEntries(candidates);
+      assertEquals(1, deleted[0]);
+
+      // Delay the notification until a same-value write has completed.
+      cacheToUse.put("refresh", "value", refreshedLifespan, TimeUnit.MILLISECONDS);
+      var notifications = UnicastProcessor.<MarshallableEntry<String, String>>create();
+      assertEquals(1, jdbcStore.doNotify(candidates, deleted, notifications));
+      notifications.onComplete();
+      InternalExpirationManager<String, String> expirationManager =
+            TestingUtil.extractComponent(cacheToUse, InternalExpirationManager.class);
+      for (var entry : notifications.toList().blockingGet()) {
+         CompletionStages.join(expirationManager.handleInStoreExpirationInternal(entry));
+      }
+
+      int owners = cacheMode.isClustered() ? cacheManagers.size() : 1;
+      for (int i = 0; i < owners; ++i) {
+         InternalDataContainer<String, String> container =
+               TestingUtil.extractComponent(cache(i, cacheName), InternalDataContainer.class);
+         var entry = container.peek("refresh");
+         assertNotNull(entry,
+               "Delayed store expiration must not remove the refreshed in-memory entry on node " + i);
+         assertEquals("value", entry.getValue());
+      }
    }
 
    public void testPurgeExpired() throws SQLException {
