@@ -25,7 +25,14 @@ import io.reactivex.rxjava3.core.Flowable;
 public class PassivationPersistenceManager extends DelegatingPersistenceManager {
    private static final Log log = LogFactory.getLog(MethodHandles.lookup().lookupClass());
 
-   private final ConcurrentMap<Object, MarshallableEntry> map = new ConcurrentHashMap<>();
+   private final ConcurrentMap<Object, PendingPassivation> map = new ConcurrentHashMap<>();
+
+   /**
+    * An entry that has already been removed from the data container but has not been written to the store yet.
+    * The segment it belongs to is retained so that the segment scoped publishers only return the entry when its
+    * own segment was requested.
+    */
+   private record PendingPassivation(MarshallableEntry entry, int segment) {}
 
    public PassivationPersistenceManager(PersistenceManager persistenceManager) {
       super(persistenceManager);
@@ -36,7 +43,7 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
       if (log.isTraceEnabled()) {
          log.tracef("Storing entry temporarily during passivation for key %s", key);
       }
-      map.put(key, marshallableEntry);
+      map.put(key, new PendingPassivation(marshallableEntry, segment));
       return writeToAllNonTxStores(marshallableEntry, segment, AccessMode.PRIVATE)
             .whenComplete((ignore, ignoreT) -> {
                map.remove(key);
@@ -49,12 +56,12 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
    @Override
    public <K, V> CompletionStage<MarshallableEntry<K, V>> loadFromAllStores(Object key, int segment,
                                                                             boolean localInvocation, boolean includeStores) {
-      MarshallableEntry entry = map.get(key);
-      if (entry != null) {
+      PendingPassivation pending = map.get(key);
+      if (pending != null) {
          if (log.isTraceEnabled()) {
             log.tracef("Retrieved entry for key %s from temporary passivation map", key);
          }
-         return CompletableFuture.completedFuture(entry);
+         return CompletableFuture.completedFuture(pending.entry());
       }
       return super.loadFromAllStores(key, segment, localInvocation, includeStores);
    }
@@ -62,12 +69,12 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
    @Override
    public <K, V> CompletionStage<MarshallableEntry<K, V>> loadFromAllStores(Object key, boolean localInvocation,
                                                                             boolean includeStores) {
-      MarshallableEntry entry = map.get(key);
-      if (entry != null) {
+      PendingPassivation pending = map.get(key);
+      if (pending != null) {
          if (log.isTraceEnabled()) {
             log.tracef("Retrieved entry for key %s from temporary passivation map", key);
          }
-         return CompletableFuture.completedFuture(entry);
+         return CompletableFuture.completedFuture(pending.entry());
       }
       return super.loadFromAllStores(key, localInvocation, includeStores);
    }
@@ -97,9 +104,13 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
       if (map.isEmpty()) {
          return super.publishKeys(segments, filter, predicate);
       }
-      Set<K> keys = (Set<K>) new HashSet<>(map.keySet());
-      Predicate<K> filterToUse = key -> !keys.contains(key);
-      Flowable<K> mapFlowable = Flowable.fromIterable(keys);
+      Map<Object, PendingPassivation> pending = new HashMap<>(map);
+      // Every pending key is excluded from the delegate, even one outside segments: the delegate filters by
+      // segment itself, so excluding it is harmless and it avoids publishing a key twice.
+      Predicate<K> filterToUse = key -> !pending.containsKey(key);
+      Flowable<K> mapFlowable = Flowable.fromIterable(pending.entrySet())
+            .filter(e -> segments.contains(e.getValue().segment()))
+            .map(e -> (K) e.getKey());
       if (filter != null) {
          filterToUse = filterToUse.and(filter);
          mapFlowable = mapFlowable.filter(filter::test);
@@ -116,10 +127,10 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
       if (map.isEmpty()) {
          return super.publishEntries(fetchValue, fetchMetadata);
       }
-      Map<Object, MarshallableEntry<K, V>> entries = new HashMap(map);
-      Predicate<K> filterToUse = key -> !entries.containsKey(key);
+      Map<Object, PendingPassivation> pending = new HashMap<>(map);
+      Predicate<K> filterToUse = key -> !pending.containsKey(key);
       return Flowable.concat(
-            Flowable.fromIterable(entries.values()),
+            Flowable.fromIterable(pending.values()).map(p -> (MarshallableEntry<K, V>) p.entry()),
             super.publishEntries(filterToUse, fetchValue, fetchMetadata, AccessMode.BOTH)
       );
    }
@@ -131,9 +142,10 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
       if (map.isEmpty()) {
          return super.publishEntries(filter, fetchValue, fetchMetadata, predicate);
       }
-      Map<Object, MarshallableEntry<K, V>> entries = new HashMap(map);
-      Predicate<K> filterToUse = key -> !entries.containsKey(key);
-      Flowable<MarshallableEntry<K, V>> mapFlowable = Flowable.fromIterable(entries.values());
+      Map<Object, PendingPassivation> pending = new HashMap<>(map);
+      Predicate<K> filterToUse = key -> !pending.containsKey(key);
+      Flowable<MarshallableEntry<K, V>> mapFlowable = Flowable.fromIterable(pending.values())
+            .map(p -> (MarshallableEntry<K, V>) p.entry());
       if (filter != null) {
          filterToUse = filterToUse.and(filter);
          mapFlowable = mapFlowable.filter(entry -> filter.test(entry.getKey()));
@@ -152,9 +164,13 @@ public class PassivationPersistenceManager extends DelegatingPersistenceManager 
       if (map.isEmpty()) {
          return super.publishEntries(segments, filter, fetchValue, fetchMetadata, predicate);
       }
-      Map<Object, MarshallableEntry<K, V>> entries = new HashMap(map);
-      Predicate<K> filterToUse = key -> !entries.containsKey(key);
-      Flowable<MarshallableEntry<K, V>> mapFlowable = Flowable.fromIterable(entries.values());
+      Map<Object, PendingPassivation> pending = new HashMap<>(map);
+      // Every pending key is excluded from the delegate, even one outside segments: the delegate filters by
+      // segment itself, so excluding it is harmless and it avoids publishing an entry twice.
+      Predicate<K> filterToUse = key -> !pending.containsKey(key);
+      Flowable<MarshallableEntry<K, V>> mapFlowable = Flowable.fromIterable(pending.values())
+            .filter(p -> segments.contains(p.segment()))
+            .map(p -> (MarshallableEntry<K, V>) p.entry());
       if (filter != null) {
          filterToUse = filterToUse.and(filter);
          mapFlowable = mapFlowable.filter(entry -> filter.test(entry.getKey()));
