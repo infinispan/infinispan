@@ -29,6 +29,21 @@ Clients can then connect directly to that node to perform read and write operati
 The benefit of `HASH_DISTRIBUTION_AWARE` intelligence is that {brandname} Server does not need to look up values based on key hashes, which uses less server-side resources.
 Another benefit is that {brandname} Server responds to client requests more quickly because they do not need to make additional network roundtrips.
 
+.`AUTO` intelligence
+Clients start with `HASH_DISTRIBUTION_AWARE` intelligence and automatically degrade to `BASIC` intelligence for a cache when they cannot reach the network locations that {brandname} Server transmits in the cluster topology.
+
+Use `AUTO` intelligence when you do not know in advance whether the topology that {brandname} Server transmits is routable from the client, for example when {brandname} Server runs in a container on a non-Linux platform or when NAT is involved.
+In such deployments, a client that stays hash aware repeatedly attempts to connect to network locations that never respond, while a client that you configure as `BASIC` gives up the performance benefit of hashing even when the topology would have worked.
+
+Degradation applies per cache, so a cache that can reach the topology continues to use hashing while another cache degrades.
+A cache degrades at most once for a given cluster, and {brandname} resets the degradation when the client switches to a different cluster.
+{brandname} logs message `ISPN004128` when a client degrades a cache to `BASIC` intelligence.
+
+[NOTE]
+====
+{brandname} Server never receives `AUTO`. Clients send the intelligence that each cache currently uses, which is either `HASH_DISTRIBUTION_AWARE` or `BASIC`.
+====
+
 [discrete]
 == Configuration
 
