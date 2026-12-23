@@ -78,6 +78,7 @@ import org.reactivestreams.Publisher;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.exceptions.CompositeException;
 import jakarta.transaction.TransactionManager;
 
 /**
@@ -404,12 +405,40 @@ public class DefaultConflictManager<K, V> implements InternalConflictManager<K, 
 
       int totalSegments = topology.getWriteConsistentHash().getNumSegments();
 
-      return Flowable.fromCompletionStage(prefetchAllBucketHashesAsync(topology))
-            .flatMap(prefetchedHashes ->
-                  Flowable.range(0, totalSegments)
-                        .flatMap(segmentId -> processSegmentAsync(segmentId, topology, prefetchedHashes),
-                              false, SEGMENT_CONCURRENCY)
-            )
+      // The failure collection must be per subscription: the returned Publisher can be subscribed to more than once,
+      // and a failure recorded by a previous attempt must not leak into the next one.
+      return Flowable.defer(() -> {
+         Queue<Throwable> fetchFailures = new ConcurrentLinkedQueue<>();
+         return Flowable.fromCompletionStage(prefetchAllBucketHashesAsync(topology))
+               .flatMap(prefetchedHashes ->
+                     Flowable.range(0, totalSegments)
+                           // Segment fetches run concurrently, so several of them may fail at the same time (e.g. the
+                           // transfer source is suspected or has crashed). The failures are absorbed here instead of
+                           // being propagated into the merge coordinator: with delayErrors=false the coordinator
+                           // terminates on the first inner error and disposes the remaining fetches, so any error
+                           // completing after termination is routed to RxJava's global undeliverable handler; with
+                           // delayErrors=true it holds the errors it has not delivered yet and reports them globally
+                           // if the attempt is cancelled before every segment has settled. Recording them outside the
+                           // coordinator avoids both, and they are reported once, after all segments have settled.
+                           .flatMap(segmentId -> Flowable.defer(() -> processSegmentAsync(segmentId, topology, prefetchedHashes))
+                                       .onErrorResumeNext(t -> {
+                                          fetchFailures.add(t);
+                                          return Flowable.empty();
+                                       }),
+                                 false, SEGMENT_CONCURRENCY)
+               )
+               // Report all failed segment fetches once, as a single error, after every segment has been attempted.
+               // A cancelled attempt never reaches this point, so its pending failures are simply discarded.
+               .concatWith(Flowable.defer(() -> {
+                  if (fetchFailures.isEmpty()) {
+                     return Flowable.empty();
+                  }
+                  Throwable failure = fetchFailures.size() == 1
+                        ? fetchFailures.peek()
+                        : new CompositeException(fetchFailures);
+                  return Flowable.error(failure);
+               }));
+      })
             .filter(DefaultConflictManager::hasConflict)
             .timeout(conflictTimeout, TimeUnit.MILLISECONDS)
             .doOnCancel(() -> streamInProgress.set(false))
