@@ -13,6 +13,7 @@ public class ControlledTimeService extends DefaultTimeService {
    private static final Log log = LogFactory.getLog(ControlledTimeService.class);
 
    private final Object id;
+   private final long initialMillis;
    private TimeService actualTimeService;
    protected volatile long currentMillis;
 
@@ -31,6 +32,7 @@ public class ControlledTimeService extends DefaultTimeService {
    public ControlledTimeService(Object id, long currentMillis) {
       this.id = id;
       this.currentMillis = currentMillis;
+      this.initialMillis = currentMillis;
    }
 
    @Override
@@ -66,5 +68,16 @@ public class ControlledTimeService extends DefaultTimeService {
       }
       currentMillis += deltaMillis;
       log.tracef("Current time for %s is now %d", id, currentMillis);
+   }
+
+   /**
+    * Moves the time back to the value it had when this instance was created.
+    * <p>
+    * Intended for test harnesses which share a single instance across test methods, so that time advanced by one test
+    * does not leak into the next one.
+    */
+   public synchronized void reset() {
+      currentMillis = initialMillis;
+      log.tracef("Reset time for %s to %d", id, currentMillis);
    }
 }
