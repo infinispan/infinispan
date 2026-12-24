@@ -11,11 +11,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.distribution.ch.ConsistentHash;
@@ -27,6 +29,7 @@ import org.infinispan.globalstate.impl.ScopedPersistentStateImpl;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.partitionhandling.AvailabilityMode;
 import org.infinispan.partitionhandling.impl.PreferAvailabilityStrategy;
+import org.infinispan.partitionhandling.impl.PreferConsistencyStrategy;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.remoting.transport.Transport;
 import org.infinispan.statetransfer.RebalanceType;
@@ -203,6 +206,98 @@ public class ClusterCacheStatusTest extends AbstractInfinispanTest {
       verifyRebalanceStart();
       completeRebalance(status);
       assertEquals(List.of(A, B, C), status.getCurrentTopology().getCurrentCH().getMembers());
+   }
+
+   @DataProvider(name = "queuedJoiners")
+   public Object[][] queuedJoiners() {
+      return new Object[][] {
+            {false, 0, false}, {false, 1, false}, {false, 2, true},
+            {true, 0, false}, {true, 1, false}, {true, 2, true},
+      };
+   }
+
+   @Test(dataProvider = "queuedJoiners")
+   public void testQueuedRebalanceAfterJoinerLeaves(boolean preferConsistency, int departedJoiners,
+                                                   boolean survivingJoiner) throws Exception {
+      if (preferConsistency) {
+         status = new ClusterCacheStatus(cacheManager, null, CACHE_NAME,
+               new PreferConsistencyStrategy(eventLogManager, persistentUUIDManager), RebalanceType.FOUR_PHASE,
+               topologyManager, transport, stateTransferTracker, persistentUUIDManager, eventLogManager,
+               Optional.empty(), false);
+      }
+      List<Address> members = new ArrayList<>(List.of(A, B, C));
+      when(topologyManager.isRebalancingEnabled()).thenReturn(true);
+      when(transport.getMembers()).thenAnswer(invocation -> List.copyOf(members));
+      when(transport.getViewId()).thenReturn(1);
+      status.doJoin(A, makeJoinInfo(A));
+      status.doJoin(B, makeJoinInfo(B));
+      completeRebalance(status);
+      status.doJoin(C, makeJoinInfo(C));
+      completeRebalance(status);
+      status.setRebalanceEnabled(false);
+
+      members.remove(C);
+      status.doHandleClusterView(1);
+      assertTrue(IntStream.range(0, JOIN_INFO.getNumSegments())
+            .anyMatch(segment -> status.getCurrentTopology().getCurrentCH().locateOwnersForSegment(segment).size() == 1));
+
+      List<Address> leavers = new ArrayList<>();
+      for (int i = 0; i < departedJoiners; i++) {
+         Address joiner = Address.random("J" + i);
+         members.add(joiner);
+         leavers.add(joiner);
+         status.doJoin(joiner, makeJoinInfo(joiner));
+      }
+      if (survivingJoiner) {
+         Address survivor = Address.random("survivor");
+         members.add(survivor);
+         status.doJoin(survivor, makeJoinInfo(survivor));
+      }
+      members.removeAll(leavers);
+      status.doHandleClusterView(1);
+      assertEquals(members, status.getExpectedMembers());
+      assertEquals(List.of(A, B), status.getCurrentTopology().getMembers());
+      assertEquals(RebalancingStatus.SUSPENDED, status.getRebalancingStatus());
+
+      status.setRebalanceEnabled(true);
+      assertEquals(CacheTopology.Phase.READ_OLD_WRITE_ALL, status.getCurrentTopology().getPhase());
+      assertEquals(members, status.getCurrentTopology().getPendingCH().getMembers());
+      completeRebalance(status);
+      assertEquals(RebalancingStatus.COMPLETE, status.getRebalancingStatus());
+      assertEquals(status.getCurrentTopology(), status.getStableTopology());
+      ConsistentHash ch = status.getCurrentTopology().getCurrentCH();
+      assertEquals(members, ch.getMembers());
+      for (int segment = 0; segment < ch.getNumSegments(); segment++) {
+         assertEquals(2, ch.locateOwnersForSegment(segment).size());
+         assertTrue(members.containsAll(ch.locateOwnersForSegment(segment)));
+      }
+   }
+
+   public void testQueuedRebalanceDoesNotRemoveDegradedTopologyMembers() throws Exception {
+      status = new ClusterCacheStatus(cacheManager, null, CACHE_NAME,
+            new PreferConsistencyStrategy(eventLogManager, persistentUUIDManager), RebalanceType.FOUR_PHASE,
+            topologyManager, transport, stateTransferTracker, persistentUUIDManager, eventLogManager,
+            Optional.empty(), false);
+      when(topologyManager.isRebalancingEnabled()).thenReturn(true);
+      status.doJoin(A, makeJoinInfo(A));
+      status.doJoin(B, makeJoinInfo(B));
+      completeRebalance(status);
+      status.doJoin(C, makeJoinInfo(C));
+      completeRebalance(status);
+      status.setRebalanceEnabled(false);
+      Address joiner = Address.random("J");
+      status.doJoin(joiner, makeJoinInfo(joiner));
+
+      // A loses the majority, including topology members and a queued joiner.
+      when(transport.getMembers()).thenReturn(List.of(A));
+      when(transport.getViewId()).thenReturn(1);
+      status.doHandleClusterView(1);
+      CacheTopology degradedTopology = status.getCurrentTopology();
+      assertEquals(AvailabilityMode.DEGRADED_MODE, status.getAvailabilityMode());
+      status.setRebalanceEnabled(true);
+      assertEquals(degradedTopology, status.getCurrentTopology());
+      assertEquals(CacheTopology.Phase.NO_REBALANCE, status.getCurrentTopology().getPhase());
+      assertEquals(AvailabilityMode.DEGRADED_MODE, status.getAvailabilityMode());
    }
 
    private void verifyRebalanceStart() {
