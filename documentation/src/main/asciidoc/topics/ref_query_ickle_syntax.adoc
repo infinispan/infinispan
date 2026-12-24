@@ -639,6 +639,26 @@ Function names are case-insensitive.
  |Returns the square root of `n`.
  |`sqrt(16)`
  |`4.0` (double)
+
+|`sign(x)`
+ |Returns the sign of `x` (`-1`, `0`, or `1`; `NaN` returns `NaN`; `null` returns `null`). Throws an error if `x` is not numeric.
+ |`sign(-42)`
+ |`-1` (`long` if `x` is integral, `double` otherwise)
+
+|`exp(x)`
+ |Returns Euler's number _e_ raised to the power of `x` (`null` returns `null`). Throws an error if `x` is not numeric.
+ |`exp(1)`
+ |`2.718281828459045` (double)
+
+|`ln(x)`
+ |Returns the natural logarithm (base _e_) of `x` (`null` returns `null`). Requires `x > 0`; throws an error if `x <= 0`, `NaN`, or non-numeric.
+ |`ln(1)`
+ |`0.0` (double)
+
+|`log(base, x)`
+ |Returns the base-`base` logarithm of `x` (`null` returns `null`). Requires `base > 0`, `base != 1`, and `x > 0`; throws an error if `base <= 0`, `base == 1`, `x <= 0`, `NaN`, or non-numeric.
+ |`log(10, 100)`
+ |`2.0` (double)
 |===
 
 [discrete]

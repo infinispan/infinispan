@@ -679,6 +679,38 @@ public class UpdateQueryCoreTest extends SingleCacheManagerTest {
       assertThat(gameCache.get("g2").getPrice()).isEqualTo(40.0);
    }
 
+   @Test
+   public void testExpressionSign() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set rating = sign(rating) where name = 'Tetris'");
+      assertThat(update.executeStatement()).isEqualTo(1);
+      assertThat(gameCache.get("g3").getRating()).isEqualTo(1);
+   }
+
+   @Test
+   public void testExpressionExp() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set price = exp(rating - 94) where name = 'Tetris'");
+      assertThat(update.executeStatement()).isEqualTo(1);
+      assertThat(gameCache.get("g3").getPrice()).isCloseTo(Math.E, within(1e-12));
+   }
+
+   @Test
+   public void testExpressionLn() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set price = ln(rating) where name = 'Tetris'");
+      assertThat(update.executeStatement()).isEqualTo(1);
+      assertThat(gameCache.get("g3").getPrice()).isCloseTo(Math.log(95.0), within(1e-12));
+   }
+
+   @Test
+   public void testExpressionLog() {
+      Query<Game> update = gameCache.query(
+            "update from " + ENTITY + " set price = log(10, rating) where name = 'Tetris'");
+      assertThat(update.executeStatement()).isEqualTo(1);
+      assertThat(gameCache.get("g3").getPrice()).isCloseTo(Math.log10(95.0), within(1e-12));
+   }
+
    // --- ADD/REMOVE collection tests ---
 
    @Test

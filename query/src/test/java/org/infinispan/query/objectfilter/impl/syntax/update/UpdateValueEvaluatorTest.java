@@ -2,7 +2,10 @@ package org.infinispan.query.objectfilter.impl.syntax.update;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -247,7 +250,8 @@ public class UpdateValueEvaluatorTest {
    public void testRegistryNames() {
       QueryFunctionRegistry reg = QueryFunctionRegistry.standard();
       assertThat(reg.names()).contains("abs", "round", "floor", "ceil", "min", "max",
-            "divide", "power", "sqrt", "concat", "upper", "lower", "trim", "length", "substring",
+            "divide", "power", "sqrt", "sign", "exp", "ln", "log",
+            "concat", "upper", "lower", "trim", "length", "substring",
             "replace", "adddays", "addhours", "addminutes", "addmonths", "addyears",
             "dateadd", "tolong", "todouble", "tostring", "vectordim", "vectornorm", "vectordot");
    }
@@ -492,6 +496,182 @@ public class UpdateValueEvaluatorTest {
       assertThatThrownBy(() -> vector("vectorDot", new float[]{1f}))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("ISPN028548");
+   }
+
+   public void testFunctionSign() {
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-42L)).evaluate(ctx(null, Map.of()))).isEqualTo(-1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(0L)).evaluate(ctx(null, Map.of()))).isEqualTo(0L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(7L)).evaluate(ctx(null, Map.of()))).isEqualTo(1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-3.5)).evaluate(ctx(null, Map.of()))).isEqualTo(-1.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(0.0)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(-0.0)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(2.5)).evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(BigInteger.TEN.pow(100))).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(BigInteger.TEN.pow(100).negate()))
+            .evaluate(ctx(null, Map.of()))).isEqualTo(-1L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(BigInteger.ZERO)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(0L);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(new BigDecimal("1e-400"))).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(new BigDecimal("-1e-400"))).evaluate(ctx(null, Map.of())))
+            .isEqualTo(-1.0);
+      assertThat(new FunctionCallUpdateValueExpr("sign", List.of(BigDecimal.ZERO)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(0.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("sign", List.of(Double.NaN)).evaluate(ctx(null, Map.of()))).isNaN();
+      assertThat(new FunctionCallUpdateValueExpr("sign", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("sign", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionExp() {
+      assertThat(new FunctionCallUpdateValueExpr("exp", List.of(0L)).evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("exp", List.of(1L)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(Math.E, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("exp", List.of(-1.0)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(1.0 / Math.E, within(1e-12));
+      assertThat(new FunctionCallUpdateValueExpr("exp", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("exp", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionLn() {
+      assertThat(new FunctionCallUpdateValueExpr("ln", List.of(1L)).evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(Math.E)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(1.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(new BigDecimal("1.000000000000001")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(Math.log1p(1e-15), within(1e-28));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(new BigDecimal("0.999999999999999")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(Math.log1p(-1e-15), within(1e-28));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(new BigDecimal("0.5")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(Math.log(0.5), within(1e-15));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(new BigDecimal("1.5")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(Math.log(1.5), within(1e-15));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(new BigDecimal("1e-400")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(-400.0 * Math.log(10.0), within(1e-9));
+      assertThat((Double) new FunctionCallUpdateValueExpr("ln", List.of(BigInteger.TEN.pow(400)))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(400.0 * Math.log(10.0), within(1e-9));
+      assertThat(new FunctionCallUpdateValueExpr("ln", Collections.singletonList(null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(0L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(-2.0)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of(Double.NaN)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("ln", List.of("a")).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+   }
+
+   public void testFunctionLog() {
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(2L, 8L)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(3.0, within(1e-12));
+      assertThat(new FunctionCallUpdateValueExpr("log", List.of(10L, 1000L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(3.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(0.5, 4.0)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(-2.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(0.25, 0.0625)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(2.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(new BigDecimal("1.000000000000001"),
+            new BigDecimal("1.000000000000002"))).evaluate(ctx(null, Map.of()))).isCloseTo(2.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(new BigDecimal("0.999999999999999"),
+            new BigDecimal("0.999999999999998"))).evaluate(ctx(null, Map.of()))).isCloseTo(2.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(BigDecimal.TEN,
+            new BigDecimal("1.000000000000001"))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(Math.log1p(1e-15) / Math.log(10.0), within(1e-28));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(BigDecimal.TEN,
+            new BigDecimal("0.999999999999999"))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(Math.log1p(-1e-15) / Math.log(10.0), within(1e-28));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(2L, 2L)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(0.5, 0.5)).evaluate(ctx(null, Map.of())))
+            .isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(new BigDecimal("1.000000000000001"),
+            new BigDecimal("1.000000000000001"))).evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      BigDecimal tinyBase = BigDecimal.ONE.add(new BigDecimal("1e-400"));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(tinyBase, tinyBase))
+            .evaluate(ctx(null, Map.of()))).isEqualTo(1.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(tinyBase,
+            BigDecimal.ONE.add(new BigDecimal("2.5e-400")))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(2.5, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(tinyBase,
+            BigDecimal.ONE.add(new BigDecimal("1e-398")))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(100.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(
+            BigDecimal.ONE.add(new BigDecimal("1e-350")),
+            BigDecimal.ONE.add(new BigDecimal("1e-250")))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(1e100, within(1e88));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(
+            BigDecimal.ONE.subtract(new BigDecimal("1e-400")), tinyBase)).evaluate(ctx(null, Map.of())))
+            .isCloseTo(-1.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(tinyBase, BigDecimal.ONE))
+            .evaluate(ctx(null, Map.of()))).isEqualTo(0.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(
+            BigDecimal.ONE.add(new BigDecimal("1e-21")),
+            BigDecimal.ONE.add(new BigDecimal("3e-21")))).evaluate(ctx(null, Map.of())))
+            .isCloseTo(3.0, within(1e-12));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(BigDecimal.TEN, new BigDecimal("1e-400")))
+            .evaluate(ctx(null, Map.of()))).isEqualTo(-400.0);
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(BigInteger.TEN, BigInteger.TEN.pow(400)))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(400.0, within(1e-9));
+      assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(new BigDecimal("1e400"), new BigDecimal("1e800")))
+            .evaluate(ctx(null, Map.of()))).isCloseTo(2.0, within(1e-12));
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(new BigDecimal("1.00"), 10L))
+            .evaluate(ctx(null, Map.of()))).isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThat(new FunctionCallUpdateValueExpr("log", Arrays.asList(null, 10L)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThat(new FunctionCallUpdateValueExpr("log", Arrays.asList(10L, null)).evaluate(ctx(null, Map.of()))).isNull();
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(1L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(1.0, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(0L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(-2L, 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("base");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L, 0L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L, -5.0)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("positive");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of("a", 10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("numeric");
+      assertThatThrownBy(() -> new FunctionCallUpdateValueExpr("log", List.of(10L)).evaluate(ctx(null, Map.of())))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("2 argument");
+   }
+
+   public void testMathIdentities() {
+      QueryFunctionContext context = ctx(null, Map.of());
+      for (double x : new double[]{-3.25, -1.0, 0.0, 1.5, 4.0}) {
+         Object expX = new FunctionCallUpdateValueExpr("exp", List.of(x)).evaluate(context);
+         Object lnExpX = new FunctionCallUpdateValueExpr("ln", List.of(expX)).evaluate(context);
+         assertThat((Double) lnExpX).isCloseTo(x, within(1e-12));
+      }
+      for (double x : new double[]{0.25, 1.0, Math.E, 12.5}) {
+         Object lnX = new FunctionCallUpdateValueExpr("ln", List.of(x)).evaluate(context);
+         Object expLnX = new FunctionCallUpdateValueExpr("exp", List.of(lnX)).evaluate(context);
+         assertThat((Double) expLnX).isCloseTo(x, within(1e-12));
+      }
+      for (double b : new double[]{0.5, 2.0, 10.0}) {
+         assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(b, 1.0)).evaluate(context))
+               .isCloseTo(0.0, within(1e-15));
+         assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(b, b)).evaluate(context)).isEqualTo(1.0);
+         Object bCubed = new FunctionCallUpdateValueExpr("power", List.of(b, 3.0)).evaluate(context);
+         assertThat((Double) new FunctionCallUpdateValueExpr("log", List.of(b, bCubed)).evaluate(context))
+               .isCloseTo(3.0, within(1e-12));
+      }
    }
 
    // --- String function coverage ---
