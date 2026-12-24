@@ -3,6 +3,7 @@ package org.infinispan.topology;
 import static java.util.Collections.singletonList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -92,6 +93,33 @@ public class ClusterCacheStatusTest extends AbstractInfinispanTest {
    @AfterMethod(alwaysRun = true)
    public void teardown() {
       mockitoSession.finishMocking();
+   }
+
+   @Test
+   public void testTopologyIdsIncreaseAfterAllMembersLeave() throws Exception {
+      when(topologyManager.isRebalancingEnabled()).thenReturn(true);
+      when(transport.getMembers()).thenReturn(singletonList(C));
+      when(transport.getViewId()).thenReturn(1);
+      status.setInitialTopologyId(20);
+
+      int previousTopologyId = 19;
+      for (int i = 0; i < 3; i++) {
+         status.doJoin(A, makeJoinInfo(A));
+         assertTrue(status.getCurrentTopology().getTopologyId() > previousTopologyId);
+         status.doJoin(B, makeJoinInfo(B));
+         for (int phase = 0; phase < 3; phase++) {
+            confirmRebalancePhase(status, List.of(A, B));
+         }
+
+         status.doLeave(A);
+         previousTopologyId = status.getCurrentTopology().getTopologyId();
+         status.doHandleClusterView(1);
+         assertNull(status.getCurrentTopology());
+         assertNull(status.getStableTopology());
+      }
+      status.doJoin(C, makeJoinInfo(C));
+      assertTrue(status.getCurrentTopology().getTopologyId() > previousTopologyId);
+      assertEquals(singletonList(C), status.getCurrentTopology().getMembers());
    }
 
    @Test
