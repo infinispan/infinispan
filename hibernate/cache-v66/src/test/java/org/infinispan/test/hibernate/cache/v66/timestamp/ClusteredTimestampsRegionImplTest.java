@@ -134,8 +134,21 @@ public class ClusteredTimestampsRegionImplTest {
    public void testInvalidationFromNodeWithClockBehindReplacesPreInvalidation() {
       long now = timeService.wallClockTime();
       remoteWrite(now - 5 + TIMEOUT);
+      // The invalidation is older than a query cached here in the last 5 ms, so this node's time is used instead.
       remoteWrite(now - 5);
-      assertLastUpdate(now - 5);
+      assertLastUpdate(now);
+   }
+
+   @Test
+   public void testDelayedPairDoesNotUndoNewerInvalidation() {
+      long now = timeService.wallClockTime();
+      // A newer transaction pre-invalidates and completes, then the pair of an older one arrives late.
+      remoteWrite(now - 6 + TIMEOUT);
+      remoteWrite(now - 5);
+      assertLastUpdate(now);
+      remoteWrite(now - 30 + TIMEOUT);
+      remoteWrite(now - 25);
+      assertLastUpdate(now);
    }
 
    @Test
@@ -179,12 +192,21 @@ public class ClusteredTimestampsRegionImplTest {
       remoteWrite(now + 5 + TIMEOUT);
       assertLastUpdate(now + 5 + TIMEOUT);
 
+      // Either transaction may complete first, so neither completion lowers the timestamp: queries miss until the
+      // larger pre-invalidation expires.
       timeService.advance(5);
       remoteWrite(now + 10);
-      assertLastUpdate(now + 10);
+      assertLastUpdate(now + 5 + TIMEOUT);
       timeService.advance(5);
       remoteWrite(now + 15);
-      assertLastUpdate(now + 15);
+      assertLastUpdate(now + 5 + TIMEOUT);
+
+      // Once it is no longer pending, the next pre-invalidation can be completed again.
+      timeService.advance(TIMEOUT);
+      long later = timeService.wallClockTime();
+      remoteWrite(later + TIMEOUT);
+      remoteWrite(later);
+      assertLastUpdate(later);
    }
 
    @Test

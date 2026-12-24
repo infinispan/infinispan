@@ -67,7 +67,7 @@ public class QueryCacheClockSkewTest extends DualNodeTest {
       var writer = sessionFactory();
       var reader = secondNodeEnvironment().getSessionFactory();
       Name name = new Name("John", "Black");
-      warmQuery(writer, reader, name);
+      warmQuery(writer, reader, name, 0);
       timeService.advance(5);
       withTxSession(writer, s -> s.find(Person.class, name).setAge(27));
       awaitReplicated(reader, timeService.wallClockTime());
@@ -80,13 +80,57 @@ public class QueryCacheClockSkewTest extends DualNodeTest {
    }
 
    @Test
+   public void readerAheadMustNotReuseResultAfterClocksConverge() throws Exception {
+      var writer = sessionFactory();
+      var reader = secondNodeEnvironment().getSessionFactory();
+      Name name = new Name("Mary", "Green");
+      warmQuery(writer, reader, name, 5);
+
+      // The commit happens after the query but its timestamp is 3 ms earlier.
+      timeService.advance(2);
+      withTxSession(writer, s -> s.find(Person.class, name).setAge(27));
+      awaitReplicated(reader, timeService.wallClockTime());
+
+      readerClock.advance(2);
+      timeService.advance(5);
+      assertEquals(27, scalarAge(reader, true));
+   }
+
+   @Test
+   public void delayedPairMustNotUndoNewerInvalidation() throws Exception {
+      var writer = sessionFactory();
+      var reader = secondNodeEnvironment().getSessionFactory();
+      warmQuery(writer, reader, new Name("Paul", "Brown"), 0);
+      long query = readerClock.wallClockTime();
+      readerClock.advance(15);
+      timeService.advance(15);
+
+      // Two senders, each in order. The older transaction finished before the cached query.
+      // The newer transaction changed its result. Both clocks agree throughout.
+      updateAndReplay(writer, reader, query + 9 + TIMEOUT, query + 10, query - 10 + TIMEOUT, query - 5);
+      assertEquals(27, scalarAge(reader, true));
+   }
+
+   @Test
    public void delayedCompletionMustNotReviveCachedResults() throws Exception {
       var writer = sessionFactory();
       var reader = secondNodeEnvironment().getSessionFactory();
-      warmQuery(writer, reader, new Name("Jane", "White"));
+      warmQuery(writer, reader, new Name("Jane", "White"), 0);
       readerClock.advance(10);
       timeService.advance(15);
       long now = readerClock.wallClockTime();
+      updateAndReplay(writer, reader, now - 100 + TIMEOUT, now + 5, now - 20);
+      readerClock.advance(5);
+      // Keep the result hot beyond the pre-invalidation timeout and max-idle.
+      for (int i = 0; i < 12; ++i) {
+         readerClock.advance(10000);
+         timeService.advance(10000);
+         assertEquals(27, scalarAge(reader, true));
+      }
+   }
+
+   private void updateAndReplay(SessionFactoryImplementor writer, SessionFactoryImplementor reader, long... timestamps)
+         throws Exception {
       // Control delivery independently of the database commit. JDBC bypasses ORM invalidations.
       withTxSession(writer, s -> s.doWork(connection -> {
          try (var statement = connection.createStatement()) {
@@ -95,22 +139,12 @@ public class QueryCacheClockSkewTest extends DualNodeTest {
       }));
       assertEquals(27, scalarAge(reader, false));
 
-      // Model overlapping writers. The last write replays an older completion.
       // This drives the real replication path without relying on transport reordering.
       var region = writer.getCache().getTimestampsCache().getRegion();
-      for (long timestamp : new long[]{now - 100 + TIMEOUT, now + 5, now - 20}) {
+      for (long timestamp : timestamps) {
          region.putIntoCache(space(reader), timestamp, null);
          awaitReplicated(reader, timestamp);
       }
-      readerClock.advance(5);
-      // Keep the result hot beyond the pre-invalidation timeout and max-idle.
-      int age = 0;
-      for (int i = 0; i < 12; ++i) {
-         readerClock.advance(10000);
-         timeService.advance(10000);
-         age = scalarAge(reader, true);
-      }
-      assertEquals(27, age);
    }
 
    @Override
@@ -119,14 +153,14 @@ public class QueryCacheClockSkewTest extends DualNodeTest {
       builder.applySetting(TestRegionFactory.TIME_SERVICE, readerClock);
    }
 
-   private void warmQuery(SessionFactoryImplementor writer, SessionFactoryImplementor reader, Name name) throws Exception {
+   private void warmQuery(SessionFactoryImplementor writer, SessionFactoryImplementor reader, Name name, long readerLead) throws Exception {
       // The session factories can be reused across test methods.
       long start = Math.max(timeService.wallClockTime(), readerClock.wallClockTime()) + TIMEOUT + 1;
       timeService.advance(start - timeService.wallClockTime());
       readerClock.advance(start - readerClock.wallClockTime());
       withTxSession(writer, s -> s.persist(new Person(name.getFirstName(), name.getLastName(), 26)));
       awaitReplicated(reader, start);
-      timeService.advance(TIMEOUT + 1);
+      timeService.advance(TIMEOUT + 1 - readerLead);
       readerClock.advance(TIMEOUT + 1);
       assertEquals(26, scalarAge(reader, true));
       reader.getStatistics().clear();
@@ -154,4 +188,3 @@ public class QueryCacheClockSkewTest extends DualNodeTest {
       eventuallyEquals(timestamp, () -> cache.get(key), 10000, 10, TimeUnit.MILLISECONDS);
    }
 }
-
