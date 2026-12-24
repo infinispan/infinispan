@@ -568,6 +568,9 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
 
          if (newMembers.isEmpty()) {
             log.tracef("Cache %s no longer has any members, removing topology", cacheName);
+            // A joining node may still receive an update from before the last member left.
+            // Its new topology must be newer than every topology we have already sent.
+            initialTopologyId = Math.max(initialTopologyId, topologyId + 1);
             setCurrentTopology(null);
             setStableTopology(null);
             rebalanceConfirmationCollector = null;
