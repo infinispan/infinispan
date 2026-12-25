@@ -21,8 +21,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.container.entries.ImmortalCacheEntry;
 import org.infinispan.container.entries.InternalCacheEntry;
+import org.infinispan.container.entries.MortalCacheEntry;
 import org.infinispan.container.impl.InternalDataContainer;
 import org.infinispan.distribution.LocalizedCacheTopology;
 import org.infinispan.interceptors.locking.ClusteringDependentLogic;
@@ -43,6 +45,7 @@ public class L1WriteSynchronizerTest extends AbstractInfinispanTest {
    private L1WriteSynchronizer sync;
    private InternalDataContainer dc;
    private StateTransferLock stl;
+   private ControlledTimeService timeService;
    private final long l1Timeout = 1000;
 
 
@@ -52,8 +55,9 @@ public class L1WriteSynchronizerTest extends AbstractInfinispanTest {
       stl = mock(StateTransferLock.class);
       ClusteringDependentLogic cdl = mock(ClusteringDependentLogic.class);
       when(cdl.getCacheTopology()).thenReturn(mock(LocalizedCacheTopology.class));
+      timeService = new ControlledTimeService();
 
-      sync = new L1WriteSynchronizer(dc, l1Timeout, stl, cdl);
+      sync = new L1WriteSynchronizer(dc, l1Timeout, stl, cdl, timeService);
    }
 
    @Test
@@ -281,13 +285,41 @@ public class L1WriteSynchronizerTest extends AbstractInfinispanTest {
       verifyDCUpdate(50, true);
    }
 
+   @Test
+   public void testDCNotUpdatedWhenEntryIsInMemory() {
+      Object value = new Object();
+      Object key = new Object();
+      when(dc.peek(key)).thenReturn(new ImmortalCacheEntry(key, value));
+
+      sync.runL1UpdateIfPossible(mockEntry(key, value, -1));
+
+      verify(dc, never()).put(any(), any(), any(Metadata.class));
+   }
+
+   @Test
+   public void testDCUpdatedWhenEntryInMemoryIsExpired() {
+      Object value = new Object();
+      Object key = new Object();
+      when(dc.peek(key)).thenReturn(new MortalCacheEntry(key, value, 10, timeService.wallClockTime()));
+      timeService.advance(11);
+
+      sync.runL1UpdateIfPossible(mockEntry(key, value, -1));
+
+      verify(dc).put(eq(key), eq(value), any(Metadata.class));
+   }
+
+   private InternalCacheEntry mockEntry(Object key, Object value, long lifespan) {
+      InternalCacheEntry ice = when(mock(InternalCacheEntry.class, RETURNS_DEEP_STUBS).getValue()).thenReturn(value).getMock();
+      when(ice.getKey()).thenReturn(key);
+      when(ice.getLifespan()).thenReturn(lifespan);
+      return ice;
+   }
+
    private void verifyDCUpdate(long iceLifespan, boolean shouldBeIceLifespan) {
       Object value = new Object();
       Object key = new Object();
 
-      InternalCacheEntry ice = when(mock(InternalCacheEntry.class, RETURNS_DEEP_STUBS).getValue()).thenReturn(value).getMock();
-      when(ice.getKey()).thenReturn(key);
-      when(ice.getLifespan()).thenReturn(iceLifespan);
+      InternalCacheEntry ice = mockEntry(key, value, iceLifespan);
 
       sync.runL1UpdateIfPossible(ice);
 

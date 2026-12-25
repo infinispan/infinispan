@@ -39,8 +39,10 @@ import org.infinispan.commands.write.PutKeyValueCommand;
 import org.infinispan.commands.write.PutMapCommand;
 import org.infinispan.commands.write.RemoveAllCommand;
 import org.infinispan.commands.write.RemoveCommand;
+import org.infinispan.commands.write.RemoveExpiredCommand;
 import org.infinispan.commands.write.ReplaceCommand;
 import org.infinispan.commands.write.WriteCommand;
+import org.infinispan.commons.time.TimeService;
 import org.infinispan.commons.util.EnumUtil;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
 import org.infinispan.commons.util.concurrent.CompletableFutures;
@@ -89,6 +91,8 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
    protected KeyPartitioner keyPartitioner;
    @Inject
    protected BlockingManager blockingManager;
+   @Inject
+   protected TimeService timeService;
 
    private long l1Lifespan;
    private long replicationTimeout;
@@ -168,7 +172,7 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
                                   boolean runInterceptorOnConflict, Object key, boolean isEntry) throws Throwable {
       // Most times the putIfAbsent will be successful, so not doing a get first
       L1WriteSynchronizer l1WriteSync = new L1WriteSynchronizer(dataContainer, l1Lifespan, stateTransferLock,
-            cdl);
+            cdl, timeService);
       L1WriteSynchronizer presentSync = concurrentWrites.putIfAbsent(key, l1WriteSync);
 
       // If the sync was null that means we are the first to register for the given key.  If not that means there is
@@ -231,7 +235,23 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
    protected boolean skipL1Lookup(FlagAffectedCommand command, Object key) {
       return command.hasAnyFlag(FlagBitSets.CACHE_MODE_LOCAL) || command.hasAnyFlag(FlagBitSets.SKIP_REMOTE_LOOKUP)
             || command.hasAnyFlag(FlagBitSets.IGNORE_RETURN_VALUES) || cdl.getCacheTopology().isWriteOwner(key)
-            || dataContainer.containsKey(key);
+            || hasValueInMemory(key);
+   }
+
+   /**
+    * Whether this node has a value for the key that can be used instead of retrieving it from a remote node.
+    * <p>
+    * An expired entry is reported as not present, so that the value is retrieved remotely. Note that
+    * {@link InternalDataContainer#containsKey(Object)} is deliberately not used here: it starts the expiration
+    * removal of the entry in the invoking thread and waits for it to complete. The removal is a command for the
+    * same key that goes through this interceptor again, while the current command is still deciding whether it
+    * needs an L1 lookup, which stalls the invocation. Expired entries are removed by the
+    * {@link org.infinispan.expiration.impl.InternalExpirationManager}, either from the expiration reaper or when
+    * the entry is wrapped in the {@link org.infinispan.container.impl.EntryFactory}.
+    */
+   private boolean hasValueInMemory(Object key) {
+      InternalCacheEntry<?, ?> entry = dataContainer.peek(key);
+      return entry != null && !entry.isExpired(timeService.wallClockTime());
    }
 
    @Override
@@ -282,6 +302,14 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
 
    @Override
    public Object visitRemoveCommand(InvocationContext ctx, RemoveCommand command) throws Throwable {
+      return handleDataWriteCommand(ctx, command, false);
+   }
+
+   @Override
+   public Object visitRemoveExpiredCommand(InvocationContext ctx, RemoveExpiredCommand command) throws Throwable {
+      // Remove expired is never transactional and never needs the remote value, so it must not perform an L1
+      // lookup. The expiration is started from the thread that found the entry expired, which may well be an
+      // invocation for the same key that is waiting for this command to complete.
       return handleDataWriteCommand(ctx, command, false);
    }
 
@@ -352,8 +380,6 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
    public Object visitInvalidateL1Command(InvocationContext ctx, InvalidateL1Command invalidateL1Command)
          throws Throwable {
       AggregateCompletionStage<Void> l1Aborts = CompletionStages.aggregateCompletionStage();
-      CompletableFuture<Void> initialStage = new CompletableFuture<>();
-      CompletionStage<Void> currentStage = initialStage;
       for (Object key : invalidateL1Command.getKeys()) {
          CompletionStage<Void> stage = abortL1UpdateOrWait(key);
          if (stage != null) {
@@ -363,11 +389,13 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
          // may not have the value - if so we need to add it then now that we know we waited for the get response
          // to complete
          if (ctx.lookupEntry(key) == null) {
-            currentStage = entryFactory.wrapEntryForWriting(ctx, key, keyPartitioner.getSegment(key),
-                  true, false, currentStage);
+            // The entry is wrapped without checking for expiration, like in removeFromL1Command: the copy is being
+            // removed from L1 either way, and an expired entry would otherwise start a cluster wide expiration
+            // removal for a lifespan that is only the L1 lifespan, delaying this invalidation by a remote round
+            // trip and re-entering this interceptor for the same key.
+            entryFactory.wrapEntryForWritingSkipExpiration(ctx, key, keyPartitioner.getSegment(key), true);
          }
       }
-      l1Aborts.dependsOn(EntryFactory.expirationCheckDelay(currentStage, initialStage));
       return asyncInvokeNext(ctx, invalidateL1Command, l1Aborts.freeze());
    }
 
@@ -462,11 +490,12 @@ public class L1NonTxInterceptor extends BaseRpcInterceptor {
       }
       CompletionStage<Void> l1Abort = abortL1UpdateOrWait(key);
       ctx.removeLookedUpEntry(key);
-      CompletionStage<Void> stage = entryFactory.wrapEntryForWriting(ctx, key, segment, true, false, CompletableFutures.completedNull());
+      // The entry is wrapped without checking for expiration: it is being removed from L1 either way, and an
+      // expired entry would otherwise start an expiration removal for this very key, which ends up here again.
+      entryFactory.wrapEntryForWritingSkipExpiration(ctx, key, segment, true);
 
-      return stage.thenApply(ignore -> commandsFactory.buildInvalidateFromL1Command(EnumUtil.EMPTY_BIT_SET,
-                  Collections.singleton(key)))
-            .thenCombine(l1Abort, (c, ___) -> c);
+      return l1Abort.thenApply(___ -> commandsFactory.buildInvalidateFromL1Command(EnumUtil.EMPTY_BIT_SET,
+            Collections.singleton(key)));
    }
 
    private CompletableFuture<?> invalidateL1InCluster(InvocationContext ctx, DataWriteCommand command, boolean assumeOriginKeptEntryInL1) {
