@@ -262,6 +262,55 @@ public class BookmarkTest {
    }
 
    @Test
+   public void testLegacyBookmarkDisplayRedactsUrlCredentials() throws Exception {
+      Properties props = new Properties();
+      String url = "http://synthetic-user:synthetic-secret@one:11222,two:11222";
+      props.setProperty("legacy.url", url);
+      try (java.io.Writer writer = Files.newBufferedWriter(cli.configPath().resolve(Bookmark.BOOKMARKS_FILE))) {
+         props.store(writer, null);
+      }
+      for (String[] args : List.of(new String[]{"bookmark", "get", "legacy"}, new String[]{"bookmark", "ls"})) {
+         try (CliTerminal terminal = cli.run(args)) {
+            assertEquals(0, terminal.exitCode());
+            assertThat(terminal.output()).contains("http://***@one:11222,two:11222")
+                  .doesNotContain("synthetic-user", "synthetic-secret");
+         }
+      }
+      assertEquals(url, loadProps().getProperty("legacy.url"));
+   }
+
+   @Test
+   public void testSetStripsCredentialsFromMultipleServers() throws Exception {
+      if (cli.isProcess()) return;
+      for (String separator : List.of(",", ";")) {
+         String servers = "one:11222" + separator + "two:11222";
+         try (CliTerminal terminal = cli.run("bookmark", "set", "multiple",
+               "--url=http://admin:synthetic-secret@" + servers)) {
+            assertEquals(0, terminal.exitCode());
+         }
+         assertEquals("http://" + servers, loadProps().getProperty("multiple.url"));
+         assertThat(Files.readString(cli.configPath().resolve(Bookmark.BOOKMARKS_FILE))).doesNotContain("synthetic-secret");
+         KeyStoreCredentialStore store = Credentials.getKeyStoreCredentialStore(
+               cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+         assertCredential(store, "bookmark.multiple.password", "synthetic-secret");
+      }
+   }
+
+   @Test
+   public void testSetPreservesEncodedComponents() throws Exception {
+      if (cli.isProcess()) return;
+      try (CliTerminal terminal = cli.run("bookmark", "set", "encoded",
+            "--url=https://user%3Aname:p%40ss%2Bword@server:11222/a%2Fb?other=x%26y#f%20g")) {
+         assertEquals(0, terminal.exitCode());
+      }
+      assertEquals("https://server:11222/a%2Fb?other=x%26y#f%20g", loadProps().getProperty("encoded.url"));
+      assertEquals("user:name", loadProps().getProperty("encoded.username"));
+      KeyStoreCredentialStore store = Credentials.getKeyStoreCredentialStore(
+            cli.configPath().resolve(Bookmark.CREDENTIAL_STORE_FILE), Credentials.STORE_TYPE, false, MASTER_PASSWORD.toCharArray());
+      assertCredential(store, "bookmark.encoded.password", "p@ss+word");
+   }
+
+   @Test
    public void testSetExplicitCredsOverrideUrlCreds() throws Exception {
       if (cli.isProcess()) return;
       try (CliTerminal terminal = cli.run("bookmark", "set", "explicit", "--url=https://urluser:urlpass@server:11222", "--username=myuser", "--password=mypass")) {

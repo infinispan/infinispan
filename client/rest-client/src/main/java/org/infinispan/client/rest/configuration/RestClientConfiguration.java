@@ -154,6 +154,16 @@ public class RestClientConfiguration {
       return pingOnCreate;
    }
 
+   /**
+    * Returns a URI containing the configured server addresses and, when authentication is enabled,
+    * the configured username and password.
+    * <p>
+    * The result can contain clear-text credentials. Do not log or display it, or persist it without
+    * separating and protecting the credentials. This method does not serialize the complete client
+    * configuration, such as the authentication mechanism or TLS settings.
+    *
+    * @return the connection URI, potentially including credentials
+    */
    public String toURI() {
       StringBuilder sb = new StringBuilder("http");
       if (security.ssl().enabled()) {
