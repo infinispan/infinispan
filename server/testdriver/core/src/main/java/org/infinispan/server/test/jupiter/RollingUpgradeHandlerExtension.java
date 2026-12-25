@@ -1,6 +1,9 @@
 package org.infinispan.server.test.jupiter;
 
+import java.io.File;
 import java.net.InetAddress;
+import java.nio.file.Files;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.infinispan.client.hotrod.RemoteCacheContainer;
@@ -17,6 +20,7 @@ import org.infinispan.server.test.api.RespTestClientDriver;
 import org.infinispan.server.test.api.RestTestClientDriver;
 import org.infinispan.server.test.api.TestClientDriver;
 import org.infinispan.server.test.api.TestUser;
+import org.infinispan.server.test.core.ContainerInfinispanServerDriver;
 import org.infinispan.server.test.core.InfinispanServerTestConfiguration;
 import org.infinispan.server.test.core.TestClient;
 import org.infinispan.server.test.core.TestServer;
@@ -26,6 +30,7 @@ import org.infinispan.server.test.core.rollingupgrade.CombinedInfinispanServerDr
 import org.infinispan.server.test.core.rollingupgrade.RollingUpgradeConfigurationBuilder;
 import org.infinispan.server.test.core.rollingupgrade.RollingUpgradeHandler;
 import org.infinispan.server.test.core.rollingupgrade.RollingUpgradeVersion;
+import org.infinispan.testcontainers.InfinispanGenericContainer;
 import org.infinispan.util.logging.Log;
 import org.infinispan.util.logging.LogFactory;
 import org.jboss.shrinkwrap.api.Archive;
@@ -37,6 +42,9 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 public class RollingUpgradeHandlerExtension extends AbstractServerExtension implements BeforeEachCallback,
       AfterEachCallback, TestClientDriver {
    private static final Log log = LogFactory.getLog(RollingUpgradeHandlerExtension.class);
+   // Set by the build to the module's target directory, which is also where the server log is written
+   // and where the CI job collects the diagnostics it uploads.
+   private static final String SERVER_LOG_PATH_PROPERTY = "infinispan.server.log.path";
 
    private final RollingUpgradeConfigurationBuilder configurationBuilder;
    private RollingUpgradeHandler handler;
@@ -132,9 +140,7 @@ public class RollingUpgradeHandlerExtension extends AbstractServerExtension impl
          // genuine assertion failure leaves the cluster healthy, so the probe passes and later tests
          // still run normally.
          if (!clusterUnresponsive && isRealFailure(extensionContext) && !isClusterResponsive()) {
-            clusterUnresponsive = true;
-            log.warnf("Rolling upgrade cluster '%s' is not responding after a test failure; " +
-                  "remaining suite tests will be skipped", handler.getConfiguration().name());
+            markClusterUnresponsive("a test failure");
          }
       } finally {
          if (testClient != null) {
@@ -143,9 +149,7 @@ public class RollingUpgradeHandlerExtension extends AbstractServerExtension impl
             } catch (Throwable t) {
                log.warnf(t, "Error clearing test resources for %s", extensionContext.getDisplayName());
                if (!clusterUnresponsive && !isClusterResponsive()) {
-                  clusterUnresponsive = true;
-                  log.warnf("Rolling upgrade cluster '%s' is not responding after resource cleanup failure; " +
-                        "remaining suite tests will be skipped", handler.getConfiguration().name());
+                  markClusterUnresponsive("a resource cleanup failure");
                }
                if (t instanceof RuntimeException) {
                   throw (RuntimeException) t;
@@ -163,6 +167,78 @@ public class RollingUpgradeHandlerExtension extends AbstractServerExtension impl
       return context.getExecutionException()
             .filter(t -> !TestSetupUtil.isAssumptionViolated(t))
             .isPresent();
+   }
+
+   /**
+    * Records that the shared cluster is no longer usable and captures what the servers were doing.
+    *
+    * @param reason What led to the probe being run, used only in the log message.
+    */
+   private void markClusterUnresponsive(String reason) {
+      clusterUnresponsive = true;
+      log.warnf("Rolling upgrade cluster '%s' is not responding after %s; remaining suite tests will be skipped",
+            handler.getConfiguration().name(), reason);
+      captureThreadDumps();
+   }
+
+   /**
+    * Writes a thread dump of every running node of the shared cluster.
+    *
+    * <p>
+    * This runs once, the first time a test failure is followed by an unsuccessful health probe. What the
+    * servers are blocked on at that moment is the only explanation for the failures that follow, and nothing
+    * else records it: the suite logs at INFO and the cluster is discarded when the run ends, so by the time
+    * the report is read the evidence is gone. The dumps are written next to the server log, with the
+    * {@code .log} extension the CI job already collects.
+    * </p>
+    *
+    * <p>
+    * Collection is best effort. A cluster that stopped responding may well fail to produce a dump, and a
+    * failure here must never replace the test failure being reported.
+    * </p>
+    */
+   private void captureThreadDumps() {
+      if (handler == null) {
+         return;
+      }
+      try {
+         File directory = new File(System.getProperty(SERVER_LOG_PATH_PROPERTY, "target"));
+         if (!directory.isDirectory() && !directory.mkdirs()) {
+            log.warnf("Cannot write the thread dumps, %s is not a directory and could not be created", directory);
+            return;
+         }
+         // Either side is null until it has started, which is the case while the upgrade is still being set up.
+         captureThreadDumps(directory, handler.getFromDriver(), "from");
+         captureThreadDumps(directory, handler.getToDriver(), "to");
+      } catch (Throwable t) {
+         log.warnf(t, "Could not capture the thread dumps of cluster '%s'", handler.getConfiguration().name());
+      }
+   }
+
+   /**
+    * @param directory Where to write the dumps.
+    * @param driver One side of the upgrade. During the mixed phase each side runs only some of the nodes.
+    * @param side Identifies the side in the file name, so that a dump can be tied back to a server version.
+    */
+   private void captureThreadDumps(File directory, ContainerInfinispanServerDriver driver, String side) {
+      if (driver == null) {
+         return;
+      }
+      List<InfinispanGenericContainer> containers = driver.getContainers();
+      for (int i = 0; i < containers.size(); i++) {
+         InfinispanGenericContainer container = containers.get(i);
+         if (container == null || !container.isRunning()) {
+            continue;
+         }
+         File dumpFile = new File(directory,
+               String.format("%s-%s-node%d-threads.log", handler.getConfiguration().name(), side, i));
+         try {
+            Files.writeString(dumpFile.toPath(), container.threadDump());
+            log.warnf("Wrote a thread dump of the %s node %d to %s", side, i, dumpFile);
+         } catch (Exception e) {
+            log.warnf(e, "Could not take a thread dump of the %s node %d", side, i);
+         }
+      }
    }
 
    /**
