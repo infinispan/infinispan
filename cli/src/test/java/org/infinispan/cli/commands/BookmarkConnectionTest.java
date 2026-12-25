@@ -50,7 +50,8 @@ public class BookmarkConnectionTest {
       }).setAuthenticator(new BasicAuthenticator("test") {
          @Override
          public boolean checkCredentials(String username, String password) {
-            return username.equals("synthetic-user") && password.equals("synthetic-secret");
+            return (username.equals("synthetic-user") && password.equals("synthetic-secret"))
+                  || (username.equals("user+suffix@domain") && password.equals("p:ss+word/@?#%"));
          }
       });
       server.start();
@@ -102,6 +103,17 @@ public class BookmarkConnectionTest {
          bookmarkBenchmark.keySize = 16;
          bookmarkBenchmark.valueSize = 16;
          bookmarkBenchmark.keySetSize = 1;
+         before = authenticatedRequests.get();
+         assertEquals(CommandResult.SUCCESS, bookmarkBenchmark.exec(cli.invocation(context)));
+         assertThat(authenticatedRequests.get()).isGreaterThan(before);
+         Bookmark.SetBookmark encoded = new Bookmark.SetBookmark();
+         encoded.name = "encoded";
+         String serverAddress = "127.0.0.1:" + server.getAddress().getPort();
+         encoded.url = "http://" + serverAddress + "," + serverAddress;
+         encoded.username = "user+suffix@domain";
+         encoded.password = "p:ss+word/@?#%";
+         assertEquals(CommandResult.SUCCESS, encoded.exec(cli.invocation(context)));
+         bookmarkBenchmark.uri = "encoded";
          before = authenticatedRequests.get();
          assertEquals(CommandResult.SUCCESS, bookmarkBenchmark.exec(cli.invocation(context)));
          assertThat(authenticatedRequests.get()).isGreaterThan(before);
