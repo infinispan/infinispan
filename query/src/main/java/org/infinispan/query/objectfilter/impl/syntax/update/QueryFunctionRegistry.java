@@ -160,6 +160,8 @@ public final class QueryFunctionRegistry {
       f.put("trim", new StringFunctions.Trim());
       f.put("length", new StringFunctions.Length());
       f.put("substring", new StringFunctions.Substring());
+      f.put("lpad", new StringFunctions.LPad());
+      f.put("rpad", new StringFunctions.RPad());
       f.put("replace", new StringFunctions.Replace());
 
       // regexp

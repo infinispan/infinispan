@@ -188,6 +188,16 @@ public class QueryStringTest extends AbstractQueryTest {
        getCacheForWrite().putAll(FlightRoute.data());
    }
 
+   public void testPaddingProjection() {
+      Query<Object[]> query = createQueryFromString(
+            "select lpad(u.id, :width, '0'), rpad(u.name, 6) from " + getUserTypeName() + " u where u.id = 1");
+      query.setParameter("width", 4);
+
+      List<Object[]> rows = query.execute().list();
+      assertThat(rows).hasSize(1);
+      assertThat(rows.get(0)).containsExactly("0001", "John  ");
+   }
+
    public void testParam() {
       Query<Transaction> q = createQueryFromString("from " + getTransactionTypeName() + " where id = :idParam");
 

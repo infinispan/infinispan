@@ -203,4 +203,7 @@ public interface Log extends BasicLogger {
 
    @Message(id = 28560, value = "Function %s requires vectors of the same dimension but got %d and %d")
    IllegalArgumentException functionVectorDimensionMismatchException(String name, int first, int second);
+
+   @Message(id = 28563, value = "Function %s result exceeds the maximum length of %d UTF-16 code units")
+   IllegalArgumentException paddingLengthExceededException(String name, int maxLength);
 }
