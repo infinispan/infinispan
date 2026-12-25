@@ -1,5 +1,6 @@
 package org.infinispan.testcontainers;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -7,6 +8,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.Container;
 import org.testcontainers.containers.GenericContainer;
 
 import com.github.dockerjava.api.DockerClient;
@@ -21,6 +23,8 @@ import com.github.dockerjava.api.model.ContainerNetwork;
  * @since 16.0
  */
 public class InfinispanGenericContainer {
+
+   private static final int THREAD_DUMP_TIMEOUT_SECONDS = 30;
 
    private final GenericContainer genericContainer;
    private final String containerId;
@@ -147,6 +151,37 @@ public class InfinispanGenericContainer {
 
    public int getMappedPort(int port) {
       return this.genericContainer.getMappedPort(port);
+   }
+
+   /**
+    * Takes a thread dump of the server JVM running in this container.
+    *
+    * <p>
+    * The dump is taken with {@code jcmd} from the JDK the image ships, rather than through the server's own
+    * {@code bin/report.sh}, because that script also needs {@code gzip}, which released server images do not
+    * all have. {@code jcmd -l} lists the JVMs it can attach to and always lists itself, so the first entry
+    * that is not {@code jcmd} is the server.
+    * </p>
+    *
+    * <p>
+    * A dump is usually wanted when the server is already in trouble, and attaching to a JVM in that state can
+    * itself block, so each step is bounded by {@code timeout}. Exceeding it exits non-zero like any other
+    * failure.
+    * </p>
+    *
+    * @return The thread dump.
+    * @throws IOException If the command could not be run in the container, or did not succeed.
+    * @throws InterruptedException If interrupted while waiting for the command.
+    */
+   public String threadDump() throws IOException, InterruptedException {
+      Container.ExecResult result = genericContainer.execInContainer("sh", "-c",
+            "JCMD=\"$JAVA_HOME\"/bin/jcmd; " +
+                  "PID=$(timeout " + THREAD_DUMP_TIMEOUT_SECONDS + " \"$JCMD\" -l | grep -v jdk.jcmd | head -1 | cut -d' ' -f1); " +
+                  "timeout " + THREAD_DUMP_TIMEOUT_SECONDS + " \"$JCMD\" \"$PID\" Thread.print");
+      if (result.getExitCode() != 0) {
+         throw new IOException("jcmd exited with " + result.getExitCode() + ": " + result.getStderr());
+      }
+      return result.getStdout();
    }
 
    private DockerClient dockerClient() {
