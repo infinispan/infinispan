@@ -1,5 +1,7 @@
 package org.infinispan.commons.hash;
 
+import java.util.Objects;
+
 import org.infinispan.commons.marshall.WrappedBytes;
 
 import com.google.errorprone.annotations.Immutable;
@@ -26,9 +28,24 @@ public class CRC16 implements Hash {
 
    @Override
    public int hash(byte[] payload) {
+      return hash(payload, 0, payload.length);
+   }
+
+   /**
+    * Computes the CRC16 of the {@code length} bytes of {@code payload} starting at {@code offset}.
+    *
+    * @param payload the array containing the bytes to hash.
+    * @param offset  the index of the first byte to hash.
+    * @param length  the number of bytes to hash.
+    * @return the CRC16 of the given range, an unsigned 16-bit value.
+    * @throws IndexOutOfBoundsException if the range is out of the bounds of {@code payload}.
+    * @since 16.4
+    */
+   public int hash(byte[] payload, int offset, int length) {
+      Objects.checkFromIndexSize(offset, length, payload.length);
       int crc = 0x0000;
-      for (byte b : payload) {
-         crc = ((crc << 8) ^ CRC16Table.table[((crc >>> 8) ^ (b & 0xFF)) & 0xFF]);
+      for (int i = offset; i < offset + length; i++) {
+         crc = ((crc << 8) ^ CRC16Table.table[((crc >>> 8) ^ (payload[i] & 0xFF)) & 0xFF]);
       }
       return crc & 0xFFFF;
    }

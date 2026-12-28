@@ -10,6 +10,7 @@ import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 import io.lettuce.core.api.sync.RedisCommands;
+import io.lettuce.core.cluster.SlotHash;
 
 @Test(groups = "functional", testName = "dist.server.resp.RespMultiNodeTest")
 public class RespMultiNodeTest extends RespSingleNodeTest {
@@ -55,6 +56,14 @@ public class RespMultiNodeTest extends RespSingleNodeTest {
          // In DIST, we have every combination of 3 nodes owning segments: AB, AC, BA, BC, CA, CB
          case DIST_SYNC -> assertThat(redis.clusterShards()).hasSize(6);
       }
+   }
+
+   @Override
+   public void testClusterKeyslotSingleNode() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      assertThat(redis.clusterKeyslot("{user1000}.following"))
+            .isEqualTo(SlotHash.getSlot("user1000"))
+            .isEqualTo(redis.clusterKeyslot("{user1000}.followers"));
    }
 
    @Override

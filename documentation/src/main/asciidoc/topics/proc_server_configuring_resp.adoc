@@ -89,6 +89,10 @@ Backed by a consistent hash, compatible with the hash-slot algorithm in Resp cli
 {brandname} automatically redirects requests to the proper entry owner.
 As a result, hashtags in keys and the `-MOVED` error response for requests are not required even for multi-key operations accessing keys with different owners.
 
+{brandname} supports hash tags in keys, following the Resp cluster specification.
+When a key contains a substring enclosed between the first `{` and the following `}`, with at least one character between them, only that substring is used to compute the hash slot of the key.
+For example, the `{user1000}.following` and `{user1000}.followers` keys are always stored in the same slot, and the `CLUSTER KEYSLOT` command returns the slot that {brandname} uses to store each key.
+
 [TIP]
 ====
 {brandname} allows multiple logical databases with the SELECT command in clustering mode.

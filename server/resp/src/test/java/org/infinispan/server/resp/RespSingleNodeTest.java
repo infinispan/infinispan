@@ -685,6 +685,14 @@ public class RespSingleNodeTest extends SingleNodeRespBaseTest {
    }
 
    @Test
+   public void testClusterKeyslotSingleNode() {
+      RedisCommands<String, String> redis = redisConnection.sync();
+      assertThatThrownBy(() -> redis.clusterKeyslot("{user1000}.following"))
+            .isInstanceOf(RedisCommandExecutionException.class)
+            .hasMessageContaining("ERR This instance has cluster support disabled");
+   }
+
+   @Test
    public void testTTL() {
       RedisCommands<String, String> redis = redisConnection.sync();
       redis.set(k(), v());

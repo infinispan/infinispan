@@ -1,20 +1,15 @@
 package org.infinispan.server.resp.commands.cluster;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-import org.infinispan.AdvancedCache;
-import org.infinispan.distribution.ch.KeyPartitioner;
-import org.infinispan.distribution.ch.impl.HashFunctionPartitioner;
+import org.infinispan.distribution.ch.impl.RESPHashFunctionPartitioner;
 import org.infinispan.security.AuthorizationPermission;
-import org.infinispan.security.actions.SecurityActions;
 import org.infinispan.server.resp.AclCategory;
 import org.infinispan.server.resp.Resp3Handler;
 import org.infinispan.server.resp.RespCommand;
 import org.infinispan.server.resp.RespRequestHandler;
 import org.infinispan.server.resp.commands.Resp3Command;
-import org.infinispan.server.resp.serialization.ResponseWriter;
 
 import io.netty.channel.ChannelHandlerContext;
 
@@ -22,6 +17,9 @@ import io.netty.channel.ChannelHandlerContext;
  * CLUSTER KEYSLOT
  * <p>
  * Returns the slot a key is mapped to. Useful for debugging.
+ * </p>
+ * <p>
+ * Hash tags are taken into account, so the returned slot always matches the routing of the key.
  * </p>
  *
  * @see <a href="https://redis.io/commands/cluster-keyslot/">CLUSTER KEYSLOT</a>
@@ -36,20 +34,16 @@ public class KEYSLOT extends RespCommand implements Resp3Command {
    @Override
    public CompletionStage<RespRequestHandler> perform(Resp3Handler handler, ChannelHandlerContext ctx, List<byte[]> arguments) {
       handler.checkPermission(AuthorizationPermission.ADMIN);
-      AdvancedCache<?, ?> respCache = handler.cache();
-
-      KeyPartitioner partitioner = SecurityActions.getCacheComponentRegistry(respCache)
-            .getComponent(KeyPartitioner.class);
-
-      if (!(partitioner instanceof HashFunctionPartitioner hashPartitioner)) {
-         handler.writer().customError("Key partitioner not configured properly");
+      if (handler.cache().getDistributionManager() == null) {
+         handler.writer().customError("This instance has cluster support disabled");
          return handler.myStage();
       }
 
-      byte[] key = arguments.get(1);
-      int h = hashPartitioner.getHashForKey(key);
-      CompletionStage<Integer> cs = CompletableFuture.completedFuture(handler.respServer().segmentSlotRelation().hashToSlot(h));
-
-      return handler.stageToReturn(cs, ctx, ResponseWriter.INTEGER);
+      // Shares the slot computation with RESPHashFunctionPartitioner, including hash tags, so the result always
+      // matches the routing of the key. The cache KeyPartitioner component cannot be used directly because it is
+      // wrapped, e.g., by KeyPartitionerDelegate.
+      int slot = RESPHashFunctionPartitioner.keySlot(arguments.get(1));
+      handler.writer().integers(slot);
+      return handler.myStage();
    }
 }
