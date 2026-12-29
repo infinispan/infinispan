@@ -116,6 +116,20 @@ public class DistributedUpdateByQueryTest extends MultipleCacheManagersTest {
    }
 
    @Test
+   public void testDistributedUpdateWithPadding() {
+      Cache<String, Person> owner = cache(1);
+      String key = getStringKeyForCache(owner);
+      owner.put(key, new Person("Bob", "blurb", 31));
+
+      Query<Person> update = cache(0).query(
+            "UPDATE FROM " + Person.class.getName() + " SET name = rpad(lpad(name, 5, '0'), :width, 'xy') WHERE age = 31");
+      update.setParameter("width", 8);
+
+      assertEquals(1, update.executeStatement());
+      assertEquals("00Bobxyx", owner.get(key).getName());
+   }
+
+   @Test
    public void testDistributedUpdateWithDivideFunction() {
       cache(0).put("p1", new Person("Alice", "blurb1", 90));
       cache(1).put("p2", new Person("Bob", "blurb2", 31));

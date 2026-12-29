@@ -678,11 +678,29 @@ Function names are case-insensitive.
  |`substring('Hello', 2, 4)`
  |`'el'`
 
+|`lpad(s, len [, fill])`
+ |Pads the left side of `s` to `len` Unicode code points.
+ |`lpad('42', 5, '0')`
+ |`'00042'`
+
+|`rpad(s, len [, fill])`
+ |Pads the right side of `s` to `len` Unicode code points.
+ |`rpad('hi', 5, 'xy')`
+ |`'hixyx'`
+
 |`replace(s, from, to)`
   |Replaces all occurrences of `from` with `to` in the string.
   |`replace('aaa', 'a', 'b')`
   |`'bbb'`
 |===
+
+Both `lpad` and `rpad` repeat `fill` as needed, using a space if you omit it.
+An empty `fill` adds no padding.
+If any argument is `null`, the result is `null`.
+If `s` is longer than `len`, both functions keep the first `len` code points.
+Both functions truncate fractional lengths toward zero and reject non-finite lengths.
+A zero or negative length returns an empty string.
+If the result exceeds 1,048,576 UTF-16 code units, the query fails with `ISPN028563`.
 
 [discrete]
 ==== Regexp functions
