@@ -225,7 +225,7 @@
       <version.spotbugs.plugin>4.10.5.0</version.spotbugs.plugin>
       <version.maven.spotless>3.12.0</version.maven.spotless>
       <version.gmavenplus.plugin>3.0.2</version.gmavenplus.plugin>
-      <version.groovy>4.0.33</version.groovy>
+      <version.groovy>4.0.34</version.groovy>
       <version.jazzer>0.30.0</version.jazzer>
       <version.openapi.generator>7.28.0</version.openapi.generator>
       <version.weld-servlet>5.1.7.Final</version.weld-servlet>
