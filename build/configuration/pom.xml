@@ -173,7 +173,7 @@
       <version.spring.boot3>3.5.14</version.spring.boot3>
       <!-- Spring 7, Spring Boot 4 versions -->
       <version.spring7>7.0.7</version.spring7>
-      <version.spring.boot4>4.1.2</version.spring.boot4>
+      <version.spring.boot4>4.2.1</version.spring.boot4>
       <version.spring.session4>4.0.3</version.spring.session4>
 
       <version.swagger-ui-dist>5.35.1</version.swagger-ui-dist>
