@@ -14,16 +14,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.infinispan.commons.configuration.ClassAllowList;
 import org.infinispan.test.data.Address;
 import org.infinispan.test.data.Person;
-import org.testng.annotations.BeforeClass;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
-@Test(groups = "functional", testName = "transcoder.xml.XMLTranscoderTest")
+@Tag("functional")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class XMLTranscoderTest {
 
    private Person person;
    private final XMLTranscoder xmlTranscoder = new XMLTranscoder(new ClassAllowList(singletonList(".*")));
 
-   @BeforeClass(alwaysRun = true)
+   @BeforeAll
    public void setUp() {
       person = new Person("Joe");
       Address address = new Address();
@@ -31,6 +34,7 @@ public class XMLTranscoderTest {
       person.setAddress(address);
    }
 
+   @Test
    public void testObjectToXML() {
       String xmlString = new String((byte[]) xmlTranscoder.transcode(person, APPLICATION_OBJECT, APPLICATION_XML));
       Object transcodedBack = xmlTranscoder.transcode(xmlString, APPLICATION_XML, APPLICATION_OBJECT);
@@ -43,18 +47,21 @@ public class XMLTranscoderTest {
       assertEquals("<string>Hello World!</string>", new String(transcoded));
    }
 
+   @Test
    public void testXmlToOctetStream() {
       byte[] xml = "<root><key>value</key></root>".getBytes(UTF_8);
       byte[] result = (byte[]) xmlTranscoder.transcode(xml, APPLICATION_XML, APPLICATION_OCTET_STREAM);
       assertArrayEquals(xml, result);
    }
 
+   @Test
    public void testXmlToUnknown() {
       byte[] xml = "<root><key>value</key></root>".getBytes(UTF_8);
       byte[] result = (byte[]) xmlTranscoder.transcode(xml, APPLICATION_XML, APPLICATION_UNKNOWN);
       assertArrayEquals(xml, result);
    }
 
+   @Test
    public void testTextToXML() {
       byte[] value = "Hello World!".getBytes(UTF_8);
 
