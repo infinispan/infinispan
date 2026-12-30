@@ -1,5 +1,6 @@
 package org.infinispan.server.configuration;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.infinispan.test.TestingUtil.blockUntilViewReceived;
 import static org.infinispan.test.TestingUtil.withCacheManager;
 import static org.infinispan.test.TestingUtil.withCacheManagers;
@@ -9,9 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -26,6 +30,8 @@ import org.infinispan.configuration.cache.CacheMode;
 import org.infinispan.configuration.cache.ConfigurationBuilder;
 import org.infinispan.configuration.global.GlobalConfigurationBuilder;
 import org.infinispan.eviction.impl.PassivationManager;
+import org.infinispan.factories.threads.CoreExecutorFactory;
+import org.infinispan.manager.DefaultCacheManager;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.notifications.Listener;
 import org.infinispan.persistence.support.WaitNonBlockingStore;
@@ -51,6 +57,9 @@ import org.infinispan.util.logging.events.EventLogger;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+
+import io.netty.channel.EventLoop;
+import io.netty.channel.EventLoopGroup;
 
 /**
  * ServerEventLoggerTest.
@@ -107,6 +116,62 @@ public class ServerEventLoggerTest {
             assertEquals(EventLogCategory.CLUSTER, events.get(1).getCategory());
          }
       });
+   }
+
+   /**
+    * Logging an event from an event loop returns at once, even when a listener completes later on another event loop.
+    *
+    * @throws Exception if the test is interrupted or a wait times out
+    */
+   @Test
+   public void testLogDoesNotBlockEventLoop() throws Exception {
+      GlobalConfigurationBuilder global = amendGlobalConfiguration(new GlobalConfigurationBuilder(), "1");
+      // Two event loops, the minimum the server accepts.
+      global.nonBlockingThreadPool().threadPoolFactory(CoreExecutorFactory.executorFactory(2, 2, 1000, 0, true));
+
+      try (EmbeddedCacheManager cm = new DefaultCacheManager(global.build())) {
+         EventLogger eventLogger = EventLogManager.getEventLogger(cm);
+         // Starts the event log cache, so the next event is sent from the calling thread.
+         eventLogger.info(EventLogCategory.CLUSTER, "warm up");
+         waitForEvents(1, eventLogger, EventLogCategory.CLUSTER, null);
+
+         PendingLogListener listener = new PendingLogListener();
+         eventLogger.addListener(listener);
+         EventLoopGroup group = TestingUtil.extractGlobalComponent(cm, EventLoopGroup.class);
+         EventLoop loggingLoop = group.next();
+         EventLoop otherLoop = group.next();
+         assertThat(otherLoop).as("the group has two distinct event loops").isNotSameAs(loggingLoop);
+
+         CompletableFuture<Thread> loggingThread = new CompletableFuture<>();
+         CountDownLatch logReturned = new CountDownLatch(1);
+         loggingLoop.execute(() -> {
+            loggingThread.complete(Thread.currentThread());
+            eventLogger.info(EventLogCategory.LIFECYCLE, "message");
+            logReturned.countDown();
+         });
+         Thread thread = loggingThread.get(10, TimeUnit.SECONDS);
+         try {
+            assertThat(listener.invoker.get(10, TimeUnit.SECONDS))
+                  .as("the listener runs on the logging event loop")
+                  .isSameAs(thread);
+            // The listener stage must still be pending when the notifier registers its continuation.
+            // Otherwise the continuation runs inline and no task reaches an event loop.
+            // The logging thread has returned or parked once that registration is done.
+            Eventually.eventually(() -> logReturned.getCount() == 0 || thread.getState() == Thread.State.TIMED_WAITING);
+            // A write to a connection completes on the loop that owns it, here the other loop.
+            // Tasks are never submitted to the loop that submits them, so the continuation goes to the logging loop.
+            otherLoop.execute(() -> listener.stage.complete(null));
+
+            CountDownLatch nextTask = new CountDownLatch(1);
+            loggingLoop.execute(nextTask::countDown);
+            assertThat(nextTask.await(10, TimeUnit.SECONDS))
+                  .as(() -> "the logging event loop runs later tasks, stuck at " + Arrays.toString(thread.getStackTrace()))
+                  .isTrue();
+         } finally {
+            // Releases a stuck thread, otherwise the cache manager cannot stop.
+            if (logReturned.getCount() != 0) thread.interrupt();
+         }
+      }
    }
 
    private static List<EventLog> waitForEvents(int expectedCount, EventLogger eventLogger, EventLogCategory category,
@@ -235,6 +300,26 @@ public class ServerEventLoggerTest {
       global.globalState().enable().persistentLocation(stateDirectory).sharedPersistentLocation(stateDirectory);
       global.serialization().addContextInitializer(new org.infinispan.server.logging.events.PersistenceContextInitializerImpl());
       return global;
+   }
+
+   @Listener
+   public static class PendingLogListener {
+      // Completed with the thread that invokes the listener.
+      final CompletableFuture<Thread> invoker = new CompletableFuture<>();
+      // Returned to the notifier and completed by the test.
+      final CompletableFuture<Void> stage = new CompletableFuture<>();
+
+      /**
+       * Records the invoking thread and leaves the notification pending.
+       *
+       * @param ignore the logged event
+       * @return a stage that completes when the test completes {@code stage}
+       */
+      @Logged
+      public CompletionStage<Void> onDataLogged(EventLog ignore) {
+         invoker.complete(Thread.currentThread());
+         return stage;
+      }
    }
 
    @Listener

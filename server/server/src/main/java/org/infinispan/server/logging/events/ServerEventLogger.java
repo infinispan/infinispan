@@ -15,7 +15,6 @@ import org.infinispan.commons.CacheException;
 import org.infinispan.commons.api.query.Query;
 import org.infinispan.commons.time.TimeService;
 import org.infinispan.commons.util.Util;
-import org.infinispan.commons.util.concurrent.CompletionStages;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.remoting.transport.Address;
 import org.infinispan.security.actions.SecurityActions;
@@ -83,7 +82,7 @@ public class ServerEventLogger implements EventLogger {
 
    void actualSend(Cache<UUID, ServerEventImpl> cache, ServerEventImpl event) {
       eventCache.putAsync(Util.threadLocalRandomUUID(), event)
-            .thenAccept(ignore -> CompletionStages.join(notifier.notifyEventLogged(event)));
+            .thenCompose(ignore -> notifier.notifyEventLogged(event));
    }
 
    @Override

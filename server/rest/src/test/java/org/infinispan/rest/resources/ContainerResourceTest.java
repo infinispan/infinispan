@@ -54,11 +54,14 @@ import org.infinispan.eviction.EvictionStrategy;
 import org.infinispan.globalstate.ConfigurationStorage;
 import org.infinispan.health.HealthStatus;
 import org.infinispan.manager.EmbeddedCacheManager;
+import org.infinispan.notifications.cachemanagerlistener.CacheManagerNotifier;
+import org.infinispan.notifications.impl.AbstractListenerImpl;
 import org.infinispan.rest.assertion.ResponseAssertion;
 import org.infinispan.security.Security;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.topology.LocalTopologyManager;
 import org.infinispan.util.KeyValuePair;
+import org.infinispan.util.logging.events.EventLoggerNotifier;
 import org.testng.annotations.Test;
 
 @Test(groups = "functional", testName = "rest.ContainerResourceTest")
@@ -286,6 +289,41 @@ public class ContainerResourceTest extends AbstractRestResourceTest {
       assertTrue(cmStats.at("statistics_enabled").asBoolean());
    }
 
+   /**
+    * Closing a lifecycle event stream unregisters its listener from the cache manager and the event log.
+    *
+    * @throws Exception if the test is interrupted or the connection fails
+    */
+   @Test
+   public void testClosedListenerIsRemoved() throws Exception {
+      int cacheManagerListeners = countListeners(CacheManagerNotifier.class);
+      int eventLogListeners = countListeners(EventLoggerNotifier.class);
+
+      SSEListener sseListener = new SSEListener();
+      try (Closeable ignored = adminClient.raw().listen(getLifecycleListenerEndpoint(),
+            Map.of(RestHeaders.ACCEPT, MediaType.APPLICATION_JSON_TYPE), sseListener)) {
+         assertTrue(sseListener.await(10, TimeUnit.SECONDS));
+         eventuallyEquals(eventLogListeners + 1, () -> countListeners(EventLoggerNotifier.class));
+      }
+
+      // The cache manager listener goes first, which shows the server saw the disconnection.
+      eventuallyEquals(cacheManagerListeners, () -> countListeners(CacheManagerNotifier.class));
+      eventuallyEquals(eventLogListeners, () -> countListeners(EventLoggerNotifier.class));
+   }
+
+   /**
+    * Counts the listeners registered with a notifier on all cache managers.
+    *
+    * @param notifier the global notifier component
+    * @return the total number of listeners
+    */
+   private int countListeners(Class<?> notifier) {
+      // No public API lists the event log listeners, so this reads the notifier.
+      return cacheManagers.stream()
+            .mapToInt(cm -> ((AbstractListenerImpl<?, ?>) TestingUtil.extractGlobalComponent(cm, notifier)).getListeners().size())
+            .sum();
+   }
+
    @Test
    public void testConfigListener() throws InterruptedException, IOException {
       SSEListener sseListener = new SSEListener();
@@ -436,6 +474,10 @@ public class ContainerResourceTest extends AbstractRestResourceTest {
 
    protected String getConfigListenerEndpoint() {
       return "/rest/v2/container/config?action=listen&includeCurrentState=true";
+   }
+
+   protected String getLifecycleListenerEndpoint() {
+      return "/rest/v2/container?action=listen";
    }
 
    @Test
