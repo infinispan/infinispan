@@ -1172,6 +1172,11 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
             return;
          }
 
+         if (isManuallyDegraded()) {
+            log.tracef("Postponing rebalance for cache %s as it is manually degraded", cacheName);
+            return;
+         }
+
          // We don't have a queued rebalance.
          if (queuedRebalanceMembers == null) {
             // The previous topology was not restored. We do nothing, waiting for the members to get back in and install topology.
@@ -1223,6 +1228,10 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
             log.tracef("Ignoring request to rebalance cache %s, it doesn't have a consistent hash", cacheName);
             return;
          }
+         // A queued joiner can leave without a topology change or a replacement rebalance request.
+         // Keep the remaining queued work, but leave departed topology members for the guard below:
+         // the availability strategy may have deliberately retained them in degraded mode.
+         newMembers.removeIf(member -> !expectedMembers.contains(member) && !cacheTopology.getMembers().contains(member));
          if (!expectedMembers.containsAll(newMembers)) {
             newMembers.removeAll(expectedMembers);
             log.tracef("Ignoring request to rebalance cache %s, we have new leavers: %s", cacheName, newMembers);
