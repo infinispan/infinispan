@@ -267,6 +267,67 @@ public class ClusterTopologyManagerImplTest extends AbstractInfinispanTest {
       gcr.stop();
    }
 
+   /**
+    * The cache status is removed once its last member leaves, so the one created for the next join must carry on
+    * from the topology IDs the removed one had already published, rather than starting from the beginning.
+    */
+   public void testTopologyIdsIncreaseAfterCacheStatusRemoved() throws Exception {
+      GlobalConfiguration gc = GlobalConfigurationBuilder.defaultClusteredBuilder().build();
+      EmbeddedCacheManager cacheManager = mock(EmbeddedCacheManager.class);
+      GlobalComponentRegistry gcr = new GlobalComponentRegistry(gc, cacheManager, Collections.emptySet(),
+                                                                TestModuleRepository.defaultModuleRepository(),
+                                                                mock(ConfigurationManager.class));
+      BasicComponentRegistry gbcr = gcr.getComponent(BasicComponentRegistry.class);
+      gbcr.replaceComponent(EventLogManager.class.getName(), new TestingEventLogManager(), false);
+
+      CacheManagerNotifierImpl managerNotifier = new CacheManagerNotifierImpl();
+      gbcr.replaceComponent(CacheManagerNotifier.class.getName(), managerNotifier, false);
+      managerNotifier.start();
+
+      MockTransport transport = new MockTransport(A);
+      gbcr.replaceComponent(Transport.class.getName(), transport, false);
+
+      PersistentUUIDManager persistentUUIDManager = new PersistentUUIDManagerImpl();
+      gbcr.replaceComponent(PersistentUUIDManager.class.getName(), persistentUUIDManager, false);
+
+      gbcr.replaceComponent(KnownComponentNames.NON_BLOCKING_EXECUTOR, executor, false);
+      gbcr.replaceComponent(KnownComponentNames.TIMEOUT_SCHEDULE_EXECUTOR, scheduledExecutor, false);
+
+      MockLocalTopologyManager ltm = new MockLocalTopologyManager(CACHE_NAME);
+      gbcr.replaceComponent(LocalTopologyManager.class.getName(), ltm, false);
+
+      transport.init(1, singletonList(A));
+      ltm.init(null, null, null, null);
+
+      ClusterTopologyManagerImpl ctm = new ClusterTopologyManagerImpl();
+      gbcr.replaceComponent(ClusterTopologyManager.class.getName(), ctm, false);
+      gcr.rewire();
+      ctm.start();
+
+      transport.expectCommand(CacheStatusRequestCommand.class).finish();
+
+      // The only member joins and then leaves, which removes the cache status.
+      CacheStatusResponse firstJoin = CompletionStages.join(ctm.handleJoin(CACHE_NAME, A, joinInfoA, 1));
+      int firstTopologyId = firstJoin.getCacheTopology().getTopologyId();
+      ltm.handleTopologyUpdate(CACHE_NAME, firstJoin.getCacheTopology(), firstJoin.getAvailabilityMode(), 1, A);
+      ltm.expectTopology(firstTopologyId, singletonList(A), null, CacheTopology.Phase.NO_REBALANCE);
+      transport.expectCommand(TopologyUpdateStableCommand.class).finish();
+
+      CompletionStages.join(ctm.handleLeave(CACHE_NAME, A, 10, TimeUnit.SECONDS));
+
+      // The replacement status must not reuse the ID the removed one already published.
+      CacheStatusResponse secondJoin = CompletionStages.join(ctm.handleJoin(CACHE_NAME, A, joinInfoA, 1));
+      int secondTopologyId = secondJoin.getCacheTopology().getTopologyId();
+      assertTrue(secondTopologyId > firstTopologyId, "Rejoin reused topology ID " + secondTopologyId);
+
+      // The ID the rejoin broadcasts has to be the newer one as well, not just the one in the join response.
+      transport.expectCommand(TopologyUpdateStableCommand.class,
+            c -> assertEquals(secondTopologyId, c.getTopologyId())).finish();
+
+      transport.verifyNoErrors();
+      gcr.stop();
+   }
+
    private void verifyRebalance(MockTransport transport, MockLocalTopologyManager ltm, ClusterTopologyManagerImpl ctm,
                                 int rebalanceTopologyId, int rebalanceViewId, List<Address> initialMembers,
                                 List<Address> finalMembers) throws Exception {
