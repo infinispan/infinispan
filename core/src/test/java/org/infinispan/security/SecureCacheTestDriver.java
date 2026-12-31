@@ -468,6 +468,26 @@ public class SecureCacheTestDriver {
    }
 
    @TestCachePermission(AuthorizationPermission.WRITE)
+   public void testPutForExternalReadAsync_Object_Object(SecureCache<String, String> cache) {
+      cache.putForExternalReadAsync("a", "a");
+   }
+
+   @TestCachePermission(AuthorizationPermission.WRITE)
+   public void testPutForExternalReadAsync_Object_Object_long_TimeUnit(SecureCache<String, String> cache) {
+      cache.putForExternalReadAsync("a", "a", 1000, TimeUnit.MILLISECONDS);
+   }
+
+   @TestCachePermission(AuthorizationPermission.WRITE)
+   public void testPutForExternalReadAsync_Object_Object_long_TimeUnit_long_TimeUnit(SecureCache<String, String> cache) {
+      cache.putForExternalReadAsync("a", "a", 1, TimeUnit.SECONDS, 1, TimeUnit.SECONDS);
+   }
+
+   @TestCachePermission(AuthorizationPermission.WRITE)
+   public void testPutForExternalReadAsync_Object_Object_Metadata(SecureCache<String, String> cache) {
+      cache.putForExternalReadAsync("a", "a", new EmbeddedMetadata.Builder().lifespan(1, TimeUnit.SECONDS).build());
+   }
+
+   @TestCachePermission(AuthorizationPermission.WRITE)
    public void testReplaceAsync_Object_Object(SecureCache<String, String> cache) {
       cache.replaceAsync("a", "a");
    }

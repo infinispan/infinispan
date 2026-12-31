@@ -176,6 +176,37 @@ public class DecoratedCache<K, V> extends AbstractDelegatingAdvancedCache<K, V> 
    }
 
    @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      return putForExternalReadAsync(key, value, cacheImplementation.defaultMetadata);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, Metadata metadata) {
+      assertNoLockOwner("putForExternalReadAsync");
+      return cacheImplementation.putForExternalReadAsync(key, value, metadata, flags);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit unit) {
+      Metadata metadata = new EmbeddedMetadata.Builder()
+       .lifespan(lifespan, unit)
+       .maxIdle(cacheImplementation.defaultMetadata.maxIdle(), MILLISECONDS)
+       .build();
+
+      return putForExternalReadAsync(key, value, metadata);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit) {
+      Metadata metadata = new EmbeddedMetadata.Builder()
+       .lifespan(lifespan, lifespanUnit)
+       .maxIdle(maxIdle, maxIdleUnit)
+       .build();
+
+      return putForExternalReadAsync(key, value, metadata);
+   }
+
+   @Override
    public void evict(K key) {
       cacheImplementation.evict(key, flags);
    }

@@ -72,6 +72,21 @@ public abstract class AbstractDelegatingCache<K, V> implements Cache<K, V>, Inte
    }
 
    @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value) {
+      return cache.putForExternalReadAsync(key, value);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit unit) {
+      return cache.putForExternalReadAsync(key, value, lifespan, unit);
+   }
+
+   @Override
+   public CompletableFuture<Void> putForExternalReadAsync(K key, V value, long lifespan, TimeUnit lifespanUnit, long maxIdle, TimeUnit maxIdleUnit) {
+      return cache.putForExternalReadAsync(key, value, lifespan, lifespanUnit, maxIdle, maxIdleUnit);
+   }
+
+   @Override
    public void evict(K key) {
       cache.evict(key);
    }
