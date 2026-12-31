@@ -20,6 +20,7 @@ import org.infinispan.client.hotrod.annotation.ClientCacheEntryCreated;
 import org.infinispan.client.hotrod.annotation.ClientCacheEntryExpired;
 import org.infinispan.client.hotrod.annotation.ClientCacheEntryModified;
 import org.infinispan.client.hotrod.annotation.ClientCacheEntryRemoved;
+import org.infinispan.client.hotrod.annotation.ClientCacheFailover;
 import org.infinispan.client.hotrod.annotation.ClientListener;
 import org.infinispan.client.hotrod.counter.impl.HotRodCounterEvent;
 import org.infinispan.client.hotrod.event.ClientEvent;
@@ -359,6 +360,10 @@ public class Codec30 implements Codec {
          listenerInterests = (byte) (listenerInterests | 0x04);
       if (classes.contains(ClientCacheEntryExpired.class))
          listenerInterests = (byte) (listenerInterests | 0x08);
+      // Dedicated bit for listeners that only handle failover: 0 must keep meaning
+      // "all entry events" for compatibility with older servers (rolling upgrade).
+      if (classes.contains(ClientCacheFailover.class))
+         listenerInterests = (byte) (listenerInterests | 0x10);
 
       ByteBufUtil.writeVInt(buf, listenerInterests);
    }
