@@ -73,6 +73,9 @@ public class Run extends CliCommand {
    }
 
    private CommandResult processInput(String source, Callable<String> lineSupplier, ContextAwareCommandInvocation invocation) {
+      // A failure recorded before this batch started (e.g. an earlier
+      // interactive command) must not be attributed to its first line
+      ExitCodeResultHandler.reset();
       int lineCount = 0;
       String line = "";
       boolean failed = false;

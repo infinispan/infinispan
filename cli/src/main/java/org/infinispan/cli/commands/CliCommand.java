@@ -8,6 +8,7 @@ import org.aesh.command.option.Option;
 import org.aesh.console.AeshContext;
 import org.infinispan.cli.Context;
 import org.infinispan.cli.impl.ContextAwareCommandInvocation;
+import org.infinispan.cli.impl.ExitCodeResultHandler;
 import org.infinispan.commons.CacheConfigurationException;
 import org.infinispan.commons.util.Util;
 
@@ -33,8 +34,15 @@ public abstract class CliCommand implements Command<ContextAwareCommandInvocatio
          return CommandResult.SUCCESS;
       }
       try {
-         return exec(invocation);
+         CommandResult result = exec(invocation);
+         if (result == CommandResult.FAILURE) {
+            // Record the failure for callers that cannot observe the result,
+            // e.g. commands executed from a batch file via Run
+            ExitCodeResultHandler.fail();
+         }
+         return result;
       } catch (CommandException e) {
+         ExitCodeResultHandler.fail();
          Throwable cause = Util.getRootCause(e);
          invocation.errorln(e.getLocalizedMessage());
          if (cause != e) {
@@ -42,9 +50,11 @@ public abstract class CliCommand implements Command<ContextAwareCommandInvocatio
          }
          return CommandResult.FAILURE;
       } catch (CacheConfigurationException e) {
+         ExitCodeResultHandler.fail();
          invocation.errorln(e.getLocalizedMessage());
          return CommandResult.FAILURE;
       } catch (Throwable e) {
+         ExitCodeResultHandler.fail();
          // These are unhandled
          Throwable cause = Util.getRootCause(e);
          invocation.errorln(cause.getClass().getSimpleName() + ": " + cause.getLocalizedMessage());
