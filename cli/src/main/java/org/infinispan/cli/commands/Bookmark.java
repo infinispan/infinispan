@@ -145,36 +145,36 @@ public class Bookmark extends CliCommand {
 
          // Extract credentials from URL userInfo and store them separately
          URI parsedUri = URI.create(url);
-         String userInfo = parsedUri.getUserInfo();
+         // Multi-server authorities are not recognized as server authorities by java.net.URI.
+         String authority = parsedUri.getRawAuthority();
+         int at = authority == null ? -1 : authority.lastIndexOf('@');
+         String userInfo = at < 0 ? null : authority.substring(0, at);
          if (userInfo != null) {
             int colon = userInfo.indexOf(':');
             if (colon >= 0) {
                if (username == null) {
-                  username = userInfo.substring(0, colon);
+                  username = UriUtils.decode(userInfo.substring(0, colon));
                }
                if (password == null) {
-                  password = userInfo.substring(colon + 1);
+                  password = UriUtils.decode(userInfo.substring(colon + 1));
                }
             } else {
                if (username == null) {
-                  username = userInfo;
+                  username = UriUtils.decode(userInfo);
                }
             }
             // Rebuild URL without credentials
             StringBuilder cleanUrl = new StringBuilder();
             cleanUrl.append(parsedUri.getScheme()).append("://");
-            cleanUrl.append(parsedUri.getHost());
-            if (parsedUri.getPort() >= 0) {
-               cleanUrl.append(':').append(parsedUri.getPort());
+            cleanUrl.append(authority.substring(at + 1));
+            if (parsedUri.getRawPath() != null && !parsedUri.getRawPath().isEmpty()) {
+               cleanUrl.append(parsedUri.getRawPath());
             }
-            if (parsedUri.getPath() != null && !parsedUri.getPath().isEmpty()) {
-               cleanUrl.append(parsedUri.getPath());
+            if (parsedUri.getRawQuery() != null) {
+               cleanUrl.append('?').append(parsedUri.getRawQuery());
             }
-            if (parsedUri.getQuery() != null) {
-               cleanUrl.append('?').append(parsedUri.getQuery());
-            }
-            if (parsedUri.getFragment() != null) {
-               cleanUrl.append('#').append(parsedUri.getFragment());
+            if (parsedUri.getRawFragment() != null) {
+               cleanUrl.append('#').append(parsedUri.getRawFragment());
             }
             url = cleanUrl.toString();
          }
@@ -281,7 +281,7 @@ public class Bookmark extends CliCommand {
             invocation.println(Messages.MSG.noBookmarks());
          } else {
             for (String name : names) {
-               String url = bookmarks.getProperty(name + ".url", "");
+               String url = ResolvedBookmark.redactUrl(bookmarks.getProperty(name + ".url", ""));
                String username = bookmarks.getProperty(name + ".username");
                if (username != null) {
                   invocation.println(name + " = " + url + " (user: " + username + ")");
@@ -309,7 +309,8 @@ public class Bookmark extends CliCommand {
          for (String key : new TreeSet<>(bookmarks.stringPropertyNames())) {
             if (key.startsWith(prefix)) {
                String prop = key.substring(prefix.length());
-               invocation.println(prop + " = " + bookmarks.getProperty(key));
+               String value = bookmarks.getProperty(key);
+               invocation.println(prop + " = " + ("url".equals(prop) ? ResolvedBookmark.redactUrl(value) : value));
                found = true;
             }
          }

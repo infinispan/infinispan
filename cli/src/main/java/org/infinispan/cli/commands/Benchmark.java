@@ -1,6 +1,8 @@
 package org.infinispan.cli.commands;
 
 import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -144,25 +146,37 @@ public class Benchmark extends CliCommand {
       return CommandResult.SUCCESS;
    }
 
-   private static String embedCredentials(Bookmark.ResolvedBookmark bookmark) {
+   static String embedCredentials(Bookmark.ResolvedBookmark bookmark) {
       if (bookmark.username() == null) {
          return bookmark.url();
       }
       URI base = URI.create(bookmark.url());
       StringBuilder sb = new StringBuilder();
       sb.append(base.getScheme()).append("://");
-      sb.append(bookmark.username());
+      sb.append(encodeCredential(bookmark.username()));
       if (bookmark.password() != null) {
-         sb.append(':').append(bookmark.password());
+         sb.append(':').append(encodeCredential(bookmark.password()));
       }
       sb.append('@');
-      sb.append(base.getHost());
-      if (base.getPort() > 0) {
-         sb.append(':').append(base.getPort());
+      // getHost() is null for multi-server authorities. Replace any legacy user-info,
+      // retaining the full authority and the original escaping of the other components.
+      String authority = base.getRawAuthority();
+      sb.append(authority.substring(authority.lastIndexOf('@') + 1));
+      if (base.getRawPath() != null) {
+         sb.append(base.getRawPath());
       }
-      if (base.getPath() != null && !base.getPath().isEmpty()) {
-         sb.append(base.getPath());
+      if (base.getRawQuery() != null) {
+         sb.append('?').append(base.getRawQuery());
+      }
+      if (base.getRawFragment() != null) {
+         sb.append('#').append(base.getRawFragment());
       }
       return sb.toString();
    }
+
+   private static String encodeCredential(String value) {
+      // URI user-info uses percent escapes, not form encoding for spaces.
+      return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+   }
+
 }
