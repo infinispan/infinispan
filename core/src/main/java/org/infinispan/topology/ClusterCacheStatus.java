@@ -568,6 +568,9 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
 
          if (newMembers.isEmpty()) {
             log.tracef("Cache %s no longer has any members, removing topology", cacheName);
+            // A joining node may still receive an update from before the last member left.
+            // Its new topology must be newer than every topology we have already sent.
+            initialTopologyId = Math.max(initialTopologyId, topologyId + 1);
             setCurrentTopology(null);
             setStableTopology(null);
             rebalanceConfirmationCollector = null;
@@ -1142,8 +1145,12 @@ public class ClusterCacheStatus implements AvailabilityStrategyContext {
          if (!actualLeaver)
             return CompletableFutures.completedNull();
 
-         if (expectedMembers.isEmpty())
-            clusterTopologyManager.removeCacheStatus(cacheName);
+         if (expectedMembers.isEmpty()) {
+            // This instance is about to be discarded, so hand over the last topology ID it is responsible for.
+            // With no current topology, initialTopologyId is the next one it would have used.
+            int lastTopologyId = currentTopology == null ? initialTopologyId - 1 : currentTopology.getTopologyId();
+            clusterTopologyManager.removeCacheStatus(cacheName, lastTopologyId);
+         }
 
          if (currentTopology == null)
             return CompletableFutures.completedNull();

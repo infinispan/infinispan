@@ -138,6 +138,16 @@ public class ClusterTopologyManagerImpl implements ClusterTopologyManager, Globa
    @GuardedBy("updateLock")
    private final ConcurrentMap<String, CompletableFuture<ClusterCacheStatus>> pendingLeaves = new ConcurrentHashMap<>();
    private final AtomicInteger recoveryAttemptCount = new AtomicInteger();
+   /**
+    * The highest topology ID published by a cache status that has since been removed.
+    * <p>
+    * A cache status is removed as soon as its last member leaves, which discards the topology IDs it had
+    * allocated. A node whose join is still pending can receive one of those topologies after the join response,
+    * so the status that replaces it must not start numbering from the beginning again. Shared by every cache,
+    * because the IDs only have to increase, not be contiguous.
+    * </p>
+    */
+   private final AtomicInteger topologyIdFloor = new AtomicInteger();
 
    // The global rebalancing status
    // Initial state is NOT_RECOVERED, changing after reading from the local state or retrieving from the coordinator.
@@ -360,9 +370,14 @@ public class ClusterTopologyManagerImpl implements ClusterTopologyManager, Globa
       return cacheStatus.doLeave(leaver);
    }
 
-   void removeCacheStatus(String cacheName) {
+   /**
+    * @param lastTopologyId The highest topology ID the status being removed could have published. Retained so
+    *                       that the status replacing it keeps numbering from there.
+    */
+   void removeCacheStatus(String cacheName, int lastTopologyId) {
       acquireUpdateLock();
       try {
+         topologyIdFloor.accumulateAndGet(lastTopologyId, Math::max);
          cacheStatusMap.remove(cacheName);
          gracefulLeaveHandler.remove(cacheName);
          stateTransferTracker.remove(cacheName);
@@ -629,9 +644,15 @@ public class ClusterTopologyManagerImpl implements ClusterTopologyManager, Globa
                internalCacheRegistry.internalCacheHasFlag(cacheName, InternalCacheRegistry.Flag.EPHEMERAL)
                      ? Optional.empty()
                      : globalStateManager.flatMap(gsm -> gsm.readScopedState(cacheName));
-         return new ClusterCacheStatus(cacheManager, gcr, cacheName, availabilityStrategy, RebalanceType.from(cacheMode),
-                                       this, transport, stateTransferTracker,
-                                       persistentUUIDManager, eventLogManager, persistedState, resolveConflictsOnMerge);
+         ClusterCacheStatus status =
+               new ClusterCacheStatus(cacheManager, gcr, cacheName, availabilityStrategy, RebalanceType.from(cacheMode),
+                                      this, transport, stateTransferTracker,
+                                      persistentUUIDManager, eventLogManager, persistedState, resolveConflictsOnMerge);
+         // Carry on from the last status removed for any cache, so that a topology this one creates cannot be
+         // superseded by one an earlier status already sent. Has no effect on a status that goes on to recover
+         // an existing topology, which replaces the initial ID anyway.
+         status.setInitialTopologyId(topologyIdFloor.get() + 1);
+         return status;
       });
    }
 
