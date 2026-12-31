@@ -7,7 +7,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -19,6 +18,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -32,6 +32,7 @@ import org.infinispan.commands.remote.ClusteredGetCommand;
 import org.infinispan.commons.CacheException;
 import org.infinispan.commons.marshall.Marshaller;
 import org.infinispan.commons.time.TimeService;
+import org.infinispan.commons.util.EnumUtil;
 import org.infinispan.commons.util.IntSet;
 import org.infinispan.commons.util.IntSets;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
@@ -41,11 +42,11 @@ import org.infinispan.configuration.cache.PartitionHandlingConfiguration;
 import org.infinispan.conflict.EntryMergePolicy;
 import org.infinispan.conflict.EntryMergePolicyFactoryRegistry;
 import org.infinispan.container.entries.CacheEntry;
-import org.infinispan.container.entries.InternalCacheEntry;
 import org.infinispan.container.entries.InternalCacheValue;
 import org.infinispan.container.entries.NullCacheEntry;
 import org.infinispan.container.impl.InternalDataContainer;
 import org.infinispan.container.impl.InternalEntryFactory;
+import org.infinispan.context.Flag;
 import org.infinispan.context.InvocationContext;
 import org.infinispan.context.InvocationContextFactory;
 import org.infinispan.context.impl.FlagBitSets;
@@ -62,6 +63,8 @@ import org.infinispan.factories.impl.ComponentRef;
 import org.infinispan.factories.scopes.Scope;
 import org.infinispan.factories.scopes.Scopes;
 import org.infinispan.interceptors.AsyncInterceptorChain;
+import org.infinispan.reactive.publisher.impl.DeliveryGuarantee;
+import org.infinispan.reactive.publisher.impl.LocalPublisherManager;
 import org.infinispan.remoting.responses.CacheNotFoundResponse;
 import org.infinispan.remoting.responses.Response;
 import org.infinispan.remoting.responses.SuccessfulResponse;
@@ -241,6 +244,7 @@ public class DefaultConflictManager<K, V> implements InternalConflictManager<K, 
    private static final long localFlags = FlagBitSets.CACHE_MODE_LOCAL | FlagBitSets.SKIP_OWNERSHIP_CHECK | FlagBitSets.SKIP_LOCKING;
    private static final long userMergeFlags = FlagBitSets.IGNORE_RETURN_VALUES;
    private static final long autoMergeFlags = FlagBitSets.IGNORE_RETURN_VALUES | FlagBitSets.PUT_FOR_STATE_TRANSFER | FlagBitSets.SKIP_REMOTE_LOOKUP;
+   private static final long STATE_TRANSFER_FLAGS = EnumUtil.bitSetOf(Flag.STATE_TRANSFER_PROGRESS);
 
    @ComponentName(KnownComponentNames.CACHE_NAME)
    @Inject
@@ -278,6 +282,8 @@ public class DefaultConflictManager<K, V> implements InternalConflictManager<K, 
    Marshaller internalMarshaller;
    @Inject
    InternalDataContainer<K, V> dataContainer;
+   @Inject
+   LocalPublisherManager<K, V> localPublisherManager;
    @Inject
    SegmentHashTracker segmentHashTracker;
 
@@ -934,47 +940,68 @@ public class DefaultConflictManager<K, V> implements InternalConflictManager<K, 
     * Fetches entries only from mismatched buckets and groups them by key with NullCacheEntry,
     * matching the same output format as StateReceiverImpl.getAllReplicasForSegment().
     */
-   @SuppressWarnings("unchecked")
    private CompletionStage<List<Map<Address, CacheEntry<K, V>>>> getReplicasForBucketsAsync(
          int segmentId, IntSet bucketIds, LocalizedCacheTopology topology) {
       List<Address> writeOwners = topology.getSegmentDistribution(segmentId).writeOwners();
       boolean allBuckets = bucketIds.size() >= bucketCount;
-      // keyReplicaMap is filled locally (synchronously) before the RPC is issued, and then
-      // exclusively written by the single thenApply continuation — no concurrent access.
-      Map<K, Map<Address, CacheEntry<K, V>>> keyReplicaMap = new HashMap<>();
 
-      if (writeOwners.contains(localAddress)) {
-         SegmentHasher hasher = allBuckets ? null : new SegmentHasher(dataContainer, internalMarshaller);
-         Iterator<InternalCacheEntry<K, V>> it = dataContainer.iterator(IntSets.immutableSet(segmentId));
-         while (it.hasNext()) {
-            InternalCacheEntry<K, V> entry = it.next();
-            if (allBuckets || bucketIds.contains(hasher.bucketForKey(entry.getKey(), bucketCount))) {
-               addToReplicaMap(keyReplicaMap, localAddress, entry, writeOwners);
-            }
-         }
-      }
+      CompletionStage<List<CacheEntry<K, V>>> localStage = writeOwners.contains(localAddress) ?
+            getLocalEntriesForBuckets(segmentId, bucketIds, allBuckets) :
+            CompletableFuture.completedFuture(Collections.emptyList());
 
       List<Address> remoteOwners = writeOwners.stream()
             .filter(a -> !a.equals(localAddress)).collect(Collectors.toList());
       if (remoteOwners.isEmpty()) {
-         return CompletableFuture.completedFuture(new ArrayList<>(keyReplicaMap.values()));
+         return localStage.thenApply(localEntries ->
+               toReplicaList(localEntries, Collections.emptyMap(), writeOwners));
       }
 
       GetBucketEntriesCommand cmd = commandsFactory.buildGetBucketEntriesCommand(
             topology.getTopologyId(), segmentId, bucketIds, bucketCount);
       MapResponseCollector collector = MapResponseCollector.ignoreLeavers(remoteOwners.size());
-      return rpcManager.invokeCommand(remoteOwners, cmd, collector, rpcManager.getSyncRpcOptions())
-            .thenApply(responseMap -> {
-               for (Map.Entry<Address, Response> rspEntry : responseMap.entrySet()) {
-                  if (!(rspEntry.getValue() instanceof SuccessfulResponse sr))
-                     throw new CacheException("Unexpected response from " + rspEntry.getKey());
-                  List<CacheEntry<K, V>> entries = (List) sr.getResponseValue();
-                  for (CacheEntry<K, V> entry : entries) {
-                     addToReplicaMap(keyReplicaMap, rspEntry.getKey(), entry, writeOwners);
-                  }
-               }
-               return new ArrayList<>(keyReplicaMap.values());
-            });
+      // The local read and the RPC are in flight at the same time, but keyReplicaMap is only
+      // populated by the single continuation below, so it is never accessed concurrently.
+      CompletionStage<Map<Address, Response>> rpcStage =
+            rpcManager.invokeCommand(remoteOwners, cmd, collector, rpcManager.getSyncRpcOptions());
+      return localStage.thenCombine(rpcStage,
+            (localEntries, responseMap) -> toReplicaList(localEntries, responseMap, writeOwners));
+   }
+
+   /**
+    * Reads the local replica through the {@link LocalPublisherManager} rather than the data container, so that
+    * entries which are only present in a non-shared store (because they were passivated or evicted) are included.
+    * Remote replicas already do this in {@link GetBucketEntriesCommand}; skipping the store here makes the local
+    * node report a {@link NullCacheEntry} and the merge policy then removes an entry that is still present.
+    */
+   private CompletionStage<List<CacheEntry<K, V>>> getLocalEntriesForBuckets(int segmentId, IntSet bucketIds,
+                                                                             boolean allBuckets) {
+      return Flowable.fromPublisher(localPublisherManager.entryPublisher(
+                        IntSets.immutableSet(segmentId), null, null,
+                        STATE_TRANSFER_FLAGS, DeliveryGuarantee.AT_MOST_ONCE, Function.identity())
+                  .publisherWithoutSegments())
+            .filter(entry -> allBuckets ||
+                  bucketIds.contains(SegmentHasher.computeBucket(entry.getKey(), bucketCount, internalMarshaller)))
+            .<List<CacheEntry<K, V>>>collect(ArrayList::new, List::add)
+            .toCompletionStage();
+   }
+
+   @SuppressWarnings("unchecked")
+   private List<Map<Address, CacheEntry<K, V>>> toReplicaList(List<CacheEntry<K, V>> localEntries,
+                                                              Map<Address, Response> responseMap,
+                                                              List<Address> writeOwners) {
+      Map<K, Map<Address, CacheEntry<K, V>>> keyReplicaMap = new HashMap<>();
+      for (CacheEntry<K, V> entry : localEntries) {
+         addToReplicaMap(keyReplicaMap, localAddress, entry, writeOwners);
+      }
+      for (Map.Entry<Address, Response> rspEntry : responseMap.entrySet()) {
+         if (!(rspEntry.getValue() instanceof SuccessfulResponse sr))
+            throw new CacheException("Unexpected response from " + rspEntry.getKey());
+         List<CacheEntry<K, V>> entries = (List) sr.getResponseValue();
+         for (CacheEntry<K, V> entry : entries) {
+            addToReplicaMap(keyReplicaMap, rspEntry.getKey(), entry, writeOwners);
+         }
+      }
+      return new ArrayList<>(keyReplicaMap.values());
    }
 
    private void addToReplicaMap(Map<K, Map<Address, CacheEntry<K, V>>> keyReplicaMap,
