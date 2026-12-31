@@ -53,6 +53,7 @@ import org.infinispan.client.hotrod.impl.operations.ManagerOperationsFactory;
 import org.infinispan.client.hotrod.impl.operations.ObjectRoutingCacheOperationsFactory;
 import org.infinispan.client.hotrod.impl.operations.PingResponse;
 import org.infinispan.client.hotrod.impl.operations.ServerRoutingCacheOperationsFactory;
+import org.infinispan.client.hotrod.impl.operations.TimeoutHotRodOperation;
 import org.infinispan.client.hotrod.impl.protocol.HotRodConstants;
 import org.infinispan.client.hotrod.impl.transaction.SyncModeTransactionTable;
 import org.infinispan.client.hotrod.impl.transaction.TransactionTable;
@@ -292,7 +293,10 @@ public class RemoteCacheManager implements RemoteCacheContainer, Closeable, Remo
 
    @Override
    public Set<String> getCacheNames() {
-      HotRodOperation<String> executeOp = managerOpFactory.executeOperation("@@cache@names", Collections.emptyMap());
+      // Listing grows with the number of caches on the server, so it gets the long running operation timeout.
+      HotRodOperation<String> executeOp = new TimeoutHotRodOperation<>(
+            managerOpFactory.executeOperation("@@cache@names", Collections.emptyMap()),
+            configuration.longRunningOperationTimeout());
       String names = dispatcher.await(dispatcher.execute(executeOp));
       Set<String> cacheNames = new TreeSet<>();
       // Simple pattern that matches the result which is represented as a JSON string array, e.g. ["cache1","cache2"]

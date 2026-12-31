@@ -110,6 +110,8 @@ public class RemoteCacheImpl<K, V> extends RemoteCacheSupport<K, V> implements I
    protected final CacheOperationsFactory operationsFactory;
    protected final ClientListenerNotifier clientListenerNotifier;
    protected final int flagInt;
+   // 0 when no withTimeout(...) override is installed, see InternalRemoteCache#timeoutOverride()
+   protected long timeoutOverride;
    protected final RemoteQueryFactory queryFactory;
    protected int batchSize;
    protected DataFormat dataFormat;
@@ -173,6 +175,7 @@ public class RemoteCacheImpl<K, V> extends RemoteCacheSupport<K, V> implements I
       this.clientStatistics = other.clientStatistics;
       this.operationsFactory = other.operationsFactory.newFactoryFor(this);
       this.flagInt = flagInt;
+      this.timeoutOverride = other.timeoutOverride;
       this.clientListenerNotifier = other.clientListenerNotifier;
 
       // set the values for init
@@ -847,6 +850,27 @@ public class RemoteCacheImpl<K, V> extends RemoteCacheSupport<K, V> implements I
 
    protected <T, U> InternalRemoteCache<T, U> newInstance(int flags) {
       return new RemoteCacheImpl<>(this, flags);
+   }
+
+   @Override
+   public InternalRemoteCache<K, V> withTimeout(long timeout, TimeUnit timeUnit) {
+      long millis = timeUnit.toMillis(timeout);
+      if (millis <= 0) {
+         throw new IllegalArgumentException("Timeout must be greater than zero");
+      }
+      if (millis == timeoutOverride) {
+         return this;
+      }
+      // Through newInstance(), so that a subclass such as TransactionalRemoteCacheImpl keeps its own type.
+      // The copy constructor already carries over the batch size and the dispatcher, as withFlags() relies on too.
+      RemoteCacheImpl<K, V> instance = (RemoteCacheImpl<K, V>) this.<K, V>newInstance(flagInt);
+      instance.timeoutOverride = millis;
+      return instance;
+   }
+
+   @Override
+   public long timeoutOverride() {
+      return timeoutOverride;
    }
 
    public void resolveStorage() {

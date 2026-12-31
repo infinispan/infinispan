@@ -483,6 +483,25 @@ public interface RemoteCache<K, V> extends BasicCache<K, V>, TransactionalCache 
    RemoteCache<K, V> withFlags(Flag... flags);
 
    /**
+    * Applies a timeout to the operations performed through the returned instance, overriding
+    * {@link org.infinispan.client.hotrod.configuration.Configuration#longRunningOperationTimeout()} for the
+    * operations that use it, such as {@link #size()}, bulk operations, queries and server tasks.
+    * <p>
+    * Sample usage:
+    * <pre>
+    *    remoteCache.withTimeout(5, TimeUnit.MINUTES).size();
+    * </pre>
+    *
+    * @param timeout  the timeout to apply, must be greater than zero.
+    * @param timeUnit the unit of {@code timeout}.
+    * @return a RemoteCache instance applying the given timeout.
+    * @since 16.4
+    */
+   default RemoteCache<K, V> withTimeout(long timeout, TimeUnit timeUnit) {
+      throw new UnsupportedOperationException();
+   }
+
+   /**
     * Resets all applied flags back to the defaults. Note that {@link Flag#FORCE_RETURN_VALUE} will be cleared as well
     * even if it was set via configuration.
     * @return a RemoteCache instance with no flags applied to it
