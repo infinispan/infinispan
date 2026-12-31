@@ -10,8 +10,10 @@ import static org.infinispan.test.TestingUtil.setOf;
 import static org.infinispan.topology.TestClusterCacheStatus.conflictResolutionConsistentHash;
 import static org.infinispan.topology.TestClusterCacheStatus.persistentUUID;
 import static org.infinispan.topology.TestClusterCacheStatus.start;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -32,6 +34,7 @@ import org.infinispan.topology.PersistentUUIDManagerImpl;
 import org.infinispan.topology.TestClusterCacheStatus;
 import org.infinispan.util.logging.events.EventLogManager;
 import org.infinispan.util.logging.events.TestingEventLogManager;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
 import org.mockito.MockitoSession;
 import org.mockito.quality.Strictness;
@@ -516,9 +519,71 @@ public class PreferAvailabilityStrategyTest extends AbstractInfinispanTest {
       verifyNoMoreInteractions(context);
    }
 
+   /**
+    * A node can install a topology whose consistent hash does not contain it, e.g. when a topology update
+    * from its own partition's coordinator is delivered only after the merge view. Such a node cannot be
+    * part of any partition, so {@code computePartitions()} ignores its status response, but the topology
+    * it reported is still installed both on it and on the nodes that are members of it. Reusing that
+    * topology id for the merged topology makes those nodes discard the merge as a late update.
+    */
+   public void testMergeTopologyIdIsNewerThanTopologyReportedByNonMember() {
+      List<Address> mergeMembers = asList(A, B, C, D);
+      TestClusterCacheStatus cacheABCD = start(DIST_INFO, A, B, C, D);
+
+      // Partition {A, B} is finishing the rebalance that started when C and D left.
+      TestClusterCacheStatus cacheAB = cacheABCD.copy();
+      cacheAB.removeMembers(C, D);
+      cacheAB.startRebalance(CacheTopology.Phase.READ_OLD_WRITE_ALL, A, B);
+      cacheAB.advanceRebalance(CacheTopology.Phase.READ_ALL_WRITE_ALL);
+      cacheAB.advanceRebalance(CacheTopology.Phase.READ_NEW_WRITE_ALL);
+      TestClusterCacheStatus cacheABFinished = cacheAB.copy();
+      cacheABFinished.finishRebalance();
+
+      // Partition {C, D} is still rebalancing, and is behind partition {A, B}.
+      TestClusterCacheStatus cacheCD = cacheABCD.copy();
+      cacheCD.removeMembers(A, B);
+      cacheCD.startRebalance(CacheTopology.Phase.READ_OLD_WRITE_ALL, C, D);
+
+      // A and B have not applied the last update of their own partition yet, and D has applied it even
+      // though it is not a member of it.
+      Map<Address, CacheStatusResponse> statusResponses =
+            mapOf(A, availableResponse(A, cacheAB, mergeMembers),
+                  B, availableResponse(B, cacheAB, mergeMembers),
+                  C, availableResponse(C, cacheCD, mergeMembers),
+                  D, availableResponse(D, cacheABFinished, mergeMembers));
+      assertTrue(cacheABFinished.topology().getTopologyId() > cacheAB.topology().getTopologyId());
+      assertFalse(cacheABFinished.topology().getMembers().contains(D));
+
+      when(context.getExpectedMembers()).thenReturn(mergeMembers);
+      when(context.getCacheName()).thenReturn(CACHE_NAME);
+      when(context.resolveConflictsOnMerge()).thenReturn(conflicts.resolve());
+      if (conflicts.resolve()) {
+         when(context.calculateConflictHash(any(), any(), any()))
+            .thenReturn(conflictResolutionConsistentHash(cacheAB, cacheCD));
+      }
+
+      strategy.onPartitionMerge(context, statusResponses);
+
+      ArgumentCaptor<CacheTopology> mergedTopology = ArgumentCaptor.forClass(CacheTopology.class);
+      verify(context).updateTopologiesAfterMerge(mergedTopology.capture(), any(), any());
+
+      int maxReportedTopologyId = statusResponses.values().stream()
+                                                 .mapToInt(r -> r.getCacheTopology().getTopologyId())
+                                                 .max().orElseThrow();
+      assertTrue(mergedTopology.getValue().getTopologyId() > maxReportedTopologyId,
+                 "Merged topology " + mergedTopology.getValue() +
+                 " must be newer than every topology installed in the cluster, the newest one has id " +
+                 maxReportedTopologyId);
+   }
+
    private CacheStatusResponse availableResponse(Address a, TestClusterCacheStatus cacheStatus) {
+      return availableResponse(a, cacheStatus, asList(A, B, C));
+   }
+
+   private CacheStatusResponse availableResponse(Address a, TestClusterCacheStatus cacheStatus,
+                                                 List<Address> current) {
       return new CacheStatusResponse(cacheStatus.joinInfo(a), cacheStatus.topology(), cacheStatus.stableTopology(),
-                                     AVAILABLE, asList(A, B, C), null);
+                                     AVAILABLE, current, null);
    }
 
    @Override

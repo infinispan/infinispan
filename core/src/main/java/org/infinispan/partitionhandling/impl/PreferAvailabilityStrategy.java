@@ -96,6 +96,22 @@ public class PreferAvailabilityStrategy implements AvailabilityStrategy {
       String cacheName = context.getCacheName();
       List<Address> newMembers = context.getExpectedMembers();
 
+      // The merged topology must be newer than every topology that is already installed in the cluster,
+      // so collect the ids before computePartitions() has a chance to ignore any of the status responses.
+      // A node that is not a member of the topology it reports does not belong to any partition, but it
+      // still has that topology installed, and so do the nodes that are members of it. Since
+      // LocalTopologyManagerImpl silently discards a topology update that is not newer than the installed
+      // one, reusing such an id would leave those nodes stuck on their pre-merge topology.
+      int maxTopologyId = 0;
+      int maxRebalanceId = 0;
+      for (CacheStatusResponse response : statusResponseMap.values()) {
+         CacheTopology topology = response.getCacheTopology();
+         if (topology == null)
+            continue;
+         maxTopologyId = Math.max(maxTopologyId, topology.getTopologyId());
+         maxRebalanceId = Math.max(maxRebalanceId, topology.getRebalanceId());
+      }
+
       List<Partition> partitions = computePartitions(statusResponseMap, cacheName);
 
       if (partitions.isEmpty()) {
@@ -120,8 +136,8 @@ public class PreferAvailabilityStrategy implements AvailabilityStrategy {
          if (survivingMembers.retainAll(p.readCH.getMembers())) {
             checkForLostData(cacheName, p.stableTopology, survivingMembers);
          }
-         CacheTopology mergedTopology = new CacheTopology(p.topology.getTopologyId() + 1,
-                                                          p.topology.getRebalanceId() + 1,
+         CacheTopology mergedTopology = new CacheTopology(maxTopologyId + 1,
+                                                          maxRebalanceId + 1,
                                                           p.readCH, null, null,
                                                           CacheTopology.Phase.NO_REBALANCE,
                                                           survivingMembers,
@@ -150,17 +166,8 @@ public class PreferAvailabilityStrategy implements AvailabilityStrategy {
       // Increment the topology id so that it's bigger than any topology that might have been sent by the old
       // coordinator. +1 is enough because there nodes wait for the new JGroups view before answering the status
       // request, and after they have the new view they can't process topology updates with the old view id.
-      int mergeTopologyId = 0;
-      int mergeRebalanceId = 0;
-      for (Partition p : partitions) {
-         CacheTopology topology = p.topology;
-         if (mergeTopologyId <= topology.getTopologyId()) {
-            mergeTopologyId = topology.getTopologyId() + 1;
-         }
-         if (mergeRebalanceId <= topology.getRebalanceId()) {
-            mergeRebalanceId = topology.getRebalanceId() + 1;
-         }
-      }
+      int mergeTopologyId = maxTopologyId + 1;
+      int mergeRebalanceId = maxRebalanceId + 1;
 
       // Record all distinct read owners and hashes for conflict resolution
       Set<Address> possibleOwners = new HashSet<>();
