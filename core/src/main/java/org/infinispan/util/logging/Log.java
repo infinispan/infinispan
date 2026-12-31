@@ -2538,4 +2538,11 @@ public interface Log extends BasicLogger {
    @Message(value = "Deferring join of node %s with persistent UUID %s for cache '%s': " +
          "the node is not a member of the recovering topology", id = 737)
    void deferJoinOutsideRecoveringTopology(Address joiner, UUID persistentUUID, String cacheName);
+
+   @LogMessage(level = ERROR)
+   @Message(value = "Error notifying the listeners of cache %s that segments were lost in topology %d", id = 738)
+   @Description("A @SegmentsLost listener threw an exception while being notified that some segments lost every " +
+         "owner. The notification is abandoned for that listener, but the topology update itself completes. " +
+         "Check the listener implementation.")
+   void failedNotifyingSegmentsLost(String cacheName, int topologyId, @Cause Throwable cause);
 }

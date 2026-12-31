@@ -13,6 +13,7 @@ import static org.infinispan.notifications.cachelistener.event.Event.Type.CACHE_
 import static org.infinispan.notifications.cachelistener.event.Event.Type.DATA_REHASHED;
 import static org.infinispan.notifications.cachelistener.event.Event.Type.PARTITION_STATUS_CHANGED;
 import static org.infinispan.notifications.cachelistener.event.Event.Type.PERSISTENCE_AVAILABILITY_CHANGED;
+import static org.infinispan.notifications.cachelistener.event.Event.Type.SEGMENTS_LOST;
 import static org.infinispan.notifications.cachelistener.event.Event.Type.TOPOLOGY_CHANGED;
 import static org.infinispan.notifications.cachelistener.event.Event.Type.TRANSACTION_COMPLETED;
 import static org.infinispan.notifications.cachelistener.event.Event.Type.TRANSACTION_REGISTERED;
@@ -46,6 +47,7 @@ import org.infinispan.commons.CacheListenerException;
 import org.infinispan.commons.dataconversion.MediaType;
 import org.infinispan.commons.dataconversion.Transcoder;
 import org.infinispan.commons.util.EnumUtil;
+import org.infinispan.commons.util.IntSet;
 import org.infinispan.commons.util.ServiceFinder;
 import org.infinispan.commons.util.Util;
 import org.infinispan.commons.util.concurrent.AggregateCompletionStage;
@@ -88,6 +90,7 @@ import org.infinispan.notifications.cachelistener.annotation.CacheEntryVisited;
 import org.infinispan.notifications.cachelistener.annotation.DataRehashed;
 import org.infinispan.notifications.cachelistener.annotation.PartitionStatusChanged;
 import org.infinispan.notifications.cachelistener.annotation.PersistenceAvailabilityChanged;
+import org.infinispan.notifications.cachelistener.annotation.SegmentsLost;
 import org.infinispan.notifications.cachelistener.annotation.TopologyChanged;
 import org.infinispan.notifications.cachelistener.annotation.TransactionCompleted;
 import org.infinispan.notifications.cachelistener.annotation.TransactionRegistered;
@@ -112,6 +115,7 @@ import org.infinispan.notifications.cachelistener.event.DataRehashedEvent;
 import org.infinispan.notifications.cachelistener.event.Event;
 import org.infinispan.notifications.cachelistener.event.PartitionStatusChangedEvent;
 import org.infinispan.notifications.cachelistener.event.PersistenceAvailabilityChangedEvent;
+import org.infinispan.notifications.cachelistener.event.SegmentsLostEvent;
 import org.infinispan.notifications.cachelistener.event.TopologyChangedEvent;
 import org.infinispan.notifications.cachelistener.event.TransactionCompletedEvent;
 import org.infinispan.notifications.cachelistener.event.TransactionRegisteredEvent;
@@ -168,8 +172,8 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
 
    private static final Log log = LogFactory.getLog(CacheNotifierImpl.class);
 
-   private static final Map<Class<? extends Annotation>, Class<?>> allowedListeners = new HashMap<>(16);
-   private static final Map<Class<? extends Annotation>, Class<?>> clusterAllowedListeners = new HashMap<>(4);
+   private static final Map<Class<? extends Annotation>, Class<?>> allowedListeners = new HashMap<>(17);
+   private static final Map<Class<? extends Annotation>, Class<?>> clusterAllowedListeners = new HashMap<>(5);
 
    static {
       allowedListeners.put(CacheEntryCreated.class, CacheEntryCreatedEvent.class);
@@ -188,11 +192,13 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
       allowedListeners.put(TopologyChanged.class, TopologyChangedEvent.class);
       allowedListeners.put(PartitionStatusChanged.class, PartitionStatusChangedEvent.class);
       allowedListeners.put(PersistenceAvailabilityChanged.class, PersistenceAvailabilityChangedEvent.class);
+      allowedListeners.put(SegmentsLost.class, SegmentsLostEvent.class);
 
       clusterAllowedListeners.put(CacheEntryCreated.class, CacheEntryCreatedEvent.class);
       clusterAllowedListeners.put(CacheEntryModified.class, CacheEntryModifiedEvent.class);
       clusterAllowedListeners.put(CacheEntryRemoved.class, CacheEntryRemovedEvent.class);
       clusterAllowedListeners.put(CacheEntryExpired.class, CacheEntryExpiredEvent.class);
+      clusterAllowedListeners.put(SegmentsLost.class, SegmentsLostEvent.class);
    }
 
    final List<CacheEntryListenerInvocation<K, V>> cacheEntryCreatedListeners = new CopyOnWriteArrayList<>();
@@ -211,6 +217,7 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
    final List<CacheEntryListenerInvocation<K, V>> topologyChangedListeners = new CopyOnWriteArrayList<>();
    final List<CacheEntryListenerInvocation<K, V>> partitionChangedListeners = new CopyOnWriteArrayList<>();
    final List<CacheEntryListenerInvocation<K, V>> persistenceChangedListeners = new CopyOnWriteArrayList<>();
+   final List<CacheEntryListenerInvocation<K, V>> segmentsLostListeners = new CopyOnWriteArrayList<>();
 
    @Inject TransactionManager transactionManager;
    @Inject Configuration config;
@@ -261,6 +268,7 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
       listenersMap.put(TopologyChanged.class, topologyChangedListeners);
       listenersMap.put(PartitionStatusChanged.class, partitionChangedListeners);
       listenersMap.put(PersistenceAvailabilityChanged.class, persistenceChangedListeners);
+      listenersMap.put(SegmentsLost.class, segmentsLostListeners);
    }
 
    @Start
@@ -888,6 +896,26 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
    }
 
    @Override
+   public CompletionStage<Void> notifySegmentsLost(IntSet segments, int newTopologyId) {
+      if (!segmentsLostListeners.isEmpty()) {
+         return resumeOnCPU(doNotifySegmentsLost(segments, newTopologyId), newTopologyId);
+      }
+      return CompletableFutures.completedNull();
+   }
+
+   private CompletionStage<Void> doNotifySegmentsLost(IntSet segments, int newTopologyId) {
+      EventImpl<K, V> e = EventImpl.createEvent(cache.wired(), SEGMENTS_LOST);
+      e.setPre(false);
+      e.setSegments(segments);
+      e.setNewTopologyId(newTopologyId);
+      AggregateCompletionStage<Void> aggregateCompletionStage = null;
+      for (CacheEntryListenerInvocation<K, V> listener : segmentsLostListeners) {
+         aggregateCompletionStage = composeStageIfNeeded(aggregateCompletionStage, listener.invoke(e));
+      }
+      return aggregateCompletionStage != null ? aggregateCompletionStage.freeze() : CompletableFutures.completedNull();
+   }
+
+   @Override
    public CompletionStage<Void> notifyPersistenceAvailabilityChanged(boolean available) {
       if (!persistenceChangedListeners.isEmpty()) {
          return resumeOnCPU(doNotifyPersistenceAvailabilityChanged(available), available);
@@ -992,14 +1020,18 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
          if (!enlistedAlready.contains(listener.getTarget())) {
             // If clustered means it is local - so use our address
             if (listener.isClustered()) {
-               Set<Class<? extends Annotation>> filterAnnotations = listener.getFilterAnnotations();
+               Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(listener.getFilterAnnotations());
+               if (filterAnnotations.isEmpty())
+                  continue;
                callables.add(new ClusterListenerReplicateCallable(cache.wired().getName(), listener.getIdentifier(),
                      rpcManager.getAddress(), listener.getFilter(), listener.getConverter(), listener.isSync(),
                      filterAnnotations, listener.getKeyDataConversion(), listener.getValueDataConversion(), listener.useStorageFormat()));
                enlistedAlready.add(listener.getTarget());
             } else if (listener.getTarget() instanceof RemoteClusterListener) {
                RemoteClusterListener lcl = (RemoteClusterListener) listener.getTarget();
-               Set<Class<? extends Annotation>> filterAnnotations = listener.getFilterAnnotations();
+               Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(listener.getFilterAnnotations());
+               if (filterAnnotations.isEmpty())
+                  continue;
                callables.add(new ClusterListenerReplicateCallable(cache.wired().getName(), lcl.getId(), lcl.getOwnerAddress(),
                      listener.getFilter(), listener.getConverter(), listener.isSync(),
                      filterAnnotations, listener.getKeyDataConversion(), listener.getValueDataConversion(), listener.useStorageFormat()));
@@ -1144,17 +1176,43 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
       return currentStage;
    }
 
+   /**
+    * Narrows the callbacks of a clustered listener down to the ones a {@link RemoteClusterListener} can raise on
+    * another node, which are the entry events.
+    * <p>
+    * {@link SegmentsLost} is never one of them: every node works out the lost segments on its own and the event is
+    * raised locally, on the node the listener was registered on. Replicating the annotation would achieve nothing
+    * and would break the installation of the listener on a member running a version that cannot resolve the class
+    * yet, as the whole {@link ClusterListenerReplicateCallable} would fail to unmarshall there.
+    */
+   private static Set<Class<? extends Annotation>> annotationsToReplicate(Set<Class<? extends Annotation>> filterAnnotations) {
+      if (!filterAnnotations.contains(SegmentsLost.class))
+         return filterAnnotations;
+
+      Set<Class<? extends Annotation>> replicated = new HashSet<>(filterAnnotations);
+      replicated.remove(SegmentsLost.class);
+      return replicated;
+   }
+
    private <C> CompletionStage<Void> registerClusterListeners(List<Address> members, UUID generatedId, Address ourAddress,
          CacheEventFilter<? super K, ? super V> filter, CacheEventConverter<? super K, ? super V, C> converter,
          Listener l, Object listener, DataConversion keyDataConversion, DataConversion valueDataConversion,
          boolean useStorageFormat) {
+      Set<Class<? extends Annotation>> filterAnnotations = annotationsToReplicate(findListenerCallbacks(listener));
+      if (filterAnnotations.isEmpty()) {
+         // Nothing the other nodes could send us, the listener only declares events raised locally
+         if (log.isTraceEnabled()) {
+            log.tracef("Not replicating cluster listener with id %s, it declares no remote event", generatedId);
+         }
+         return CompletableFutures.completedNull();
+      }
       if (log.isTraceEnabled()) {
          log.tracef("Replicating cluster listener to other nodes %s for cluster listener with id %s",
                members, generatedId);
       }
       ClusterListenerReplicateCallable<K, V> callable = new ClusterListenerReplicateCallable(cache.wired().getName(),
             generatedId, ourAddress, filter, converter, l.sync(),
-            findListenerCallbacks(listener), keyDataConversion, valueDataConversion, useStorageFormat);
+            filterAnnotations, keyDataConversion, valueDataConversion, useStorageFormat);
       TriConsumer<Address, Void, Throwable> handleSuspect = (a, ignore, t) -> {
          if (t != null && !(t instanceof SuspectException)) {
             log.debugf(t, "Address: %s encountered an exception while adding cluster listener", a);
@@ -1562,8 +1620,9 @@ public class CacheNotifierImpl<K, V> extends AbstractListenerImpl<Event<K, V>, C
          CacheEntryListenerInvocation<K, V> returnValue;
 
          if (includeCurrentState) {
-            // If it is a clustered listener and distributed cache we can do some extra optimizations
-            if (clustered) {
+            // If it is a clustered listener and distributed cache we can do some extra optimizations.
+            // SegmentsLost is not an entry event, so it must never go through the initial state queueing handler.
+            if (clustered && annotation != SegmentsLost.class) {
                QueueingSegmentListener handler = segmentHandler.get(identifier);
                if (handler == null) {
                   int segments = config.clustering().hash().numSegments();
