@@ -5,6 +5,18 @@
       "version-to": "[16.4,)",
       "exceptions": [
         {
+          "description": "AVG returns integral results for integral fields on older servers; run the fractional AVG assertions after all cluster nodes have been upgraded",
+          "issue": "https://github.com/infinispan/infinispan/issues/18612",
+          "test-failures": [
+            {
+              "test-class": "org.infinispan.server.functional.hotrod.HotRodCacheQueries",
+              "test-methods": [
+                "testFractionalAverage"
+              ]
+            }
+          ]
+        },
+        {
           "description": "Primary near-cache listener registration and sequenced topology snapshots require Hot Rod 4.2; older servers use cluster-wide near-cache listeners",
           "issue": "https://github.com/infinispan/infinispan/issues/18387",
           "test-failures": [
