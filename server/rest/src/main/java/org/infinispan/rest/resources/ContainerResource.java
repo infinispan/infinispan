@@ -80,6 +80,7 @@ import org.infinispan.server.core.query.ProtobufMetadataManager;
 import org.infinispan.util.logging.annotation.impl.Logged;
 import org.infinispan.util.logging.events.EventLog;
 import org.infinispan.util.logging.events.EventLogCategory;
+import org.infinispan.util.logging.events.EventLogManager;
 import org.infinispan.util.logging.events.EventLogSerializer;
 
 /**
@@ -576,6 +577,9 @@ public class ContainerResource implements ResourceHandler {
                      } : null,
                () -> Security.doPrivileged(() -> {
                   cacheManager.removeListenerAsync(this);
+                  // A lifecycle stream also listens to the event log.
+                  // Removing a listener that was never added does nothing, so config streams are fine, too.
+                  EventLogManager.getEventLogger(cacheManager).removeListenerAsync(this);
                }));
       }
 

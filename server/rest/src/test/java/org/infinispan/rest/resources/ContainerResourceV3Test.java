@@ -74,4 +74,9 @@ public class ContainerResourceV3Test extends ContainerResourceTest {
    protected String getConfigListenerEndpoint() {
       return "/rest/v3/container/config/_listen?includeCurrentState=true";
    }
+
+   @Override
+   protected String getLifecycleListenerEndpoint() {
+      return "/rest/v3/container/_listen";
+   }
 }

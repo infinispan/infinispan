@@ -318,6 +318,7 @@ public class ContainerResourceV3 extends ContainerResource {
             .operationId("listenContainerLifecycle")
             .parameter("includeCurrentState", ParameterIn.QUERY, false, Schema.BOOLEAN,
                       "Include current state of all caches, templates, counters and schemas before streaming events")
+            .parameter("pretty", ParameterIn.QUERY, false, Schema.BOOLEAN, "Pretty print the JSON output")
             .response(OK, "Server-Sent Events stream of configuration and lifecycle events", TEXT_EVENT_STREAM)
             .permission(AuthorizationPermission.ADMIN)
             .auditContext(AuditContext.SERVER)
