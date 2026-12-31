@@ -113,5 +113,16 @@
             </excludes>
          </resource>
       </resources>
+      <plugins>
+         <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+               <!-- This module is migrated to JUnit Jupiter: use JUnit tags instead of TestNG groups -->
+               <groups combine.self="override">${defaultJUnitGroups}</groups>
+               <excludedGroups combine.self="override">${defaultExcludedJUnitGroups}</excludedGroups>
+            </configuration>
+         </plugin>
+      </plugins>
    </build>
 </project>
