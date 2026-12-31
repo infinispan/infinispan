@@ -21,6 +21,7 @@ import org.infinispan.configuration.cache.IsolationLevel;
 import org.infinispan.container.DataContainer;
 import org.infinispan.container.entries.ImmortalCacheEntry;
 import org.infinispan.container.entries.InternalCacheEntry;
+import org.infinispan.distribution.ch.ConsistentHash;
 import org.infinispan.distribution.groups.KXGrouper;
 import org.infinispan.interceptors.AsyncInterceptorChain;
 import org.infinispan.manager.EmbeddedCacheManager;
@@ -365,5 +366,77 @@ public abstract class BaseDistFunctionalTest<K, V> extends MultipleCacheManagers
          default:
             throw new IllegalArgumentException();
       }
+   }
+
+   /**
+    * Returns a {@link MagicKey} whose primary owner is {@code primary} and whose owner list does
+    * not contain {@code excluded}.
+    * <p>
+    * Unlike {@link #getMagicKey()}, this method does not assume that any specific pair of caches
+    * co-owns a segment: it scans the write consistent hash and picks any segment primary-owned by
+    * {@code primary} that is not also owned by {@code excluded}, passing all the segment's
+    * remaining owners as the key's backup owners so that the returned key's owner list is exactly
+    * the observed one. Use it when a test only needs a key owned by one cache and not owned by
+    * another one.
+    * <p>
+    * Note on the naming: {@code excluded} is a cache that must <b>not</b> own the returned key.
+    * It is never passed to the {@link MagicKey} constructor, so it cannot be confused with a
+    * backup owner: the backup owners are the key's actual co-owners, taken from the chosen
+    * segment.
+    *
+    * @throws IllegalStateException if every segment primary-owned by {@code primary} is also
+    *         owned by {@code excluded}
+    */
+   protected MagicKey getMagicKeyOwnedByExcluding(Cache<?, ?> primary, Cache<?, ?> excluded) {
+      Address primaryAddress = addressOf(primary);
+      Address excludedAddress = addressOf(excluded);
+      ConsistentHash ch = getCacheTopology(primary).getWriteConsistentHash();
+      for (int segment = 0; segment < ch.getNumSegments(); segment++) {
+         List<Address> owners = ch.locateOwnersForSegment(segment);
+         if (primaryAddress.equals(owners.get(0)) && !owners.contains(excludedAddress)) {
+            Cache<?, ?>[] backupOwners = new Cache<?, ?>[owners.size() - 1];
+            for (int i = 1; i < owners.size(); i++) {
+               backupOwners[i - 1] = cacheForAddress(owners.get(i));
+            }
+            return new MagicKey(primary, backupOwners);
+         }
+      }
+      throw new IllegalStateException("Could not find any segment owned by " + primary +
+            " as primary owner and not owned by " + excluded);
+   }
+
+   /**
+    * Returns a {@link MagicKey} owned by {@code backup} as a non-primary (backup) owner.
+    * <p>
+    * Unlike {@link #getMagicKey()}, this method does not assume that any specific pair of caches
+    * co-owns a segment: the primary owner is whatever node primary-owns the chosen segment. All
+    * the segment's non-primary owners, including {@code backup}, are passed as the key's backup
+    * owners so that the returned key's owner list is exactly the observed one.
+    *
+    * @throws IllegalStateException if {@code backup} is not a non-primary owner of any segment
+    */
+   protected MagicKey getMagicKeyWithBackup(Cache<?, ?> backup) {
+      Address backupAddress = addressOf(backup);
+      ConsistentHash ch = getCacheTopology(backup).getWriteConsistentHash();
+      for (int segment = 0; segment < ch.getNumSegments(); segment++) {
+         List<Address> owners = ch.locateOwnersForSegment(segment);
+         if (!backupAddress.equals(owners.get(0)) && owners.contains(backupAddress)) {
+            Cache<?, ?>[] backupOwners = new Cache<?, ?>[owners.size() - 1];
+            for (int i = 1; i < owners.size(); i++) {
+               backupOwners[i - 1] = cacheForAddress(owners.get(i));
+            }
+            return new MagicKey(cacheForAddress(owners.get(0)), backupOwners);
+         }
+      }
+      throw new IllegalStateException("Could not find any segment where " + backup + " is a backup owner");
+   }
+
+   private Cache<K, V> cacheForAddress(Address address) {
+      for (Cache<K, V> cache : caches) {
+         if (addressOf(cache).equals(address)) {
+            return cache;
+         }
+      }
+      throw new IllegalArgumentException("No cache in this test has address " + address);
    }
 }
