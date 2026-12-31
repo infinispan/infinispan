@@ -25,6 +25,8 @@ import static java.io.ObjectStreamConstants.baseWireHandle;
 
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.SequenceInputStream;
@@ -33,9 +35,14 @@ import java.io.WriteAbortedException;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,13 +55,31 @@ import org.infinispan.commons.dataconversion.internal.Json;
 public class Deserializer {
 
    private static final SEntity END = new SString("END");
+   // a misaligned parse can interpret garbage bytes as a length; refuse to allocate on its behalf
+   private static final int MAX_ARRAY_SIZE = 1 << 29;
+   private static final long MAX_BLOCK_DATA_LENGTH = 1L << 30;
+   // granularity at which unrendered block-data payloads are read and discarded
+   private static final int BLOCK_DATA_CHUNK = 8192;
+   // a writeObject() may write custom data before calling defaultWriteObject(): the declared fields are tried after
+   // at most this many leading custom-data chunks, so a section of many chunks cannot drive unbounded re-parsing
+   private static final int MAX_CUSTOM_DATA_PREFIX = 8;
    private final PrimitiveClassDescFactory primitiveClassDescFactory = new PrimitiveClassDescFactory();
+   private int topLevelStartMarks;
+
+   private final MarkedStream markedIn;
    private final DataInputStream din;
    private final List<SEntity> handles = new ArrayList<>();
+   // the physical index in the handle list where the current logical table starts: a TC_RESET restarts the handle
+   // numbering without discarding the entries, so a speculative attempt can be rolled back by truncating the list
+   // instead of copying it (see prevObject and UndoLog)
+   private int handleBase;
    private final Map<String, ClassDesc> classDescriptions = new HashMap<>();
+   // the undo log of the speculative attempts currently in progress, null when none is (see readCustomWriterSlot)
+   private UndoLog undoLog;
 
    public Deserializer(InputStream in, boolean header) throws IOException {
-      this.din = new DataInputStream(in);
+      this.markedIn = new MarkedStream(in);
+      this.din = new DataInputStream(markedIn);
       if (header) {
          if (din.readShort() != STREAM_MAGIC || din.readShort() != STREAM_VERSION)
             throw new StreamCorruptedException("Bad stream header");
@@ -62,6 +87,7 @@ public class Deserializer {
    }
 
    public SEntity readObject() throws IOException {
+      topLevelStartMarks = markedIn.getNextToken();
       SEntity entity = readObjectOrEnd();
       if (entity == END) throw new StreamCorruptedException("Unexpected end-block-data");
       return entity;
@@ -124,17 +150,184 @@ public class Deserializer {
 
    private void classData(SObject t, ObjectClassDesc cd) throws IOException {
       int flags = cd.getFlags();
-      if ((flags & SC_SERIALIZABLE) != 0) {
-         for (FieldDesc fieldDesc : cd.getFields()) {
-            t.setField(fieldDesc.getName(), fieldDesc.read());
-         }
-         if ((flags & SC_WRITE_METHOD) != 0) {
-            objectAnnotation(t);
-         }
+      if ((flags & SC_SERIALIZABLE) != 0 && (flags & SC_WRITE_METHOD) == 0) {
+         readDeclaredFields(t, cd);
+      } else if ((flags & SC_SERIALIZABLE) != 0) {
+         // A class that declares its own writeObject() produces a section containing the default field values and custom data in either order, or only custom data when defaultWriteObject() was not called. The stream does not record the order, so the section is parsed under several interpretations (see readCustomWriterSlot) and rendered as custom data only when the layout is ambiguous or unparseable as fields
+         readCustomWriterSlot(t, cd);
       } else if ((flags & SC_EXTERNALIZABLE) != 0) {
          if ((flags & SC_BLOCK_DATA) == 0) throw new IOException("Can't handle externalContents");
          objectAnnotation(t);
       }
+   }
+
+   private void readDeclaredFields(SObject t, ObjectClassDesc cd) throws IOException {
+      for (FieldDesc fieldDesc : cd.getFields()) {
+         t.setField(fieldDesc.getName(), fieldDesc.read());
+      }
+   }
+
+   /**
+    * Reads the section of object data belonging to a class that declares its own writeObject(). The stream does not
+    * record whether custom data was written before or after the default field values, so the section is parsed under
+    * several interpretations: the declared fields starting at the section start (custom data after the defaults, the
+    * documented layout), or after each of the leading custom-data chunks (custom data before the defaults, which a
+    * writer emits as block-data records or nested objects). When the section walks as custom data and opens with a
+    * block-data record the fields cannot start at the section start — defaultWriteObject() writes them raw — so that
+    * interpretation is deferred to a last resort. Exactly one interpretation must parse to the section's terminator:
+    * when several do, the layout is ambiguous and the section is rendered as custom data only rather than presenting
+    * speculative field values as correct. Note that custom data written as plain objects before defaultWriteObject()
+    * is indistinguishable from reference field values, so such sections keep the fields-first interpretation.
+    */
+   private void readCustomWriterSlot(SObject t, ObjectClassDesc cd) throws IOException {
+      if ((undoLog != null && undoLog.savepoints.size() >= 8) || markedIn.getNextToken() - topLevelStartMarks > 80_000) {
+         int fallbackMark = markedIn.mark();
+         try {
+            objectAnnotation(t);
+            markedIn.releaseMark(fallbackMark);
+         } catch (Exception e) {
+            markedIn.resetToMark(fallbackMark);
+            throw e;
+         }
+         return;
+      }
+      Map<String, SEntity> savedFields = t.fieldSnapshot();
+      int mark = markedIn.mark();
+      Savepoint attempt = beginAttempt();
+      long walkTerminator = -1;
+      boolean opensWithBlockData = false;
+      int chunks = 0;
+      while (true) {
+         SEntity chunk;
+         try {
+            chunk = readObjectOrEnd();
+         } catch (Exception e) {
+            break;
+         }
+         if (chunk == END) {
+            walkTerminator = markedIn.position();
+            break;
+         }
+         if (chunks == 0) opensWithBlockData = chunk instanceof SBlockData;
+         chunks++;
+      }
+      mark = rollback(mark, attempt, t, savedFields);
+      boolean customDataFirst = walkTerminator >= 0 && opensWithBlockData;
+      if (!customDataFirst) {
+         attempt = beginAttempt();
+         long endPos = tryParseFieldsToEnd(t, cd);
+         if (endPos >= 0) {
+            // For hijack case walkTerminator may be wrong (e.g. raw 0x78 misread as END), so accept any success here
+            markedIn.releaseMark(mark);
+            commitAttempt(attempt);
+            return;
+         }
+         mark = rollback(mark, attempt, t, savedFields);
+      }
+      Map<Long, List<Integer>> byEnd = new HashMap<>();
+      int maxLeading = Math.min(chunks, MAX_CUSTOM_DATA_PREFIX);
+      int startLeading = customDataFirst ? 1 : 0;
+      // When customDataFirst we already know fields-at-start is not the primary layout, but we still collect it for ambiguity check later via the fallback
+      for (int leading = startLeading; leading <= maxLeading; leading++) {
+         // Skip the fields-at-start case when we already tried it and it failed (we are in customDataFirst path)
+         // For !customDataFirst this loop will start at 0 but we already returned on success, so only failures reach here
+         // To avoid double-counting, if !customDataFirst and leading==0, we already know it failed, so skip
+         if (!customDataFirst && leading == 0) continue;
+         attempt = beginAttempt();
+         boolean walked = true;
+         if (leading > 0) walked = walkCustomDataChunks(leading);
+         long endPos = -1;
+         if (walked) endPos = tryParseFieldsToEnd(t, cd);
+         if (endPos >= 0) {
+            byEnd.computeIfAbsent(endPos, k -> new ArrayList<>()).add(leading);
+         }
+         mark = rollback(mark, attempt, t, savedFields);
+      }
+      if (customDataFirst && (byEnd.isEmpty() || !byEnd.containsKey(walkTerminator))) {
+         attempt = beginAttempt();
+         long endPos = tryParseFieldsToEnd(t, cd);
+         if (endPos >= 0) byEnd.computeIfAbsent(endPos, k -> new ArrayList<>()).add(0);
+         mark = rollback(mark, attempt, t, savedFields);
+      }
+      Long chosenEnd = null;
+      List<Integer> chosenGroup = null;
+      if (walkTerminator >= 0 && byEnd.containsKey(walkTerminator)) {
+         chosenEnd = walkTerminator;
+         chosenGroup = byEnd.get(walkTerminator);
+      } else if (byEnd.size() == 1) {
+         Map.Entry<Long, List<Integer>> e = byEnd.entrySet().iterator().next();
+         chosenEnd = e.getKey();
+         chosenGroup = e.getValue();
+      }
+      if (chosenGroup != null && chosenGroup.size() == 1) {
+         int winner = chosenGroup.get(0);
+         markedIn.resetToMark(mark);
+         if (winner > 0) walkCustomDataChunks(winner);
+         readDeclaredFields(t, cd);
+         objectAnnotation(t);
+      } else {
+         markedIn.resetToMark(mark);
+         objectAnnotation(t);
+      }
+   }
+
+
+   private int rollback(int mark, Savepoint attempt, SObject t, Map<String, SEntity> savedFields) {
+      markedIn.resetToMark(mark);
+      undoLog.rollback(attempt);
+      t.restoreFields(savedFields);
+      return markedIn.mark();
+   }
+
+   private boolean walkCustomDataChunks(int count) {
+      try {
+         for (int i = 0; i < count; i++) {
+            if (readObjectOrEnd() == END) return false;
+         }
+      } catch (Exception e) {
+         return false;
+      }
+      return true;
+   }
+
+   private long tryParseFieldsToEnd(SObject t, ObjectClassDesc cd) {
+      try {
+         readDeclaredFields(t, cd);
+         objectAnnotation(t);
+      } catch (Exception e) {
+         return -1;
+      }
+      return markedIn.position();
+   }
+
+   private boolean parsesAsFieldsToEnd(SObject t, ObjectClassDesc cd, long terminator) {
+      try {
+         readDeclaredFields(t, cd);
+         objectAnnotation(t);
+      } catch (Exception e) {
+         return false;
+      }
+      return terminator < 0 || markedIn.position() == terminator;
+   }
+
+   /**
+    * Begins a speculative attempt (see {@link #readCustomWriterSlot}): mutations of the parse state are recorded
+    * into the undo log, so that {@link #rollback} can undo exactly the changes this attempt made. Attempts nest —
+    * a speculative parse can reach a nested custom-writer section — so each attempt opens a savepoint and only the
+    * changes recorded after it are undone.
+    */
+   private Savepoint beginAttempt() {
+      if (undoLog == null) undoLog = new UndoLog();
+      return undoLog.begin();
+   }
+
+   /**
+    * Ends a speculative attempt keeping its changes. They become permanent, unless an enclosing attempt is later
+    * rolled back: the entries the attempt recorded stay in the enclosing attempt's undo range. When the last attempt
+    * commits, the log itself is discarded and the changes are permanent outright.
+    */
+   private void commitAttempt(Savepoint attempt) {
+      undoLog.commit(attempt);
    }
 
    private void objectAnnotation(SObject t) throws IOException {
@@ -201,6 +394,7 @@ public class Deserializer {
          return desc;
       } else {
          desc = new ObjectClassDesc(className, flags, serialVersionUID);
+         if (undoLog != null) undoLog.added(desc);
          classDescriptions.put(desc.getName(), desc);
          return desc;
       }
@@ -215,6 +409,7 @@ public class Deserializer {
          return desc;
       } else {
          desc = new ArrayClassDesc(className, flags, serialVersionUID);
+         if (undoLog != null) undoLog.added(desc);
          classDescriptions.put(desc.getName(), desc);
          return desc;
       }
@@ -222,6 +417,7 @@ public class Deserializer {
 
    private ObjectClassDesc newProxyClassDesc() throws IOException {
       ObjectClassDesc desc = new ObjectClassDesc("<Proxy>", SC_SERIALIZABLE, 1L);
+      if (undoLog != null) undoLog.created(desc);
       newHandle(desc);
       // Discard the interfaces
       int count = din.readInt();
@@ -276,11 +472,22 @@ public class Deserializer {
    private SArray newArray() throws IOException {
       ArrayClassDesc classDesc = (ArrayClassDesc) classDesc();
       int size = din.readInt();
+      if (size < 0 || size > MAX_ARRAY_SIZE) throw new StreamCorruptedException("Array size too large: " + size);
+      // the elements are stored as they are read and SArray grows its backing store on demand: a size within the
+      // limits can still overshoot the payload actually present, so allocating it upfront would let a truncated
+      // stream exhaust the heap before the first element is even read
       SArray array = new SArray(classDesc.getType(), size);
       newHandle(array);
       ClassDesc componentClassDesc = classDesc.getComponentClassDesc();
-      for (int i = 0; i < size; i++)
-         array.set(i, componentClassDesc.read());
+      for (int i = 0; i < size; i++) {
+         try {
+            array.set(i, componentClassDesc.read());
+         } catch (EOFException e) {
+            // the declared size has no payload behind it: reject it as a corrupt stream rather than surfacing a bare
+            // end-of-stream after the elements read so far
+            throw new StreamCorruptedException("Truncated array: declared " + size + " elements, found " + i);
+         }
+      }
       return array;
    }
 
@@ -312,6 +519,8 @@ public class Deserializer {
       SObject enumConst = new SObject(classDesc.getType());
       newHandle(enumConst);
       SString constName = readString();
+      // the descriptor's enum values are mutated below: capture its pristine state for a possible rollback
+      if (undoLog != null) undoLog.capture(classDesc);
       classDesc.getEnumValues().add(constName.getValue());
       enumConst.setField("<name>", constName);
       return enumConst;
@@ -334,10 +543,19 @@ public class Deserializer {
       return blockData(len);
    }
 
-   private SBlockData blockData(int len) throws IOException {
-      byte[] data = new byte[len];
-      din.readFully(data);
-      return new SBlockData(data);
+   private SBlockData blockData(long len) throws IOException {
+      if (len < 0 || len > MAX_BLOCK_DATA_LENGTH) throw new StreamCorruptedException("Block data too large: " + len);
+      // the payload is never rendered, only its length is: count the bytes off in bounded chunks instead of buffering
+      // them, so a length within the limits cannot drive a large allocation before the payload is confirmed to exist
+      byte[] chunk = new byte[(int) Math.min(len, BLOCK_DATA_CHUNK)];
+      long remaining = len;
+      while (remaining > 0) {
+         int n = din.read(chunk, 0, (int) Math.min(chunk.length, remaining));
+         if (n < 0) throw new StreamCorruptedException(
+               "Truncated block data: declared " + len + " bytes, found " + (len - remaining));
+         remaining -= n;
+      }
+      return new SBlockData(len);
    }
 
    private void newHandle(SEntity o) {
@@ -347,12 +565,15 @@ public class Deserializer {
    private SEntity prevObject() throws IOException {
       int h = din.readInt();
       int i = h - baseWireHandle;
-      if (i < 0 || i > handles.size()) throw new StreamCorruptedException("Bad handle: " + h);
-      return handles.get(i);
+      int size = handles.size() - handleBase;
+      if (i < 0 || i >= size) throw new StreamCorruptedException("Bad handle: " + h);
+      return handles.get(handleBase + i);
    }
 
    private void reset() {
-      handles.clear();
+      // the entries stay physically in the list so that a rollback can restore the table by truncating it: only the
+      // logical base moves, after which prevObject resolves indices against the entries appended since (see UndoLog)
+      handleBase = handles.size();
    }
 
    public abstract static class ClassDesc extends SEntity {
@@ -398,6 +619,7 @@ public class Deserializer {
       }
 
       public void setSerialVersionUID(Long serialVersionUID) {
+         if (undoLog != null) undoLog.capture(this);
          this.serialVersionUID = serialVersionUID;
       }
 
@@ -419,6 +641,7 @@ public class Deserializer {
       }
 
       public void setFields(FieldDesc[] fields) {
+         if (undoLog != null) undoLog.capture(this);
          this.fields = fields;
       }
 
@@ -427,11 +650,14 @@ public class Deserializer {
       }
 
       public void setSuperClassDesc(ObjectClassDesc superClassDesc) {
+         if (undoLog != null) undoLog.capture(this);
          this.superClassDesc = superClassDesc;
       }
 
       public List<ObjectClassDesc> getHierarchy() {
          if (hierarchy.isEmpty()) {
+            // building the cache mutates this descriptor: capture its pristine (empty) state for a possible rollback
+            if (undoLog != null) undoLog.capture(this);
             if (superClassDesc != null) hierarchy.addAll(superClassDesc.getHierarchy());
             hierarchy.add(this);
          }
@@ -566,7 +792,10 @@ public class Deserializer {
       }
 
       SEntity read() throws IOException {
-         return readObject();
+         SEntity entity = readObject();
+         // block data can never appear as a direct child of the instance-data region: encountering it here means we are misaligned (e.g. reading custom writeObject data as fields) so fail loudly rather than storing garbage
+         if (entity instanceof SBlockData) throw new StreamCorruptedException("Unexpected block data in field value");
+         return entity;
       }
 
       public String toString() {
@@ -598,6 +827,272 @@ public class Deserializer {
       @Override
       public String getTypeName() {
          return classDesc.toString();
+      }
+   }
+
+   /**
+    * The undo log of the speculative parse attempts (see {@link Deserializer#readCustomWriterSlot}). Instead of
+    * snapshotting the whole parse state per custom-writer section — which grows quadratically, since every section
+    * would copy the handles and descriptors accumulated from all earlier objects — the log records only what the
+    * attempts change, as they change it: the names added to the descriptor table, and the pristine state of a
+    * pre-existing descriptor on its first mutation within an attempt. Attempts nest, so each opens a savepoint and
+    * rolling back undoes only the entries recorded after it; a committed attempt leaves its entries in place for an
+    * enclosing attempt to undo, and discarding the log when the last savepoint closes makes the changes permanent.
+    * The handle table needs no entries at all: handles are only appended, undone by truncating to the savepoint's
+    * size, and a TC_RESET moves the logical base of the table (see {@link Deserializer#reset()}) rather than
+    * discarding the entries.
+    */
+   private final class UndoLog {
+
+      // names added to the descriptor table, in the order the attempts added them
+      private final List<String> addedNames = new ArrayList<>();
+      // the pristine state of pre-existing descriptors, in the order the attempts first mutated them; a descriptor
+      // can appear more than once, once per enclosing attempt, and the entries are undone innermost first
+      private final List<DescriptorMutation> mutations = new ArrayList<>();
+      // the savepoints of the attempts in progress, innermost last
+      private final Deque<Savepoint> savepoints = new ArrayDeque<>();
+      // descriptors created while the log is active: their table entries are removed on rollback and their own
+      // mutations need no undo, since they become unreachable
+      private final Set<ObjectClassDesc> created = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      // opens a savepoint for a new speculative attempt
+      Savepoint begin() {
+         Savepoint savepoint = new Savepoint(addedNames.size(), mutations.size(), handles.size(), handleBase);
+         savepoints.push(savepoint);
+         return savepoint;
+      }
+
+      // records a descriptor added to the descriptor table
+      void added(ObjectClassDesc desc) {
+         addedNames.add(desc.getName());
+         created.add(desc);
+      }
+
+      // records a descriptor created outside the table, e.g. a proxy: it is only reachable through handles and
+      // mutations to it need no undo
+      void created(ObjectClassDesc desc) {
+         created.add(desc);
+      }
+
+      // captures the pristine state of a pre-existing descriptor before the innermost attempt mutates it
+      void capture(ObjectClassDesc desc) {
+         Savepoint savepoint = savepoints.peek();
+         if (savepoint == null || savepoint.captured.contains(desc) || created.contains(desc)) return;
+         savepoint.captured.add(desc);
+         mutations.add(new DescriptorMutation(desc, desc.fields, desc.serialVersionUID, desc.superClassDesc,
+               new ArrayList<>(desc.hierarchy), new HashSet<>(desc.enumValues)));
+      }
+
+      // undoes everything recorded since the given savepoint, and drops the savepoint
+      void rollback(Savepoint savepoint) {
+         for (int i = mutations.size() - 1; i >= savepoint.mutations; i--) mutations.get(i).restore();
+         for (int i = addedNames.size() - 1; i >= savepoint.addedNames; i--) classDescriptions.remove(addedNames.get(i));
+         if (handles.size() > savepoint.handleSize) handles.subList(savepoint.handleSize, handles.size()).clear();
+         handleBase = savepoint.handleBase;
+         mutations.subList(savepoint.mutations, mutations.size()).clear();
+         addedNames.subList(savepoint.addedNames, addedNames.size()).clear();
+         savepoints.pop();
+         if (savepoints.isEmpty()) undoLog = null;
+      }
+
+      // drops the given savepoint keeping its entries: they are undone by an enclosing attempt's rollback, or
+      // become permanent when the last savepoint closes and the log is discarded
+      void commit(Savepoint savepoint) {
+         savepoints.pop();
+         if (savepoints.isEmpty()) undoLog = null;
+      }
+   }
+
+   // the position of a speculative attempt in the undo log (see UndoLog)
+   private static final class Savepoint {
+      // the undo log length when the attempt began
+      final int addedNames;
+      final int mutations;
+      // the handle table when the attempt began: entries appended since are truncated away
+      final int handleSize;
+      final int handleBase;
+      // the descriptors this attempt has captured, so each is captured at most once per attempt
+      final Set<ObjectClassDesc> captured = Collections.newSetFromMap(new IdentityHashMap<>());
+
+      Savepoint(int addedNames, int mutations, int handleSize, int handleBase) {
+         this.addedNames = addedNames;
+         this.mutations = mutations;
+         this.handleSize = handleSize;
+         this.handleBase = handleBase;
+      }
+   }
+
+   // the pristine state of a descriptor, from which it is restored on rollback (see UndoLog)
+   private static final class DescriptorMutation {
+      private final ObjectClassDesc desc;
+      private final FieldDesc[] fields;
+      private final Long serialVersionUID;
+      private final ObjectClassDesc superClassDesc;
+      private final List<ObjectClassDesc> hierarchy;
+      private final Set<String> enumValues;
+
+      DescriptorMutation(ObjectClassDesc desc, FieldDesc[] fields, Long serialVersionUID, ObjectClassDesc superClassDesc, List<ObjectClassDesc> hierarchy, Set<String> enumValues) {
+         this.desc = desc;
+         this.fields = fields;
+         this.serialVersionUID = serialVersionUID;
+         this.superClassDesc = superClassDesc;
+         this.hierarchy = hierarchy;
+         this.enumValues = enumValues;
+      }
+
+      void restore() {
+         desc.fields = fields;
+         desc.serialVersionUID = serialVersionUID;
+         desc.superClassDesc = superClassDesc;
+         desc.hierarchy.clear();
+         desc.hierarchy.addAll(hierarchy);
+         desc.enumValues.clear();
+         desc.enumValues.addAll(enumValues);
+      }
+   }
+
+   /**
+    * An {@link InputStream} supporting nested mark/reset by replaying the bytes read since the requested {@code mark()} call. Marks form a stack: each {@code mark()} records the current stream position and returns a token, {@code resetToMark(int)} rewinds to that specific mark, discarding any newer marks created in the meantime (for example by a nested custom writer), and {@code releaseMark(int)} drops a mark whose section was consumed without a rewind. Bytes are only captured while at least one mark is outstanding or a replay is being served, so memory usage is bounded by the bytes read while a mark is outstanding rather than by the size of the whole stream.
+    */
+   private static final class MarkedStream extends FilterInputStream {
+
+      private final Deque<Integer> marks = new ArrayDeque<>();
+      private final Map<Integer, Long> markPositions = new HashMap<>();
+      private int nextToken = 1;
+      // total bytes read from the underlying stream, in stream coordinates (monotonically increasing; the position seen by the consumer can be rewound)
+      private long streamPos;
+      // while a mark is outstanding, the bytes read from the underlying stream since captureBase are retained so a later resetToMark can replay them
+      private byte[] capture;
+      private long captureBase;
+      private int captureSize;
+      // snapshot served after resetToMark() before falling through to the underlying stream again; replayStart is its position in stream coordinates
+      private byte[] replay;
+      private long replayStart;
+      private int replayPos;
+
+      MarkedStream(InputStream in) {
+         super(in);
+      }
+
+      int getNextToken() { return nextToken; }
+
+      int mark() {
+         // while a replay from an earlier reset is being served the consumer position lags behind the underlying stream, so the mark must record the logical position for a later resetToMark to rewind to the right place
+         long pos = (replay != null && replayPos < replay.length) ? replayStart + replayPos : streamPos;
+         if (capture == null) {
+            captureBase = streamPos;
+            capture = new byte[256];
+            captureSize = 0;
+         }
+         int token = nextToken++;
+         marks.push(token);
+         markPositions.put(token, pos);
+         return token;
+      }
+
+      // the logical position of the consumer in stream coordinates (see mark())
+      long position() {
+         return (replay != null && replayPos < replay.length) ? replayStart + replayPos : streamPos;
+      }
+
+      /**
+       * Drops a mark whose section was consumed successfully, without rewinding. Frees the capture buffer when no marks remain.
+       */
+      void releaseMark(int token) {
+         popMarksAbove(token);
+         if (marks.isEmpty() || marks.peek() != token) throw new IllegalStateException("Unknown or already released mark: " + token);
+         marks.pop();
+         markPositions.remove(token);
+         releaseCaptureIfPossible();
+      }
+
+      void resetToMark(int token) {
+         popMarksAbove(token);
+         if (marks.isEmpty() || marks.peek() != token) throw new IllegalStateException("Unknown or already consumed mark: " + token);
+         long pos = markPositions.remove(token);
+         marks.pop();
+         // The bytes read since the mark can span at most two stored regions: a pending replay (when the mark was created while a previous replay was being served) and the capture buffer
+         byte[] newReplay;
+         if (replay != null && replayPos < replay.length && pos >= replayStart) {
+            int firstLen = replay.length - (int) (pos - replayStart);
+            // the capture buffer may predate the replay (held open by an older mark): in that case only the tail beyond the replay is needed
+            int secondStart = (int) Math.max(0, replayStart + replay.length - captureBase);
+            int secondLen = captureSize - secondStart;
+            newReplay = new byte[firstLen + secondLen];
+            System.arraycopy(replay, (int) (pos - replayStart), newReplay, 0, firstLen);
+            if (secondLen > 0) System.arraycopy(capture, secondStart, newReplay, firstLen, secondLen);
+         } else {
+            int rel = (int) (pos - captureBase);
+            newReplay = Arrays.copyOfRange(capture, rel, captureSize);
+         }
+         this.replay = newReplay;
+         this.replayStart = pos;
+         this.replayPos = 0;
+         releaseCaptureIfPossible();
+      }
+
+      // the capture must outlive any pending replay: a mark created while a replay is being served may need to rewind to a position the replay covers, and the capture buffer may not have started before that position
+      private void releaseCaptureIfPossible() {
+         if (marks.isEmpty() && (replay == null || replayPos >= replay.length)) capture = null;
+      }
+
+      @Override
+      public int read() throws IOException {
+         if (replay != null) {
+            if (replayPos < replay.length) return replay[replayPos++] & 0xff;
+            // the replay is fully drained: no outstanding mark needs it, so drop it and free the capture buffer with it
+            replay = null;
+            releaseCaptureIfPossible();
+         }
+         int b = in.read();
+         if (b >= 0) {
+            streamPos++;
+            captureByte((byte) b);
+         }
+         return b;
+      }
+
+      @Override
+      public int read(byte[] b, int off, int len) throws IOException {
+         if (replay != null) {
+            if (replayPos < replay.length) {
+               int n = Math.min(len, replay.length - replayPos);
+               System.arraycopy(replay, replayPos, b, off, n);
+               replayPos += n;
+               return n;
+            }
+            // the replay is fully drained: no outstanding mark needs it, so drop it and free the capture buffer with it
+            replay = null;
+            releaseCaptureIfPossible();
+         }
+         int r = in.read(b, off, len);
+         if (r > 0) {
+            streamPos += r;
+            captureBytes(b, off, r);
+         }
+         return r;
+      }
+
+      private void captureByte(byte b) {
+         if (capture == null) return;
+         if (captureSize == capture.length) capture = Arrays.copyOf(capture, capture.length * 2);
+         capture[captureSize++] = b;
+      }
+
+      private void captureBytes(byte[] b, int off, int len) {
+         if (capture == null || len == 0) return;
+         int newSize = captureSize + len;
+         if (newSize > capture.length) capture = Arrays.copyOf(capture, Math.max(newSize, capture.length * 2));
+         System.arraycopy(b, off, capture, captureSize, len);
+         captureSize = newSize;
+      }
+
+      private void popMarksAbove(int token) {
+         Integer top;
+         while ((top = marks.peek()) != null && top != token) {
+            marks.pop();
+            markPositions.remove(top);
+         }
       }
    }
 }
