@@ -87,6 +87,15 @@ import io.reactivex.rxjava3.core.Completable;
 public class OperationDispatcher {
    private static final Log log = LogFactory.getLog(OperationDispatcher.class);
    public static final String DEFAULT_CLUSTER_NAME = "___DEFAULT-CLUSTER___";
+   /**
+    * Lower bound for the blocking wait, applied no matter how short the operation timeouts are.
+    */
+   private static final long DEFAULT_AWAIT_TIMEOUT = TimeUnit.MINUTES.toMillis(2);
+   /**
+    * Slack added on top of an operation timeout so that the blocking wait cannot win the race against the timeout
+    * scheduled on the event loop for that operation.
+    */
+   private static final long AWAIT_TIMEOUT_GRACE = TimeUnit.SECONDS.toMillis(10);
 
    private final StampedLock lock = new StampedLock();
    private final List<ClusterInfo> clusters;
@@ -128,7 +137,9 @@ public class OperationDispatcher {
       this.timeService = timeService;
       this.clientListenerNotifier = clientListenerNotifier;
       this.maxRetries = configuration.maxRetries();
-      this.awaitTimeout = Math.max(TimeUnit.MINUTES.toMillis(2), configuration.socketTimeout());
+      // The blocking await must outlive the longest timeout an operation can be given, otherwise the caller would be
+      // interrupted before the operation itself had a chance to report a proper timeout
+      this.awaitTimeout = awaitTimeoutFor(configuration.longRunningOperationTimeout());
 
       this.connectionFailedServers = configuration.serverFailureTimeout() > 0 ?
             Collections.newSetFromMap(Caffeine.newBuilder()
@@ -1252,5 +1263,29 @@ public class OperationDispatcher {
 
    public <T> T await(CompletionStage<T> cs) {
       return Util.await(cs, awaitTimeout);
+   }
+
+   /**
+    * Same as {@link #await(CompletionStage)}, but for an operation which carries an explicit
+    * {@link HotRodOperation#timeout()}. The blocking wait is stretched so that the operation's own scheduled timeout
+    * always fires first and the caller sees the operation's {@link java.net.SocketTimeoutException} rather than the
+    * generic one raised by the blocking wait.
+    *
+    * @param cs               the stage to wait on
+    * @param operationTimeout the explicit operation timeout in milliseconds, or a value less than or equal to zero
+    *                         when the operation does not define one
+    */
+   public <T> T await(CompletionStage<T> cs, long operationTimeout) {
+      return Util.await(cs, operationTimeout > 0 ? Math.max(awaitTimeout, awaitTimeoutFor(operationTimeout))
+            : awaitTimeout);
+   }
+
+   /**
+    * The blocking wait must outlive the scheduled timeout of the operation it waits on, including the delay before the
+    * event loop gets around to registering and then firing that timeout. {@link #AWAIT_TIMEOUT_GRACE} is the slack
+    * given for those delays.
+    */
+   private static long awaitTimeoutFor(long operationTimeout) {
+      return Math.max(DEFAULT_AWAIT_TIMEOUT, operationTimeout + AWAIT_TIMEOUT_GRACE);
    }
 }
