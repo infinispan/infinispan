@@ -1,0 +1,325 @@
+[id='hotrod_protocol_multimap_{context}']
+= Hot Rod multimap operations
+
+Since protocol version 2.7, the protocol includes nine operations to manipulate multimap caches, that is, caches where a key can be associated with multiple values:
+
+.hotrod-multimap-operations
+[cols="3,^2,^2,10",options="header"]
+|===
+|Operation |Request opcode |Response opcode |Description
+
+|multimapGet |+0x67+ |+0x68+ |Get a key and retrieve multiple values
+|multimapGetWithMetadata |+0x69+ |+0x6A+ |Get a key with metadata and retrieve multiple values
+|multimapPut |+0x6B+ |+0x6C+ |Put a key/value
+|multimapRemove |+0x6D+ |+0x6E+ |Remove a key
+|multimapRemoveEntry |+0x6F+ |+0x70+ |Remove an entry
+|multimapSize |+0x71+ |+0x72+ |Get the cache size
+|multimapContainsEntry |+0x73+ |+0x74+ |Contains entry
+|multimapContainsKey |+0x75+ |+0x76+ |Contains key
+|multimapContainsValue |+0x77+ |+0x78+ |Contains value
+|===
+
+NOTE: Since protocol version 4.0, multimap requests end with a `Supports Duplicates` byte indicating whether the multimap supports duplicate values: `1` if it does, `0` otherwise.
+For protocol versions below 4.0 this field is not sent and the server behaves as if it was set to `0`.
+
+== multimapGet
+
+Retrieves all values associated with a key.
+
+Request (0x67):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose values are being requested.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x68):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, values follow +
++0x02+ = if key does not exist, no values follow +
+| Value count         | vInt       | If success, how many values are being returned
+| Value 1 Length      | vInt       | Length of value
+| Value 1             | byte array | Retrieved value
+| ...                 |            | Continues until value count is reached
+|===
+
+== multimapGetWithMetadata
+
+Retrieves all values associated with a key, along with the metadata of the multimap entry.
+
+Request (0x69):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose values are being requested.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x6A):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, metadata and values follow +
++0x02+ = if key does not exist, no metadata or values follow +
+| Flag                | 1 byte     | A flag indicating whether the response
+contains expiration information. The value of the flag is obtained as a
+bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and
+`INFINITE_MAXIDLE (0x02)`.
+| Created             | Long       | (optional) a Long representing the
+timestamp when the entry was created on the server. This value is returned
+only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan            | vInt       | (optional) a vInt representing the
+lifespan of the entry in seconds. This value is returned only if the flag's
++INFINITE_LIFESPAN+ bit is not set.
+| LastUsed            | Long       | (optional) a Long representing the
+timestamp when the entry was last accessed on the server. This value is
+returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle             | vInt       | (optional) a vInt representing the
+maxIdle of the entry in seconds. This value is returned only if the flag's
+`INFINITE_MAXIDLE` bit is not set.
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value count         | vInt       | If success, how many values are being returned
+| Value 1 Length      | vInt       | Length of value
+| Value 1             | byte array | Retrieved value
+| ...                 |            | Continues until value count is reached
+|===
+
+== multimapPut
+
+Associates a value with a key.
+
+Request (0x6B):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key.
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Value Length        | vInt       | Length of value
+| Value               | byte-array | Value to be stored
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x6C):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if stored +
+|===
+
+== multimapRemove
+
+Removes a key and all its associated values.
+
+Request (0x6D):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key to remove.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x6E):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the removed byte follows +
++0x02+ = if key does not exist, no removed byte follows +
+| Removed             | byte       | `1` if the key was removed, `0` otherwise.
+|===
+
+== multimapRemoveEntry
+
+Removes a single key/value entry, without removing the other values associated with the key.
+
+Request (0x6F):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key.
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Value Length        | vInt       | Length of value
+| Value               | byte-array | Value to be removed.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x70):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the removed byte follows +
++0x02+ = if key does not exist, no removed byte follows +
+| Removed             | byte       | `1` if the entry was removed, `0` otherwise.
+|===
+
+== multimapSize
+
+Returns the number of key/value pairs in the multimap cache.
+
+Request (0x71):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x72):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Size                | vLong      | The size of the multimap cache.
+|===
+
+== multimapContainsEntry
+
+Checks whether a key/value pair is present in the multimap cache.
+
+Request (0x73):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key.
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Value Length        | vInt       | Length of value
+| Value               | byte-array | Value to check.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x74):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the contains byte follows +
+| Contains            | byte       | `1` if the key/value pair is present, `0` otherwise.
+|===
+
+== multimapContainsKey
+
+Checks whether a key is present in the multimap cache.
+
+Request (0x75):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key to check.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x76):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the contains byte follows +
+| Contains            | byte       | `1` if the key is present, `0` otherwise.
+|===
+
+== multimapContainsValue
+
+Checks whether a value is present in the multimap cache, independently of the key.
+
+Request (0x77):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Value Length        | vInt       | Length of value
+| Value               | byte-array | Value to check.
+| Supports Duplicates | byte       | (Since 4.0) `1` if the multimap supports duplicate values, `0` otherwise.
+|===
+
+Response (0x78):
+
+[cols="3,^2,10",options="header"]
+|===
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, the contains byte follows +
+| Contains            | byte       | `1` if the value is present, `0` otherwise.
+|===

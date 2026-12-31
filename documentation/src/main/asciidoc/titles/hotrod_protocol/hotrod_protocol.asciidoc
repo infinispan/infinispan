@@ -18,7 +18,7 @@ include::../{topics}/attributes/community-attributes.adoc[]
 //Title
 = Hot Rod protocol reference
 
-Review the Hot Rod reference for detailed information about each version of the binary TCP protocol.
+Review the Hot Rod reference for detailed information about the binary TCP protocol: an overview, core protocol concepts, the operation formats, and a summary of what each protocol version introduced.
 
 //User stories
 include::stories.adoc[]

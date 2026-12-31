@@ -1,7 +1,27 @@
 [id='hotrod_protocol']
 :context: hotrod
 
-include::{topics}/hotrod_protocol.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_overview.adoc[leveloffset=+0]
+
+include::{topics}/con_hotrod_protocol_data_types.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_request_header.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_response_header.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_flags.adoc[leveloffset=+0]
+include::{topics}/con_hotrod_protocol_topology.adoc[leveloffset=+0]
+include::{topics}/con_hotrod_protocol_authentication.adoc[leveloffset=+0]
+include::{topics}/con_hotrod_protocol_remote_events.adoc[leveloffset=+0]
+include::{topics}/con_hotrod_protocol_near_caching.adoc[leveloffset=+0]
+
+include::{topics}/ref_hotrod_protocol_operations.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_iteration.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_streaming.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_query.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_exec.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_multimap.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_transactions.adoc[leveloffset=+0]
+include::{topics}/ref_hotrod_protocol_counters.adoc[leveloffset=+0]
+
+include::{topics}/ref_hotrod_protocol_version_history.adoc[leveloffset=+0]
 
 // Restore the parent context.
 ifdef::parent-context[:context: {parent-context}]

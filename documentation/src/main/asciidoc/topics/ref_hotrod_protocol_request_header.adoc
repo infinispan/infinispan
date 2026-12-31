@@ -1,0 +1,53 @@
+[id='hotrod_protocol_request_header_{context}']
+= Hot Rod request headers
+
+The header for a request is composed of:
+
+.Request header
+[cols="3,^2,10",options="header"]
+|==============================================================================
+|Field Name           | Size       | Value
+
+| Magic               | 1 byte     | +0xA0+ = request
+| Message ID          | vLong      | ID of the message that will be copied
+back in the response. This allows for Hot Rod clients to implement the
+protocol in an asynchronous way.
+| Version             | 1 byte     | Hot Rod protocol version, encoded as
+major version times 10 plus minor version.
+For example, +10+ for protocol 1.0 and +42+ for protocol 4.2.
+| Opcode              | 1 byte     | Request operation code.
+See link:#hotrod_protocol_overview_{context}[Hot Rod protocol overview] for the list of operations and opcodes.
+| Cache Name Length   | vInt       | Length of cache name. If the passed
+length is +0+ (followed by no cache name), the operation will interact with
+the default cache.
+| Cache Name          | string     | Name of cache on which to operate.
+This name must match the name of predefined cache in the {brandname}
+configuration file.
+| Flags               | vInt       | A variable length number representing
+flags passed to the system.
+See link:#hotrod_protocol_flags_{context}[Flags] for the list of supported flags.
+| Client Intelligence | 1 byte     | This byte hints the server on the client capabilities.
+See link:#hotrod_protocol_topology_{context}[Client intelligence and topology awareness] for details: +
++0x01+ = basic client, interested in neither cluster nor hash information +
++0x02+ = topology-aware client, interested in cluster information +
++0x03+ = hash-distribution-aware client, that is interested in both cluster and hash information
+| Topology Id         | vInt       | This field represents the last known
+view in the client. Basic clients will only send 0 in this field.
+When topology-aware or hash-distribution-aware clients will send 0 until they
+have received a reply from the server with the current view id.
+Afterward, they should send that view id until they receive a new view id
+in a response.
+| Key Format          | MediaType  | (Since 2.8) The MediaType to be used for keys during the operation.
+It applies to both the keys sent and received.
+| Value Format        | MediaType  | (Since 2.8) Analogous to Key Format, but applied for the values.
+| Additional Parameter count | vInt | (Since 4.0) The number of additional operation parameters that follow.
+Clients that do not send additional parameters set this field to `0`.
+The {brandname} Java client uses these parameters to propagate tracing context, for example.
+| Additional Parameter 1 name | string | The name of the first additional parameter.
+| Additional Parameter 1 value | byte array | The value of the first additional parameter.
+| ...                 | ...        | Continues until the additional parameter count is reached.
+|==============================================================================
+
+NOTE: Protocol versions 1.0 to 1.3 contained `Transaction Type` and `Transaction Id` fields after the `Topology Id` field.
+Protocol version 2.0 removed these fields because they were not in use.
+Once transactions were implemented in protocol version 2.7, the transaction operations carried the transaction ID in the operation body.

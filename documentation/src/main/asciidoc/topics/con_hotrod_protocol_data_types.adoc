@@ -1,0 +1,149 @@
+[id='hotrod_protocol_data_types_{context}']
+= Hot Rod data types and encoding
+
+The Hot Rod protocol uses a small set of primitive data types that keep the wire format compact.
+
+All key and values are sent and stored as byte arrays.
+Hot Rod makes no assumptions about their types.
+
+== Variable-length integers
+
+* vInt: Variable-length integers are defined as compressed, positive integers where the high-order bit of each byte indicates whether more bytes need to be read.
+The low-order seven bits are appended as increasingly more significant bits in the resulting integer value, making it efficient to decode.
+Hence, values from zero to 127 are stored in a single byte, values from 128 to 16,383 are stored in two bytes, and so on:
++
+[options="header"]
+|==============================================================================
+| `Value`     | `First byte`    | `Second byte`     | `Third byte`
+
+| `0`         | `00000000`      |                   |
+| `1`         | `00000001`      |                   |
+| `2`         | `00000010`      |                   |
+| `...`       |                 |                   |
+| `127`       | `01111111`      |                   |
+| `128`       | `10000000`      | `00000001`        |
+| `129`       | `10000001`      | `00000001`        |
+| `130`       | `10000010`      | `00000001`        |
+| `...`       |                 |                   |
+| `16,383`    | `11111111`      | `01111111`        |
+| `16,384`    | `10000000`      | `10000000`        | `00000001`
+| `16,385`    | `10000001`      | `10000000`        | `00000001`
+| `...`       |                 |                   |
+|==============================================================================
+
+* signed vInt: The vInt above is also able to encode negative values, but will always use the maximum size (5 bytes) no matter how small the encoded value is.
+In order to have a small payload for negative values too, signed vInts use ZigZag encoding on top of the vInt encoding.
+ZigZag encoding maps signed integers to unsigned integers so that values close to zero, either positive or negative, are encoded as small numbers.
+A signed value is first transformed into an unsigned value by moving its sign bit to the least significant position: `n` is encoded as `(n << 1) ^ (n >> 31)` and an encoded value is decoded back by shifting right and restoring the sign, that is `(n >>> 1) ^ -(n & 1)`.
+The resulting unsigned value is then stored as a vInt, as described above:
++
+[options="header"]
+|==============================================================================
+| `Signed value`  | `ZigZag-encoded vInt`
+
+| `0`             | `0`
+| `-1`            | `1`
+| `1`             | `2`
+| `-2`            | `3`
+| `2`             | `4`
+| `-3`            | `5`
+| `3`             | `6`
+| `...`           | `...`
+|==============================================================================
+
+* vLong: Refers to unsigned variable length long values similar to vInt but applied to longer values.
+They are between 1 and 9 bytes long.
+
+== Strings and byte arrays
+
+Strings are always represented using UTF-8 encoding.
+
+Byte array lengths are sent as vInt values.
+Note that the size of a vInt can be up to 5 bytes, which in theory can produce bigger numbers than `Integer.MAX_VALUE`.
+However, Java cannot create a single array that is bigger than `Integer.MAX_VALUE`, hence the protocol is limiting vInt array lengths to `Integer.MAX_VALUE`.
+
+== Time units
+
+Since protocol version 2.2, expiration values (lifespan and max idle) are accompanied by a `TimeUnits` byte.
+The first 4 bits encode the unit of the lifespan and the last 4 bits the unit of max idle.
+The special units `DEFAULT` and `INFINITE` can be used for default server expiration and no expiration respectively.
+Possible values:
+
+[cols="2,10",options="header"]
+|===
+|Value |Time unit
+
+|+0x00+ |SECONDS
+|+0x01+ |MILLISECONDS
+|+0x02+ |NANOSECONDS
+|+0x03+ |MICROSECONDS
+|+0x04+ |MINUTES
+|+0x05+ |HOURS
+|+0x06+ |DAYS
+|+0x07+ |DEFAULT
+|+0x08+ |INFINITE
+|===
+
+When the time unit is `DEFAULT` or `INFINITE`, the duration itself is not sent.
+Otherwise the duration follows as a vLong in the given time unit.
+
+NOTE: Since protocol version 3.0, expiration values larger than the number of milliseconds in 30 days are no longer treated as Unix time and are interpreted literally.
+
+== MediaType
+
+Since protocol version 2.8, requests can specify the MediaType of keys and values, allowing data to be read (and written) in different formats.
+This information is part of the request header.
+
+The data formats are described using a _MediaType_ object, that is represented as follows:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| type   | 1 byte   |
++0x00+ = No MediaType supplied +
++0x01+ = Pre-defined MediaType supplied +
++0x02+ = Custom MediaType supplied +
+| id  | vInt       | (Optional) For a pre-defined MediaType (type=0x01), the Id of the MediaType. The currently supported Ids can be found at link:https://github.com/infinispan/infinispan/blob/main/commons/src/main/java/org/infinispan/commons/dataconversion/MediaTypeIds.java[MediaTypeIds]
+| customString | string | (Optional) If a custom MediaType is supplied (type=0x02), the custom MediaType of the key, including type and subtype. For example: _text/plain_, _application/json_.
+| paramSize | vInt | The size of the parameters for the MediaType
+| paramKey1 | string | (Optional) The first parameter's key
+| paramValue1 | string | (Optional) The first parameter's value
+| ...             | ...    | ...
+| paramKeyN | string | (Optional) The nth parameter's key
+| paramValueN | string | (Optional) The nth parameter's value
+|==============================================================================
+
+== Entry metadata
+
+Several operations and events can carry metadata about an entry.
+The metadata is preceded by a flag byte indicating whether the metadata contains expiration information.
+The value of the flag is obtained as a bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and `INFINITE_MAXIDLE (0x02)`.
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Flag                | 1 byte     | A flag indicating whether the response
+contains expiration information. The value of the flag is obtained as a
+bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and
+`INFINITE_MAXIDLE (0x02)`.
+| Created             | Long       | (optional) a Long representing the
+timestamp when the entry was created on the server. This value is returned
+only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan            | vInt       | (optional) a vInt representing the
+lifespan of the entry in seconds. This value is returned only if the flag's
++INFINITE_LIFESPAN+ bit is not set.
+| LastUsed            | Long       | (optional) a Long representing the
+timestamp when the entry was last accessed on the server. This value is
+returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle             | vInt       | (optional) a vInt representing the
+maxIdle of the entry in seconds. This value is returned only if the flag's
+`INFINITE_MAXIDLE` bit is not set.
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+Operations that return entry metadata include `getWithMetadata` (since 1.2), iteration responses (since 2.5), previous values returned by put, replace and remove operations (since 4.0) and `getStreamStart` (since 4.1).

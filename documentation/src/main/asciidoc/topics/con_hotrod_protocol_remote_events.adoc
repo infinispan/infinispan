@@ -1,0 +1,227 @@
+[id='hotrod_protocol_remote_events_{context}']
+= Hot Rod remote events and client listeners
+
+Starting with protocol version 2.0, clients can register listeners for remote events happening in the server.
+Sending these events commences the moment a client adds a client listener for remote events.
+Events are pushed to the client on the same connection that was used to register the listener.
+
+[id='hotrod_remote_events_add_listener_{context}']
+== addClientListener
+
+Request (0x25):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Request header
+| Listener ID   | byte array   | Listener identifier
+| Include state | byte         | When this byte is set to `1`, cached state is
+sent back to remote clients when either adding a cache listener for the first
+time, or when the node where a remote listener is registered changes in a clustered
+environment. When enabled, state is sent back as cache entry created events to
+the clients. If set to `0`, no state is sent back to the client when adding a listener,
+nor it gets state when the node where the listener is registered changes.
+| Key/value filter factory name | string | Optional name of the key/value filter
+factory to be used with this listener. The factory is used to create key/value
+filter instances which allow events to be filtered directly in the Hot Rod
+server, avoiding sending events that the client is not interested in. If no
+factory is to be used, the length of the string is `0`.
+| Key/value filter factory parameter count | byte | The key/value filter
+factory, when creating a filter instance, can take an arbitrary number of
+parameters, enabling the factory to be used to create different filter
+instances dynamically. This count field indicates how many parameters will be
+passed to the factory. If no factory name was provided, this field is not
+present in the request.
+| Key/value filter factory parameter 1 | byte array | First key/value filter
+factory parameter
+| Key/value filter factory parameter 2 | byte array | Second key/value filter
+factory parameter
+| ... | |
+| Converter factory name | string | Optional name of the converter
+factory to be used with this listener. The factory is used to transform the
+contents of the events sent to clients. By default, when no converter is in use,
+events are well-defined, according to the type of event generated. However,
+there might be situations where users want to add extra information to the event,
+or they want to reduce the size of the events. In these cases, a converter can
+be used to transform the event contents. The given converter factory name
+produces converter instances to do this job. If no factory is to be used, the
+length of the string is `0`.
+| Converter factory parameter count | byte | The converter
+factory, when creating a converter instance, can take an arbitrary number of
+parameters, enabling the factory to be used to create different converter
+instances dynamically. This count field indicates how many parameters will be
+passed to the factory. If no factory name was provided, this field is not
+present in the request.
+| Converter factory parameter 1 | byte array | First converter factory parameter
+| Converter factory parameter 2 | byte array | Second converter factory parameter
+| ... | |
+| Use raw data | byte | (Since 2.1) If filter/converter parameters should be raw binary,
+then `1`, otherwise `0`.
+| Listener event type interests  | vInt       | (Since 2.6) A variable length number representing listener event type interests.
+Each event type is represented by a bit, see the table below.
+Note that since this field is sent as variable length, the most significant bit in a byte is used to determine whether more bytes need to be read, hence this bit does not represent any flag.
+|==============================================================================
+
+The listener event type interests are encoded as a bitmask, where each event type is represented by a bit:
+
+.hotrod-listener-event-type-interests
+[cols="2,10",options="header"]
+|===
+|Flag |Event type
+
+|+0x01+ |Cache entry created events
+|+0x02+ |Cache entry modified events
+|+0x04+ |Cache entry removed events
+|+0x08+ |Cache entry expired events
+|===
+
+More fine-grained event interests, such as per key, can be defined using the key/value filter parameter.
+
+Response (0x26):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Response header
+|==============================================================================
+
+[id='hotrod_remote_events_remove_listener_{context}']
+== removeClientListener
+
+Request (0x27):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Request header
+| Listener ID   | byte array   | Listener identifier
+|==============================================================================
+
+Response (0x28):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Response header
+|==============================================================================
+
+== Event header
+
+Events use the response header, with the following particularities:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+|Field Name           | Size       | Value
+
+| Magic                  | 1 byte     | +0xA1+ = response
+| Message ID             | vLong      | ID of event.
+Since protocol version 2.8 it is set to the message ID of the Add Client Listener
+operation for include-current-state events, and to `0` for the events sent after
+the Add Client Listener operation has been finished (response sent).
+| Opcode                 | 1 byte     | Event type: +
++0x60+ = cache entry created event +
++0x61+ = cache entry modified event +
++0x62+ = cache entry removed event +
++0x63+ = cache entry expired event +
++0x66+ = counter event +
++0x4A+ = cache topology changed event +
++0x50+ = error +
+| Status                 | 1 byte     | Status of the response, possible values: +
++0x00+ = No error +
+| Topology Change Marker | 1 byte     | Since events are not associated with a
+particular incoming topology ID to be able to decide whether a new topology is
+required to be sent or not, new topologies will never be sent with events. Hence,
+this marker will always have `0` value for events.
+|==============================================================================
+
+Since protocol version 2.8, the protocol allows clients to send requests on the same connection that was previously used for the Add Client Listener
+operation, which in protocol versions below 2.8 was reserved for sending events to the client.
+This includes registering additional
+listeners, therefore receiving events for multiple listeners.
+These modifications of the protocol do not require any changes on the client side, but the server has to handle load on the connection correctly.
+
+[id='hotrod_remote_events_cache_entry_{context}']
+== Cache entry events
+
+.Cache entry created event
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Event header with `0x60` operation code
+| Listener ID | byte array | Listener for which this event is directed
+| Custom marker | byte | Custom event marker. For created events, this is `0`.
+| Command retried | byte | Marker for events that are result of retried commands.
+If command is retried, it returns `1`, otherwise `0`.
+| Key | byte array | Created key
+| Version | long | Version of the created entry. This version information can
+be used to make conditional operations on this cache entry.
+|==============================================================================
+
+.Cache entry modified event
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Event header with `0x61` operation code
+| Listener ID | byte array | Listener for which this event is directed
+| Custom marker | byte | Custom event marker. For created events, this is `0`.
+| Command retried | byte | Marker for events that are result of retried commands.
+If command is retried, it returns `1`, otherwise `0`.
+| Key | byte array | Modified key
+| Version | long | Version of the modified entry. This version information can
+be used to make conditional operations on this cache entry.
+|==============================================================================
+
+.Cache entry removed event
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Event header with `0x62` operation code
+| Listener ID | byte array | Listener for which this event is directed
+| Custom marker | byte | Custom event marker. For created events, this is `0`.
+| Command retried | byte | Marker for events that are result of retried commands.
+If command is retried, it returns `1`, otherwise `0`.
+| Key | byte array | Removed key
+|==============================================================================
+
+.Cache entry expired event
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Event header with `0x63` operation code
+| Listener ID | byte array | Listener for which this event is directed
+| Custom marker | byte | Custom event marker. For expired events, this is `0`.
+| Command retried | byte | Marker for events that are result of retried commands.
+If command is retried, it returns `1`, otherwise `0`.
+| Key | byte array | Expired key
+|==============================================================================
+
+== Custom events
+
+Starting with protocol version 2.1, custom events can return raw data that the Hot Rod client should not try to unmarshall before passing it on to the user.
+The way this is transmitted to the Hot Rod client is by sending `2` as the custom event marker.
+
+.Custom event
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+| Header | variable | Event header with event specific operation code
+| Listener ID | byte array | Listener for which this event is directed
+| Custom marker | byte | Custom event marker. For custom events whose event
+data needs to be unmarshalled before returning to user the value is `1`. For
+custom events that need to return the event data as-is to the user, the value
+is `2`.
+| Event data | byte array | Custom event data. If the custom marker is `1`,
+the bytes represent the marshalled version of the instance returned by the
+converter. If custom marker is `2`, it represents the byte array, as returned
+by the converter.
+|==============================================================================
+
+== Counter events
+
+Counter events use the `0x66` operation code.
+See link:#hotrod_protocol_counters_{context}[Counter operations] for the event body format.
+
+== Cache topology changed events
+
+Cache topology changed events use the `0x4A` operation code.
+See link:#hotrod_protocol_near_caching_{context}[Near caching] for the event body format.

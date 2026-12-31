@@ -1,0 +1,78 @@
+[id='hotrod_protocol_response_header_{context}']
+= Hot Rod response headers
+
+The header for a response is composed of:
+
+.Response header
+[cols="3,^2,10",options="header"]
+|==============================================================================
+|Field Name           | Size       | Value
+
+| Magic                | 1 byte     | +0xA1+ = response
+| Message ID             | vLong      | ID of the message, matching the request
+for which the response is sent.
+| Opcode                 | 1 byte     | Response operation code.
+See link:#hotrod_protocol_overview_{context}[Hot Rod protocol overview] for the list of operations and opcodes.
+| Status                 | 1 byte     | Status of the response, see the status codes below.
+| Topology Change Marker | 1 byte     | This is a marker byte that indicates
+whether the response is prepended with topology change information.
+When no topology change follows, the content of this byte is +0+.
+If a topology change follows, its contents are +1+.
+|==============================================================================
+
+== Response status codes
+
+The following table lists all response status codes sent by current servers.
+
+[cols="2,10",options="header"]
+|===
+|Status |Description
+
+|+0x00+ |Success.
+|+0x01+ |Not put/removed/replaced.
+|+0x02+ |Key does not exist.
+|+0x03+ |Success and the previous value follows in the response. Since 2.0.
+|+0x04+ |Operation did not succeed and the previous (or modified) value follows in the response. Since 2.0.
+|+0x05+ |The iteration ID does not exist.
+|+0x81+ |Invalid magic or message id.
+|+0x82+ |Unknown command.
+|+0x83+ |Unknown version.
+|+0x84+ |Request parsing error.
+|+0x85+ |Server error.
+|+0x86+ |Command timed out.
+|+0x87+ |Node suspected. Since 2.0.
+When a client receives this error as response, it means that the node that responded had an issue sending an operation to a third node, which was suspected.
+Generally, requests that return this error should be failed-over to other nodes.
+|+0x88+ |Illegal lifecycle state. Since 2.0.
+When a client receives this error as response, it means that the server-side cache or Cache Manager are not available for requests because either stopped, they are stopping or similar situation.
+Generally, requests that return this error should be failed-over to other nodes.
+|===
+
+CAUTION: Exceptional error status responses, those that start with 0x8 ...,
+are followed by the length of the error message (as a vInt ) and
+error message itself as String.
+
+NOTE: Protocol versions 2.4 to 2.8 defined three additional status codes to hint
+whether the server had compatibility mode enabled: `0x06` (success with compatibility mode),
+`0x07` (success and return previous value with compatibility mode) and `0x08`
+(not executed and return previous value with compatibility mode).
+Protocol version 2.9 removed these status codes and returns the configured MediaType of keys
+and values in the ping response instead.
+
+[id='hotrod_error_responses_{context}']
+== Error responses
+
+Error response (0x50)
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name            | Size       | Value
+
+| Header                | variable   | Response header
+| Response status       | 1 byte     |
++0x8x+ = error response code +
+| Error Message Length  | vInt       | Length of error message
+| Error Message         | string     | Error message. In the case of 0x84 ,
+this error field contains the latest version supported by the Hot Rod server.
+Length is defined by total body length.
+|==============================================================================

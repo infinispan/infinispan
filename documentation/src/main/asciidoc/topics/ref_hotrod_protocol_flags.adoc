@@ -1,0 +1,21 @@
+[id='hotrod_protocol_flags_{context}']
+= Hot Rod flags
+
+Requests carry a `Flags` field: a variable length number (vInt) representing flags passed to the system.
+Each flag is represented by a bit.
+Note that since this field is sent as variable length, the most significant bit in a byte is used to determine whether more bytes need to be read, hence this bit does not represent any flag.
+Using this model allows for flags to be combined in a short space.
+
+The following flags are supported:
+
+[cols="2,10,2",options="header"]
+|===
+|Flag |Description |Since
+
+|+0x0001+ |Force return previous value |1.0
+|+0x0002+ |Use cache-level configured default lifespan |1.2
+|+0x0004+ |Use cache-level configured default max idle |1.2
+|+0x0008+ |Operation skips loading from configured cache loader |2.0
+|+0x0010+ |Operation skips indexing. Only relevant when the query module is enabled for the cache |2.0
+|+0x0020+ |Operation skips notifications to the registered listeners |3.0
+|===

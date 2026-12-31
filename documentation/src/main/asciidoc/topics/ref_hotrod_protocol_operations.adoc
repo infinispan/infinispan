@@ -1,0 +1,553 @@
+[id='hotrod_protocol_operations_{context}']
+= Hot Rod cache operations
+
+This section describes the request and response formats of the cache operations.
+All operations are prefixed with the request or response header.
+See link:#hotrod_protocol_request_header_{context}[Request headers] and link:#hotrod_protocol_response_header_{context}[Response headers].
+
+Operations that write entries accept expiration parameters (lifespan and max idle).
+Since protocol version 2.2, these are encoded as a `TimeUnits` byte followed by the duration as vLong, as described in link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+
+[id='hotrod_operations_put_{context}']
+== Put, PutIfAbsent, Replace and ReplaceIfUnmodified
+
+.Put (0x01, since 1.0)/PutIfAbsent (0x05, since 1.0)/Replace (0x07, since 1.0)/ReplaceIfUnmodified (0x09, since 1.0)
+
+Common request format:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose value is being requested.
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the entry is allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Value Length        | vInt       | Length of value
+| Value               | byte-array | Value to be stored
+|==============================================================================
+
+ReplaceIfUnmodified additionally sends the entry version:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Entry Version       | 8 bytes    | Use the value returned by the getWithVersion operation.
+|==============================================================================
+
+Put, putIfAbsent, replace and replaceIfUnmodified return the previous value only when the request sets the force return previous value flag (`0x0001`).
+See link:#hotrod_protocol_flags_{context}[Flags].
+Without this flag, the response contains no previous value at all.
+
+When the flag is sent, the response status indicates whether a previous value follows (since protocol version 2.0):
+
+* Put response returns `0x03` status code when put was successful and previous value follows.
+* PutIfAbsent response returns `0x04` status code only when the putIfAbsent operation failed because the key was present and its value follows in the response.
+If the putIfAbsent worked, there would have not been a previous value, and hence it does not make sense returning anything extra.
+* Replace response returns `0x03` status code only when replace happened and the previous or replaced value follows in the response.
+If the replace operation did not happen, it means that the cache entry was not present, and hence there is no previous value that can be returned.
+* ReplaceIfUnmodified returns `0x03` status code only when replace happened and the previous or replaced value follows in the response.
+* ReplaceIfUnmodified returns `0x04` status code only when replace did not happen as a result of the key being modified, and the modified value follows in the response.
+
+Since protocol version 4.0, previous values include metadata information, which is useful to APIs that need the version of the prior value.
+The previous value block of the put (0x02), putIfAbsent (0x06), replace (0x08) and replaceIfUnmodified (0x0A) responses is composed of:
+
+.Previous value block
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     | See the status codes above.
+| Flag                | 1 byte     | A flag indicating whether the response
+contains expiration information. The value of the flag is obtained as a
+bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and
+`INFINITE_MAXIDLE (0x02)`.
+| Created             | Long       | (optional) a Long representing the
+timestamp when the entry was created on the server. This value is returned
+only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan            | vInt       | (optional) a vInt representing the
+lifespan of the entry in seconds. This value is returned only if the flag's
++INFINITE_LIFESPAN+ bit is not set.
+| LastUsed            | Long       | (optional) a Long representing the
+timestamp when the entry was last accessed on the server. This value is
+returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle             | vInt       | (optional) a vInt representing the
+maxIdle of the entry in seconds. This value is returned only if the flag's
+`INFINITE_MAXIDLE` bit is not set.
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+[id='hotrod_operations_get_{context}']
+== Get, GetWithVersion, GetWithMetadata and ContainsKey
+
+.Get (0x03, since 1.0)/GetWithVersion (0x11, since 1.0)/GetWithMetadata (0x1B, since 1.2)/ContainsKey (0x0F, since 1.0)
+
+Common request format:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key Length          | vInt       | Length of key
+| Key                 | byte array | Byte array containing the key whose value is being requested.
+|==============================================================================
+
+Get response (0x04):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if key retrieved +
++0x02+ = if key does not exist +
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+GetWithVersion response (0x12):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if key retrieved +
++0x02+ = if key does not exist +
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+GetWithMetadata response (0x1C):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if key retrieved +
++0x02+ = if key does not exist +
+| Flag                | 1 byte     | A flag indicating whether the response
+contains expiration information. The value of the flag is obtained as a
+bitwise OR operation between +INFINITE_LIFESPAN (0x01)+ and
+`INFINITE_MAXIDLE (0x02)`.
+| Created             | Long       | (optional) a Long representing the
+timestamp when the entry was created on the server. This value is returned
+only if the flag's +INFINITE_LIFESPAN+ bit is not set.
+| Lifespan            | vInt       | (optional) a vInt representing the
+lifespan of the entry in seconds. This value is returned only if the flag's
++INFINITE_LIFESPAN+ bit is not set.
+| LastUsed            | Long       | (optional) a Long representing the
+timestamp when the entry was last accessed on the server. This value is
+returned only if the flag's `INFINITE_MAXIDLE` bit is not set.
+| MaxIdle             | vInt       | (optional) a vInt representing the
+maxIdle of the entry in seconds. This value is returned only if the flag's
+`INFINITE_MAXIDLE` bit is not set.
+| Entry Version       | 8 bytes    | Unique value of an existing entry's modification.
+The protocol does not mandate that entry_version values are sequential.
+They need to be unique per update at the key level.
+| Value Length        | vInt       | If success, length of value
+| Value               | byte array | If success, the requested value
+|==============================================================================
+
+ContainsKey response (0x10):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if key exists +
++0x02+ = if key does not exist +
+|==============================================================================
+
+[id='hotrod_operations_remove_{context}']
+== Remove and RemoveIfUnmodified
+
+.Remove (0x0B, since 1.0)/RemoveIfUnmodified (0x0D, since 1.0)
+
+Remove and removeIfUnmodified use the key-only request format shown above.
+
+Like the put operations, remove and removeIfUnmodified return the previous value only when the request sets the force return previous value flag (`0x0001`).
+See link:#hotrod_protocol_flags_{context}[Flags].
+Without this flag, the response contains no previous value at all.
+
+RemoveIfUnmodified additionally sends the entry version:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Entry Version       | 8 bytes    | Use the value returned by the getWithMetadata operation.
+|==============================================================================
+
+Remove response (0x0C):
+The previous value block, including metadata since protocol version 4.0, follows when the remove happened and the response status is `0x03`.
+
+RemoveIfUnmodified response (0x0E):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if removed +
++0x01+ = if remove did not happen because key had been modified +
++0x02+ = if not removed because key does not exist +
+|==============================================================================
+
+The previous value block follows when the response status is `0x03` (remove happened and the previous value follows) or `0x04` (remove did not happen as a result of the key being modified, and the modified value follows).
+
+[id='hotrod_operations_bulk_{context}']
+== Bulk operations
+
+.PutAll (0x2D, since 2.1)/GetAll (0x2F, since 2.1)/RemoveAll (0x45, since 4.1)/BulkGet (0x19, since 1.0)/BulkGetKeys (0x1D, since 1.2)
+
+NOTE: The bulk operations that take a set of keys, putAll, getAll and removeAll, do not have to send all keys to a single server.
+Clients with hash-distribution-aware client intelligence can use the topology information to group the keys by their owner and send one operation per owner node in parallel, merging the results on the client side.
+This is what the {brandname} Hot Rod Java client does.
+
+PutAll is a bulk operation to put all key value entries into the cache at the same time.
+
+Request (0x2D):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| TimeUnits           | Byte       | Time units of lifespan (first 4 bits) and maxIdle (last 4 bits). See link:#hotrod_protocol_data_types_{context}[Data types and encoding].
+| Lifespan            | vLong       | Duration which the provided entries
+are allowed to live.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Max Idle            | vLong       | Duration that each entry can be
+idle before it is evicted from the cache.
+Only sent when the time unit is not `DEFAULT` or `INFINITE`.
+| Entry count         | vInt       | How many entries are being inserted
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Retrieved key
+| Value 1 Length      | vInt       | Length of value
+| Value 1             | byte array | Retrieved value
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+| Value 2 Length      | vInt       |
+| Value 2             | byte array |
+|... continues until entry count is reached||
+
+|==============================================================================
+
+Response (0x2E):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if all put +
+|==============================================================================
+
+GetAll is a bulk operation to get all entries that map to a given set of keys.
+
+Request (0x2F):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key count           | vInt       | How many keys to find entries for
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Retrieved key
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+|... continues until key count is reached||
+
+|==============================================================================
+
+Response (0x30):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if the get returned successfully +
+| Entry count         | vInt       | How many entries are being returned
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Retrieved key
+| Value 1 Length      | vInt       | Length of value
+| Value 1             | byte array | Retrieved value
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+| Value 2 Length      | vInt       |
+| Value 2             | byte array |
+|... continues until entry count is reached ||
+|==============================================================================
+
+RemoveAll is a bulk operation to remove all entries that map to a given set of keys.
+
+Request (0x45):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Key count           | vInt       | How many keys to remove
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Key to remove
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+|... continues until key count is reached||
+
+|==============================================================================
+
+Response (0x46):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if all removals succeeded +
+|==============================================================================
+
+BulkGet retrieves a number of entries without specifying the keys.
+
+Request (0x19):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Entry count         | vInt       | Maximum number of {brandname} entries to
+be returned by the server (entry == key + associated value).
+Needed to support CacheLoader.load(int). If 0 then all entries are returned
+(needed for CacheLoader.loadAll()).
+|==============================================================================
+
+Response (0x1A):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, data follows +
+| More                | 1 byte     | One byte representing whether more
+entries need to be read from the stream. So, when it is set to 1, it means
+that an entry follows, whereas when it is set to 0, it is the end of stream and
+no more entries are left to read. For more information on BulkGet look
+link:http://community.jboss.org/docs/DOC-15592[here]
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Retrieved key
+| Value 1 Length      | vInt       | Length of value
+| Value 1             | byte array | Retrieved value
+| More                | 1 byte     |
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+| Value 2 Length      | vInt       |
+| Value 2             | byte array |
+|... etc||
+|==============================================================================
+
+BulkGetKeys retrieves the keys stored in the cache.
+
+Request (0x1D):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+| Scope               | vInt       |
++0+ = Default Scope - This scope is used by RemoteCache.keySet() method.
+If the remote cache is a distributed cache, the server launch a stream
+operation to retrieve all keys from all of the nodes. (Remember, a
+topology-aware Hot Rod Client could be load balancing the request to any
+one node in the cluster). Otherwise, it'll get keys from the cache instance
+local to the server receiving the request (that is because the keys should
+be the same across all nodes in a replicated cache). +
++1+ = Global Scope - This scope behaves the same to Default Scope. +
++2+ = Local Scope - In case when remote cache is a distributed cache,
+the server will not launch a stream operation to retrieve keys from
+all nodes. Instead, it'll only get keys local from the cache instance local
+to the server receiving the request. +
+|==============================================================================
+
+Response (0x1E):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, data follows +
+| More                | 1 byte     | One byte representing whether more
+keys need to be read from the stream. So, when it is set to 1, it means
+that an entry follows, whereas when it is set to 0, it is the end of stream and
+no more entries are left to read. For more information on BulkGet look
+link:http://community.jboss.org/docs/DOC-15592[here]
+| Key 1 Length        | vInt       | Length of key
+| Key 1               | byte array | Retrieved key
+| More                | 1 byte     |
+| Key 2 Length        | vInt       |
+| Key 2               | byte array |
+|... etc||
+|==============================================================================
+
+NOTE: A multi-get operation is a form of get operation that instead of requesting a
+single key, requests a set of keys.
+The Hot Rod protocol does not include such
+operation but remote Hot Rod clients could implement this type of
+operations by either parallelizing/pipelining individual get requests.
+Another possibility would be for remote clients to use async or non-blocking
+get requests. For example, if a client wants N keys, it could send N
+async get requests and then wait for all the replies. Finally, multi-get is
+not to be confused with bulk-get operations. In bulk-gets, either all or a
+number of keys are retrieved, but the client does not know which keys to
+retrieve, whereas in multi-get, the client defines which keys to retrieve.
+
+[id='hotrod_operations_stats_{context}']
+== Clear, Size and Stats
+
+.Clear (0x13, since 1.0)/Size (0x29, since 2.0)/Stats (0x15, since 1.0)
+
+Clear request (0x13), size request (0x29) and stats request (0x15) are composed of the header only.
+
+Clear response (0x14):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if cleared +
+|==============================================================================
+
+Size response (0x2A):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Size | vLong | Size of the remote cache, which is calculated globally in the
+clustered set-ups, and if present, takes cache store contents into account as
+well.
+|==============================================================================
+
+Stats returns a summary of all available statistics. For each statistic returned,
+a name and a value is returned both in String UTF-8 format.
+The supported stats are the following:
+
+[options="header"]
+|===============
+|Name|Explanation
+| timeSinceStart |Number of seconds since Hot Rod started.
+| currentNumberOfEntries |Number of entries currently in the Hot Rod server.
+| totalNumberOfEntries |Number of entries stored in Hot Rod server.
+| stores |Number of put operations.
+| retrievals |Number of get operations.
+| hits |Number of get hits.
+| misses |Number of get misses.
+| removeHits |Number of removal hits.
+| removeMisses |Number of removal misses.
+|===============
+
+Since protocol version 2.4, new statistics have been added which provide global counts for the statistics returned previously.
+If the Hot Rod server is running in local mode, these statistics are not returned:
+
+[options="header"]
+|===============
+|Name|Explanation
+| globalCurrentNumberOfEntries |Number of entries currently across the Hot Rod cluster.
+| globalStores |Total number of put operations across the Hot Rod cluster.
+| globalRetrievals |Total number of get operations across the Hot Rod cluster.
+| globalHits |Total number of get hits across the Hot Rod cluster.
+| globalMisses |Total number of get misses across the Hot Rod cluster.
+| globalRemoveHits |Total number of removal hits across the Hot Rod cluster.
+| globalRemoveMisses |Total number of removal misses across the Hot Rod cluster.
+|===============
+
+Stats response (0x16):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     |
++0x00+ = success, if stats retrieved +
+| Number of stats     | vInt       | Number of individual stats returned.
+| Name 1 length       | vInt       | Length of named statistic.
+| Name 1              | string     | String containing statistic name.
+| Value 1 length      | vInt       | Length of value field.
+| Value 1             | string     | String containing statistic value.
+| Name 2 length       | vInt       |
+| Name 2              | string     |
+| Value 2 length      | vInt       |
+| Value 2             | String     |
+| ...etc||
+|==============================================================================
+
+[id='hotrod_operations_ping_{context}']
+== ping
+
+Application level request to see if the server is available.
+
+Request (0x17):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Request header
+|==============================================================================
+
+Response (0x18):
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+| Field Name          | Size       | Value
+
+| Header              | variable   | Response header
+| Response status     | 1 byte     | +0x00+ = success, if no errors +
+| Key Type | MediaType | Media Type of the key stored in the server.
+Since protocol version 2.9.
+| Value Type | MediaType | Media Type of the value stored in the server.
+Since protocol version 2.9.
+| Version             | 1 byte     | Highest Hot Rod protocol version supported by the server.
+Sent when the request used protocol version 30 or higher, since protocol version 3.0.
+| opCount             | vInt       | Number of supported operations.
+Sent when the request used protocol version 30 or higher, since protocol version 3.0.
+| opRequestCode1      | 1 short    | Request opcode of the first operation
+| ...                 | ...        | ...
+| opRequestCodeN      | 1 short    | Request opcode of the nth operation
+|==============================================================================

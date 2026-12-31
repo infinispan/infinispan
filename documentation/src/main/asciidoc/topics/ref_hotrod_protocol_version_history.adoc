@@ -1,0 +1,267 @@
+[id='hotrod_protocol_version_history_{context}']
+= Hot Rod protocol version history
+
+This section summarizes the changes that each Hot Rod protocol version introduced.
+See link:#hotrod_protocol_versions_{context}[Protocol versions] for the {brandname} version that introduced each protocol version.
+
+NOTE: Protocol versions 1.0 to 1.3 are no longer supported since {brandname} 10.
+Their details are kept here for historical reference.
+
+== Hot Rod Protocol 1.0
+
+Initial version of the protocol, implemented since {brandname} 4.1.0.Final.
+
+* Request and response headers, containing `Transaction Type` and `Transaction Id` fields that were never used.
+* Operations: put, get, putIfAbsent, replace, replaceIfUnmodified, remove, removeIfUnmodified, containsKey, getWithVersion, clear, stats, ping, bulkGet and the error response.
+* Lifespan and max idle sent as vInt seconds.
+Expiration values bigger than 30 days were treated as UNIX time.
+* Flags: force return previous value.
+* Topology and hash-distribution aware topology change headers based on per-node hash codes.
+
+=== Example - Put request
+
+* Coded request
+
+[options="header"]
+|===============
+|Byte|0|1|2|3|4|5|6|7
+|8| 0xA0 | 0x09 | 0x41 | 0x01 | 0x07 | 0x4D ('M') | 0x79 ('y') | 0x43 ('C')
+|16| 0x61 ('a') | 0x63 ('c') | 0x68 ('h') | 0x65 ('e') | 0x00 | 0x03 | 0x00 | 0x00
+|24| 0x00 | 0x05 | 0x48 ('H') | 0x65 ('e') | 0x6C ('l') | 0x6C ('l') | 0x6F ('o') | 0x00
+|32| 0x00 | 0x05 | 0x57 ('W') | 0x6F ('o') | 0x72 ('r') | 0x6C ('l') | 0x64 ('d') |
+
+|===============
+
+* Field explanation
+
+[options="header"]
+|===============
+|Field Name|Value|Field Name|Value
+|Magic (0)| 0xA0 |Message Id (1)| 0x09
+|Version (2)| 0x41 |Opcode (3)| 0x01
+|Cache name length (4)| 0x07 |Cache name(5-11)| 'MyCache'
+|Flag (12)| 0x00 |Client Intelligence (13)| 0x03
+|Topology Id (14)| 0x00 |Transaction Type (15)| 0x00
+|Transaction Id (16)| 0x00 |Key field length (17)| 0x05
+|Key (18 - 22)| 'Hello' |Lifespan (23)| 0x00
+|Max idle (24)| 0x00 |Value field length (25)| 0x05
+|Value (26-30)| 'World' ||
+
+|===============
+
+* Coded response
+
+[options="header"]
+|===============
+|Byte|0|1|2|3|4|5|6|7
+|8| 0xA1 | 0x09 | 0x01 | 0x00 | 0x00 | | |
+
+|===============
+
+* Field Explanation
+
+[options="header"]
+|===============
+|Field Name|Value|Field Name|Value
+|Magic (0)| 0xA1 |Message Id (1)| 0x09
+|Opcode (2)| 0x01 |Status (3)| 0x00
+|Topology change marker (4)| 0x00 | |
+
+|===============
+
+== Hot Rod Protocol 1.1
+
+Implemented since {brandname} 5.1.0.FINAL.
+The `version` field in the request header is `11`.
+
+* The hash-distribution-aware topology change header was modified to be more efficient when talking to distributed caches with virtual nodes enabled.
+It added a `Num Virtual Nodes Owners` field.
+* Adding support for virtual nodes has made version 1.0 of the Hot Rod protocol impractical due to bandwidth it would have taken to return hash codes for all virtual nodes in the clusters (this number could be in the millions).
+So, as of this version of the Hot Rod protocol, clients are given the base hash id or hash code of each server, and then they have to calculate the real hash position of each server both with and without virtual nodes configured.
+
+Here are the rules clients should follow when trying to calculate a node's hash code:
+
+1\.  With _virtual nodes disabled_ : Once clients have received the base
+hash code of the server, they need to normalize it in order to find the exact
+position of the hash wheel. The process of normalization involves passing the
+base hash code to the hash function, and then do a small calculation to avoid
+negative values. The resulting number is the node's position in the hash wheel:
+
+[source,java]
+----
+public static int getNormalizedHash(int nodeBaseHashCode, Hash hashFct) {
+   return hashFct.hash(nodeBaseHashCode) & Integer.MAX_VALUE; // make sure no negative numbers are involved.
+}
+----
+
+2\.  With _virtual nodes enabled_ : In this case, each node represents N
+different virtual nodes, and to calculate each virtual node's hash code, take the range of numbers between 0 and N-1 and apply the
+following logic:
+
+* For virtual node with 0 as id, use the technique used to retrieve a node's
+hash code, as shown in the previous section.
+
+* For virtual nodes from 1 to N-1 ids, execute the following logic:
+
+[source,java]
+----
+public static int virtualNodeHashCode(int nodeBaseHashCode, int id, Hash hashFct) {
+   int virtualNodeBaseHashCode = id;
+   virtualNodeBaseHashCode = 31 * virtualNodeBaseHashCode + nodeBaseHashCode;
+   return getNormalizedHash(virtualNodeBaseHashCode, hashFct);
+}
+----
+
+== Hot Rod Protocol 1.2
+
+Implemented since {brandname} 5.2.0.Final.
+The `version` field in the request header is `12`.
+
+* New operations: getWithMetadata (0x1B) and bulkGetKeys (0x1D).
+* New flags: use cache-level configured default lifespan (`0x0002`) and use cache-level configured default max idle (`0x0004`).
+* Since {brandname} 5.3.0, Hot Rod supports encryption via SSL.
+
+== Hot Rod Protocol 1.3
+
+Implemented since {brandname} 6.0.0.Final.
+The `version` field in the request header is `13`.
+
+* New operation: query (0x1F), with protobuf encoded request and response payloads.
+
+== Hot Rod Protocol 2.0
+
+Implemented since {brandname} 7.0.0.Final.
+The `version` field in the request header is `20`.
+
+* The request header no longer contains `Transaction Type` and `Transaction ID` fields since they were not in use.
+* New operations: authMechList (0x21), auth (0x23), addClientListener (0x25), removeClientListener (0x27) and size (0x29).
+* New flags: skip cache loader loading (`0x0008`) and skip indexing (`0x0010`).
+* New error codes: node suspected (`0x87`) and illegal lifecycle state (`0x88`).
+* Remote events: clients can register listeners for remote events happening in the server.
+* A brand new distribution-aware topology change header based on segment based consistent hashing, replacing the virtual nodes based header from 1.x.
+* Response status codes `0x03` and `0x04` were introduced, so that the status of put, putIfAbsent, replace, replaceIfUnmodified, remove and removeIfUnmodified responses provides clues on whether the previous value follows.
+
+== Hot Rod Protocol 2.1
+
+Implemented since {brandname} 7.1.0.Final.
+The `version` field in the request header is `21`.
+
+* New operations: exec (0x2B), putAll (0x2D) and getAll (0x2F).
+* The addClientListener operation gained a `Use raw data` byte parameter indicating whether the client prefers the listener to work with raw binary data for filter/converter callbacks.
+* Custom events can return raw data that the Hot Rod client should not try to unmarshall before passing it on to the user, transmitted with custom event marker `2`.
+
+== Hot Rod Protocol 2.2
+
+Implemented since {brandname} 8.0.
+The `version` field in the request header is `22`.
+
+* Added support for different time units.
+Put, putAll, putIfAbsent, replace and replaceIfUnmodified requests send a `TimeUnits` byte and the durations as vLong, instead of vInt seconds.
+
+== Hot Rod Protocol 2.3
+
+Implemented since {brandname} 8.0.
+The `version` field in the request header is `23`.
+
+* New operations: iterationStart (0x31), iterationNext (0x33) and iterationEnd (0x35).
+
+== Hot Rod Protocol 2.4
+
+Implemented since {brandname} 8.1.
+The `version` field in the request header is `24`.
+
+* New status codes `0x06`, `0x07` and `0x08` to hint whether the server had compatibility mode enabled.
+Removed again in 2.9.
+* Iteration Start can send parameters when a custom parametrised filter is provided.
+* Iteration Next can return projections in the value, meaning more than one value is contained in the same entry.
+* Stats response includes global statistics.
+
+== Hot Rod Protocol 2.5
+
+Implemented since {brandname} 8.2.
+The `version` field in the request header is `25`.
+
+* Iteration Start includes an optional flag to request metadata for each entry.
+* Iteration Next may include metadata info for each entry if the flag above is set.
+
+== Hot Rod Protocol 2.6
+
+Implemented since {brandname} 9.0.
+The `version` field in the request header is `26`.
+
+* New operations: getStream (0x37) for retrieving data as a stream with an optional initial offset, and putStream (0x39) for writing data as a stream, optionally by specifying a version.
+Both operations dedicated a connection for the entirety of the operation and were dropped in 4.1 in favour of the chunked streaming operations.
+* Remote listener registration gained a byte that indicates at a global level, which type of events the client is interested in, including cache entry expired events (`0x08`).
+
+== Hot Rod Protocol 2.7
+
+Implemented since {brandname} 9.2.
+The `version` field in the request header is `27`.
+
+* New transaction operations: prepare (0x3B), commit (0x3D) and rollback (0x3F).
+* Nine new operations to manipulate multimap caches (0x67 to 0x78).
+* New counter operations (0x4B to 0x5F, 0x64/0x65) and the counter event (0x66).
+
+== Hot Rod Protocol 2.8
+
+Implemented since {brandname} 9.3.
+The `version` field in the request header is `28`.
+
+* The request header gained `Key Format` and `Value Format` fields (MediaType), allowing data to be read (and written) in different formats.
+* Clients can send requests on the same connection that was previously used for the Add Client Listener operation.
+The previously meaningless `messageId` in events is set to the `messageId` of the Add Client Listener operation for the include-current-state events, and to `0` for the events sent after the Add Client Listener operation has been finished.
+
+== Hot Rod Protocol 2.9
+
+Implemented since {brandname} 9.4.
+The `version` field in the request header is `29`.
+
+* The compatibility mode hint from the response status codes introduced in 2.4 is not sent anymore.
+Consequently, statuses `0x06`, `0x07` and `0x08` were removed.
+To figure out the server's storage, the configured MediaType of keys and values are returned on the ping operation.
+* Query requests and responses support JSON format.
+* New transaction operations: prepareV2 (0x7D, which adds the recoverable flag and timeout to the prepare request), forgetTransaction (0x79) and fetchInDoubtTransactions (0x7B).
+
+== Hot Rod Protocol 3.0
+
+Implemented since {brandname} 10.0.
+The `version` field in the request header is `30`.
+
+* Automatic protocol selection: the ping operation returns the highest supported protocol version as well as a list of supported operations, when called with a protocol version of 30 or higher.
+* Expiration values larger than the number of milliseconds in 30 days are no longer treated as Unix time and are interpreted literally.
+* New flag: skip notifications to the registered listeners (`0x0020`).
+
+== Hot Rod Protocol 3.1
+
+Implemented since {brandname} 12.0.
+The `version` field in the request header is `31`.
+
+* Bloom filter near cache: the addBloomFilterClientListener (0x41) and updateBloomFilter (0x43) operations allow the near cache to utilize a bloom filter that is kept in sync on the server.
+* New counter operation: counterGetAndSet (0x7F).
+
+== Hot Rod Protocol 4.0
+
+Implemented since {brandname} 14.0.
+The `version` field in the request header is `40`.
+
+* Previous values returned by put, putIfAbsent, remove, replace, removeIfUnmodified and replaceIfUnmodified now include metadata information, which can be useful to a given API.
+* Multimap operation requests gained a `Supports Duplicates` byte, indicating whether the multimap supports duplicate values.
+* The request header gained a map of additional parameters after the Value Format field: a vInt with the number of parameters, followed by that many name (string) and value (byte array) pairs.
+
+== Hot Rod Protocol 4.1
+
+Implemented since {brandname} 15.1.
+The `version` field in the request header is `41`.
+
+* Officially drops support for the getStream and putStream operations added in 2.6.
+* New operations to support stream commands without having to dedicate a socket for the entirety of the get or set operation: getStreamStart, getStreamNext, getStreamEnd, putStreamStart, putStreamNext and putStreamEnd.
+* New operation: removeAll (0x45).
+Although part of protocol version 4.1, it is implemented since {brandname} 16.3 only.
+
+== Hot Rod Protocol 4.2
+
+Implemented since {brandname} 16.4.
+The `version` field in the request header is `42`.
+
+* New operation: addPrimaryNearCacheListener (0x47), registering a primary-only near cache client listener.
+* New event: cache topology changed event (0x4A), sent after primary near cache listener registration and when the cache topology changes.

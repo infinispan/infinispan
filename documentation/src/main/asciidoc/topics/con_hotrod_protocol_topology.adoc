@@ -1,0 +1,165 @@
+[id='hotrod_protocol_topology_{context}']
+= Client intelligence and topology awareness
+
+Clients tell the server how much cluster information they are interested in via the `Client Intelligence` field in the request header:
+
+* +0x01+ = basic client, interested in neither cluster nor hash information.
+* +0x02+ = topology-aware client, interested in cluster information.
+* +0x03+ = hash-distribution-aware client, that is interested in both cluster and hash information.
+
+Clients also send the last known topology view in the `Topology Id` field of the request header.
+Basic clients always send 0 in this field.
+Topology-aware or hash-distribution-aware clients send 0 until they have received a reply from the server with the current view id.
+Afterward, they should send that view id until they receive a new view id in a response.
+
+It is the server that makes the decision on whether it sends back the new topology based on the current topology id and the one the client sent.
+If they are different, it will send back the new topology.
+When a topology change is sent back, the `Topology Change Marker` in the response header is set to 1 and the topology change header follows.
+
+== Topology-aware header
+
+This is what topology-aware clients receive as response header when a topology change is sent back:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+|Field Name                                    | Size                     | Value
+
+| Response header with topology change marker  | variable                 | See link:#hotrod_protocol_response_header_{context}[Response headers].
+| Topology Id                                  | vInt                     | Topology ID
+| Num servers in topology                      | vInt                     |
+Number of {brandname} servers running within the cluster.
+This could be a subset of the entire cluster if only a fraction of those
+nodes are running {brandname} servers.
+| m1: Host/IP length                           | vInt                     |
+Length of hostname or IP address of individual cluster member that Hot Rod
+client can use to access it. Using variable length here allows for covering
+for hostnames, IPv4 and IPv6 addresses.
+| m1: Host/IP address                          | string                   |
+String containing hostname or IP address of individual cluster member
+that Hot Rod client can use to access it.
+| m1: Port                                     | 2 bytes (Unsigned Short) |
+Port that Hot Rod clients can use to communicate with this cluster member.
+| m2: Host/IP length                           | vInt                     |
+| m2: Host/IP address                          | string                   |
+| m2: Port                                     | 2 bytes (Unsigned Short) |
+| ...etc||
+|==============================================================================
+
+== Hash-distribution-aware header
+
+Since protocol version 2.0, a brand new distribution-aware topology change header has been implemented which supports segment based consistent hashing suitably and provides 100% data location guarantees.
+Before that, protocol versions 1.x transferred per-node hash codes, which did not scale to segment based consistent hashing.
+See link:#hotrod_protocol_version_history_{context}[Version history] for details about the 1.x headers.
+
+This is what hash-distribution-aware clients receive as response header when a topology change is sent back:
+
+[cols="3,^2,10",options="header"]
+|==============================================================================
+|Field Name                                    | Size                     | Value
+| Response header with topology change marker  | variable                 |
+See link:#hotrod_protocol_response_header_{context}[Response headers].
+| Topology Id                                  | vInt                     | Topology ID
+| Num servers in topology                      | vInt                     |
+Number of {brandname} Hot Rod servers running within the cluster.
+This could be a subset of the entire cluster if only a fraction of those
+nodes are running Hot Rod servers.
+| m1: Host/IP length                           | vInt                     |
+Length of hostname or IP address of individual cluster member that Hot Rod
+client can use to access it. Using variable length here allows for covering
+for hostnames, IPv4 and IPv6 addresses.
+| m1: Host/IP address                          | string                   |
+String containing hostname or IP address of individual cluster member
+that Hot Rod client can use to access it.
+| m1: Port                                     | 2 bytes (Unsigned Short) |
+Port that Hot Rod clients can use to communicat with this cluster member.
+| m2: Host/IP length                           | vInt                     |
+| m2: Host/IP address                          | string                   |
+| m2: Port                                     | 2 bytes (Unsigned Short) |
+| ...                                          | ...                      |
+| Hash Function Version                        | 1 byte                   |
+Hash function version, pointing to a specific hash function in use.
+See link:#hot_rod_hash_functions_{context}[Hot Rod hash functions] for details.
+| Num segments in topology                     | vInt                     |
+Total number of segments in the topology
+| Number of owners in segment                  | 1 byte                   |
+This can be either 0, 1 or 2 owners.
+| First owner's index                          | vInt                     |
+Given the list of all nodes, the position of this owner in this list.
+This is only present if number of owners for this segment is 1 or 2.
+| Second owner's index                          | vInt                     |
+Given the list of all nodes, the position of this owner in this list.
+This is only present if number of owners for this segment is 2.
+|==============================================================================
+
+Given this information, Hot Rod clients should be able to recalculate all
+the hash segments and be able to find out which nodes are owners for each
+segment. Even though there could be more than 2 owners per segment, Hot Rod
+protocol limits the number of owners to send for efficiency reasons.
+
+It is important to note that since hash headers rely on the consistent hash
+algorithm used by the server and this is a factor of the cache interacted with,
+hash-distribution-aware headers can only be returned to operations that target
+a particular cache.
+Calls to operations that do not target a cache, such as ping, will
+return a hash-distribution-aware header with "Hash Function Version",
+"Num segments in topology" and the segment owners all set to 0.
+This type of header will also be returned as response to
+operations with hash-topology-aware client settings that are targeting caches
+that are not configured with distribution.
+
+[id='hot_rod_hash_functions_{context}']
+== Hot Rod hash functions
+
+{brandname} makes use of a consistent hash function to place nodes on a hash
+wheel, and to place keys of entries on the same wheel to determine where
+entries live.
+
+{brandname} uses link:{jdkdocroot}/java/lang/Integer.html#MAX_VALUE[Integer.MAX_INT]
+as hash space.
+Since Hot Rod clients should not assume a particular hash
+space by default, every time a hash-topology change is detected, this value is
+sent back to the client via the Hot Rod protocol.
+
+When interacting with {brandname} via the Hot Rod protocol, it is mandated
+that keys (and values) are byte arrays, to ensure platform neutral behavior.
+As such, smart-clients which are aware of hash distribution on the backend
+would need to be able to calculate the hash codes of such byte array keys,
+again in a platform-neutral manner. To this end, the hash functions used by
+{brandname} are versioned and documented, so that it can be re-implemented by
+non-Java clients if needed.
+
+The version of the hash function in use is provided in the Hot Rod protocol,
+as the hash function version parameter.
+
+.  Version 1 (single byte, 0x01) The initial version of the hash function in
+use is based on
+link:https://github.com/infinispan/infinispan/blob/8.2.9.Final/commons/src/main/java/org/infinispan/commons/hash/MurmurHash2.java[Austin Appleby's MurmurHash 2.0 algorithm] , a fast, non-cryptographic hash that exhibits excellent distribution, collision resistance and avalanche behavior.  The specific version of the algorithm used is the slightly slower, endian-neutral version that allows consistent behavior across both big- and little-endian CPU architectures.  {brandname}'s version also hard-codes the hash seed as -1. For details of the algorithm, please visit link:http://sites.google.com/site/murmurhash/[Austin Appleby's MurmurHash 2.0 page].
+Other implementations are detailed on
+link:http://en.wikipedia.org/wiki/MurmurHash[Wikipedia] .
+This hash function was the default one used by the Hot Rod server until {brandname} 4.2.1.
+Since {brandname} 5.0, the server never uses hash version 1.
+Since {brandname} 9.0, the client ignores hash version 1.
+
+.  Version 2 (single byte, 0x02) Since {brandname} 5.0, a new hash function is
+used by default which is based on
+link:https://github.com/infinispan/infinispan/blob/main/commons/all/src/main/java/org/infinispan/commons/hash/MurmurHash3.java[Austin Appleby's MurmurHash 3.0 algorithm].
+Compared to 2.0, it provides better performance and spread.
+Since {brandname} 7.0, the server only uses version 2 for Hot Rod 1.x clients.
+
+. Version 3 (single byte, 0x03) Since {brandname} 7.0, a new hash function is used by default.
+The function is still based on MurmurHash 3.0,
+but is also aware of the hash segments used in the server's
+link:https://github.com/infinispan/infinispan/blob/main/core/src/main/java/org/infinispan/distribution/ch/ConsistentHash.java[ConsistentHash].
+
+[IMPORTANT]
+====
+The implementations of hash function versions 2 and 3 were ported from an early pre-release draft of MurmurHash3, circa late 2010, and are not bit-compatible with the final version of the algorithm.
+In particular, compared to the final `MurmurHash3_x64_128`:
+
+* +h1+ and +h2+ are initialized by XORing the seed with the magic constants +0x9368e53c2f6af274+ and +0x586dcd208f7cd3fd+, whereas the final version initializes both to the seed.
+* The constants +c1+ and +c2+ are mutated every round, +c1 = c1 * 5 + 0x7b7d159c+ and +c2 = c2 * 5 + 0x6bce6396+, whereas the final version keeps them fixed.
+* The rotation amounts differ: this version uses 23/23/41, whereas the final version uses 31/33/27/31.
+* The +h1+ and +h2+ update uses +h * 3 + constant+ (with +0x52dce729+ and +0x38495ab5+), whereas the final version uses +h * 5 + constant+.
+
+Consequently, clients cannot hash keys with a canonical MurmurHash3 implementation and must follow the {brandname} link:https://github.com/infinispan/infinispan/blob/main/commons/all/src/main/java/org/infinispan/commons/hash/MurmurHash3.java[MurmurHash3 implementation], which hashes keys with the x64 variant and a fixed seed of `9001`.
+====
