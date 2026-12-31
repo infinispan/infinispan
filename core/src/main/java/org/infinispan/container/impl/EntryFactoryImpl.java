@@ -82,13 +82,37 @@ public class EntryFactoryImpl implements EntryFactory {
             }
          } else if (isOwner || readEntry.isL1Entry()) {
             if (!peek && readEntry.canExpire()) {
+               // A peek is deliberately left out: it returns an expired entry on purpose, as long as the reaper has
+               // not removed it yet, and it leaves the data container untouched.
+               if (!isOwner) {
+                  // Only an L1 copy reaches this, the enclosing condition allows nothing else for a non owner, and
+                  // it is decided here in full, on a single reading of the clock, and never by the expiration
+                  // manager. Its lifespan is the L1 lifespan, which is unrelated to the lifespan the entry has on
+                  // its owners, so the cluster wide expiration does not apply to it: the owners would reject the
+                  // removal and this node would then use a value it already considers expired. Reading the clock a
+                  // second time would reopen exactly that: a copy that is alive here can be expired by the time the
+                  // expiration manager looks at it, and the removal starts after all. There is nothing else to
+                  // delegate either, an L1 copy never has max idle, L1WriteSynchronizer clears it.
+                  long now = timeService.wallClockTime();
+                  if (readEntry.isExpired(now)) {
+                     // Nothing is added to the context, so the value is retrieved from an owner, which replaces this
+                     // copy, and the owner expires the entry if it is expired there too.
+                     if (trace) {
+                        log.tracef("L1 entry for key %s is expired, retrieving the value from an owner", toStr(key));
+                     }
+                     removeExpiredL1Entry(key, segment, now);
+                  } else {
+                     addReadEntryToContext(ctx, readEntry, key);
+                  }
+                  return previousStage;
+               }
                CompletionStage<Boolean> expiredStage = expirationManager.handlePossibleExpiration(readEntry, segment, hasLock);
                if (CompletionStages.isCompletedSuccessfully(expiredStage)) {
                   Boolean expired = CompletionStages.join(expiredStage);
-                  handleExpiredEntryContextAddition(expired, ctx, readEntry, key, isOwner);
+                  handleExpiredEntryContextAddition(expired, ctx, readEntry, key);
                } else {
                   return expiredStage.thenAcceptBoth(previousStage, (expired, __) -> {
-                     handleExpiredEntryContextAddition(expired, ctx, readEntry, key, isOwner);
+                     handleExpiredEntryContextAddition(expired, ctx, readEntry, key);
                   });
                }
             } else {
@@ -100,12 +124,35 @@ public class EntryFactoryImpl implements EntryFactory {
       return previousStage;
    }
 
+   /**
+    * Removes an expired L1 copy from the data container, without starting a cluster wide expiration for the key.
+    * <p>
+    * The removal is done in a {@link InternalDataContainer#compute(int, Object, org.infinispan.container.DataContainer.ComputeAction)}
+    * block so that a copy stored in L1 in the meantime, either by a concurrent remote retrieval or because this node
+    * became an owner of the key, is left alone. Without this removal the copy would stay in memory until the
+    * expiration reaper runs: the remote retrieval only overwrites it when the owners return a value, and they return
+    * none if the entry is expired there as well.
+    *
+    * @param now the timestamp the entry was found expired with, reused here so that a wall clock that went backwards
+    *            in the meantime cannot make the entry look alive again and leave it in the container.
+    */
+   @SuppressWarnings("unchecked")
+   private void removeExpiredL1Entry(Object key, int segment, long now) {
+      InternalDataContainer<Object, Object> dataContainer = container;
+      dataContainer.compute(segment, key, (k, oldEntry, factory) ->
+            oldEntry != null && oldEntry.isL1Entry() && oldEntry.isExpired(now) ? null : oldEntry);
+   }
+
+   /**
+    * Only an owner reaches this, a non owner is decided without the expiration manager in
+    * {@link #wrapEntryForReading}.
+    */
    private void handleExpiredEntryContextAddition(Boolean expired, InvocationContext ctx, InternalCacheEntry readEntry,
-         Object key, boolean isOwner) {
+         Object key) {
       // Multi-key commands perform the expiration check in parallel, so they need synchronization
       if (expired == Boolean.FALSE) {
          addReadEntryToContext(ctx, readEntry, key);
-      } else if (isOwner) {
+      } else {
          addReadEntryToContext(ctx, NullCacheEntry.getInstance(), key);
       }
    }
