@@ -115,12 +115,13 @@ public class ParseUtil {
          d = 0;
          x = -x;
       }
-      int p = -10;
-      for (int i = 1; i < 10; i++) {
+      long p = -10;
+      // A long has up to 19 digits, plus the sign symbol.
+      for (int i = 1; i < 19; i++) {
          if (x > p)
             return i + d;
          p = 10 * p;
       }
-      return 10 + d;
+      return 19 + d;
    }
 }

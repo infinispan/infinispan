@@ -157,6 +157,9 @@
          <property name="methodPattern" value="(completed|failed)Stage"/>
       </module>
 
+      <!-- Jazzer fuzzes a single @FuzzTest per JVM and skips the others -->
+      <module name="org.infinispan.checkstyle.checks.OneFuzzTestPerFileCheck"/>
+
       <!-- Allow annotated code to disable checkstyle check -->
       <module name="SuppressWarningsHolder"/>
    </module>

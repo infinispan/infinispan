@@ -137,6 +137,17 @@
          <testResource>
             <directory>src/test/resources</directory>
             <filtering>true</filtering>
+            <excludes>
+               <exclude>**/*Inputs/**</exclude>
+            </excludes>
+         </testResource>
+         <!-- Jazzer crash inputs are binary and must be copied as they are -->
+         <testResource>
+            <directory>src/test/resources</directory>
+            <filtering>false</filtering>
+            <includes>
+               <include>**/*Inputs/**</include>
+            </includes>
          </testResource>
       </testResources>
 
