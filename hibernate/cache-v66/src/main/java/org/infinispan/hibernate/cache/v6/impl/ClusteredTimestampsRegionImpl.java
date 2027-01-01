@@ -1,7 +1,6 @@
 package org.infinispan.hibernate.cache.v6.impl;
 
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.hibernate.cache.CacheException;
@@ -28,9 +27,22 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
     */
    private final Map localCache = new ConcurrentHashMap();
    /**
-    * Keys whose pending pre-invalidation was merged with another one, see {@link #updateLocalCache}.
+    * Keys whose timestamp in {@link #localCache} is a pre-invalidation that has not completed yet, see
+    * {@link #updateLocalCache}.
     */
-   private final Set<Object> overlappingPreInvalidations = ConcurrentHashMap.newKeySet();
+   private final Map<Object, PreInvalidation> preInvalidations = new ConcurrentHashMap<>();
+
+   private enum PreInvalidation {
+      /**
+       * Written by a single transaction, so the next invalidation completes it.
+       */
+      PENDING,
+      /**
+       * Merged with the pre-invalidation of another transaction. An invalidation could complete either of them, so
+       * none does until the timestamp expires.
+       */
+      OVERLAPPING
+   }
 
    /**
     * Clustered timestamps region constructor.
@@ -62,6 +74,7 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
 
          if (value != null) {
             localCache.put(key, value);
+            trackPreInvalidation(key, value);
          }
       }
       return value;
@@ -75,6 +88,7 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
       // must win unconditionally. Using Math.max here would permanently retain the larger
       // preInvalidate timestamp and keep queries stale for the full timeout period.
       localCache.put(key, value);
+      trackPreInvalidation(key, value);
       super.putIntoCache(key, value, session);
    }
 
@@ -83,13 +97,13 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
       // Invalidate first
       super.invalidateRegion();
       localCache.clear();
-      overlappingPreInvalidations.clear();
+      preInvalidations.clear();
    }
 
    @Override
    public void destroy() throws CacheException {
       localCache.clear();
-      overlappingPreInvalidations.clear();
+      preInvalidations.clear();
       cache.removeListener(this);
       super.destroy();
    }
@@ -150,7 +164,26 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
          return;
       }
       localCache.remove(event.getKey());
-      overlappingPreInvalidations.remove(event.getKey());
+      preInvalidations.remove(event.getKey());
+   }
+
+   /**
+    * Records whether a timestamp that replaces the previous one unconditionally is a pending pre-invalidation.
+    */
+   private void trackPreInvalidation(Object key, Object value) {
+      if (value instanceof Number && isPreInvalidation(((Number) value).longValue(), nextTimestamp())) {
+         preInvalidations.put(key, PreInvalidation.PENDING);
+      } else {
+         preInvalidations.remove(key);
+      }
+   }
+
+   /**
+    * Whether a timestamp that has just been written is a pre-invalidation. Hibernate writes pre-invalidations a full
+    * timeout ahead, so this tolerates a clock skew of up to half the timeout between the nodes.
+    */
+   private boolean isPreInvalidation(long timestamp, long now) {
+      return timestamp > now + factory.getTimeout() / 2;
    }
 
    /**
@@ -160,43 +193,66 @@ public class ClusteredTimestampsRegionImpl extends TimestampsRegionImpl {
     * order, and they carry the clock of the node that wrote them, which can be skewed against this node's clock.
     * <p>
     * The larger timestamp wins, so a delayed write never makes cached query results valid again. The exception is the
-    * completion of a pending pre-invalidation: without it, queries would miss until the pre-invalidation expires. A
-    * timestamp is treated as a pending pre-invalidation only when it is more than half the timeout ahead of this
-    * node's clock, which tolerates a clock skew of up to half the timeout. A smaller timestamp completes it only if it
-    * was written after the pre-invalidation, that is, it is at least the pre-invalidation minus the timeout, and no
-    * other pre-invalidation overlapped it. The completed timestamp is then at least this node's current time, so every
-    * query result cached here so far is invalidated, whatever the skew between the clocks. When the order cannot be
-    * told apart, the larger timestamp is kept: queries miss until it expires, but stale results are never served.
+    * completion of a pending pre-invalidation: without it, queries would miss until the pre-invalidation expires.
+    * <ul>
+    *    <li>An incoming timestamp is a pre-invalidation when it is more than half the timeout ahead of this node's
+    *    clock, see {@link #isPreInvalidation}.</li>
+    *    <li>Once identified, a pre-invalidation stays pending until it completes or expires. Another pre-invalidation
+    *    that arrives meanwhile, even with the same timestamp, belongs to an overlapping transaction: neither can be
+    *    told apart from the other, so no invalidation completes them and the larger timestamp is kept until it
+    *    expires.</li>
+    *    <li>A smaller timestamp completes a pending pre-invalidation that did not overlap another one, if the
+    *    pre-invalidation is still more than half the timeout ahead and the timestamp was written after it, that is, it
+    *    is at least the pre-invalidation minus the timeout. The completed timestamp is then at least this node's
+    *    current time, so every query result cached here so far is invalidated, whatever the skew between the
+    *    clocks.</li>
+    * </ul>
+    * When the order cannot be told apart, the larger timestamp is kept: queries miss until it expires, but stale
+    * results are never served.
     * <p>
     * Used only for remote events; local writes are applied by {@link #putIntoCache}.
     */
    // TODO: with recent Infinispan we should access the cache directly
    private void updateLocalCache(Object key, Object value) {
       localCache.compute(key, (k, current) -> {
-         if (!(current instanceof Number) || !(value instanceof Number)) {
-            overlappingPreInvalidations.remove(k);
+         if (!(value instanceof Number)) {
+            preInvalidations.remove(k);
+            return value;
+         }
+         long newTimestamp = ((Number) value).longValue();
+         long now = nextTimestamp();
+         boolean incomingPending = isPreInvalidation(newTimestamp, now);
+         if (!(current instanceof Number)) {
+            setPending(k, incomingPending);
             return value;
          }
          long currentTimestamp = ((Number) current).longValue();
-         long newTimestamp = ((Number) value).longValue();
-         long now = nextTimestamp();
-         long timeout = factory.getTimeout();
-         long pendingThreshold = now + timeout / 2;
-         if (currentTimestamp <= pendingThreshold) {
-            overlappingPreInvalidations.remove(k);
+         PreInvalidation state = preInvalidations.get(k);
+         boolean currentPending = state != null && currentTimestamp > now;
+         if (!currentPending) {
+            long merged = Math.max(currentTimestamp, newTimestamp);
+            setPending(k, incomingPending && merged == newTimestamp);
+            return merged;
+         }
+         if (incomingPending) {
+            // Transactions overlap: a later invalidation could complete either of them.
+            preInvalidations.put(k, PreInvalidation.OVERLAPPING);
             return Math.max(currentTimestamp, newTimestamp);
          }
-         if (newTimestamp > pendingThreshold) {
-            if (newTimestamp != currentTimestamp) {
-               // Transactions overlap: a later invalidation could complete either of them.
-               overlappingPreInvalidations.add(k);
-            }
-            return Math.max(currentTimestamp, newTimestamp);
-         }
-         if (newTimestamp >= currentTimestamp - timeout && !overlappingPreInvalidations.contains(k)) {
+         if (state == PreInvalidation.PENDING && isPreInvalidation(currentTimestamp, now)
+               && newTimestamp >= currentTimestamp - factory.getTimeout()) {
+            preInvalidations.remove(k);
             return Math.max(newTimestamp, now);
          }
          return currentTimestamp;
       });
+   }
+
+   private void setPending(Object key, boolean pending) {
+      if (pending) {
+         preInvalidations.put(key, PreInvalidation.PENDING);
+      } else {
+         preInvalidations.remove(key);
+      }
    }
 }

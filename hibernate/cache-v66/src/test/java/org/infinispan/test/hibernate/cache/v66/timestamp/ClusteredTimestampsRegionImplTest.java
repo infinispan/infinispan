@@ -6,11 +6,13 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.Properties;
 
 import org.infinispan.AdvancedCache;
+import org.infinispan.commands.CommandInvocationId;
 import org.infinispan.commons.time.ControlledTimeService;
 import org.infinispan.hibernate.cache.v6.impl.ClusteredTimestampsRegionImpl;
 import org.infinispan.manager.EmbeddedCacheManager;
 import org.infinispan.notifications.cachelistener.event.Event;
 import org.infinispan.notifications.cachelistener.event.impl.EventImpl;
+import org.infinispan.remoting.transport.Address;
 import org.infinispan.test.TestingUtil;
 import org.infinispan.test.fwk.TestCacheManagerFactory;
 import org.infinispan.test.hibernate.cache.commons.util.TestRegionFactory;
@@ -37,7 +39,7 @@ public class ClusteredTimestampsRegionImplTest {
    @Before
    public void setUp() {
       TestResourceTracker.testStarted(getClass().getSimpleName());
-      cacheManager = TestCacheManagerFactory.createCacheManager(true);
+      cacheManager = TestCacheManagerFactory.createClusteredCacheManager();
       cache = cacheManager.getCache().getAdvancedCache();
       Properties properties = new Properties();
       properties.put(TestRegionFactory.TIME_SERVICE, timeService);
@@ -231,6 +233,41 @@ public class ClusteredTimestampsRegionImplTest {
       region.nodeModified(event(now, false, true));
       region.nodeModified(event(now, true, false));
       assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testEqualPreInvalidationsRemainPending() {
+      long now = timeService.wallClockTime();
+      remoteWrite(now + TIMEOUT);
+      remoteWrite(now + TIMEOUT);
+      timeService.advance(1);
+      remoteWrite(now + 1);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testOverlapAfterHalfTimeoutRemainsPending() {
+      remoteWrite(timeService.wallClockTime() + TIMEOUT);
+      timeService.advance(TIMEOUT / 2 + 1000);
+      long now = timeService.wallClockTime();
+      remoteWrite(now + TIMEOUT);
+      timeService.advance(1);
+      remoteWrite(now + 1);
+      assertLastUpdate(now + TIMEOUT);
+   }
+
+   @Test
+   public void testBackupNotificationIgnoresOnlyOwnWrites() {
+      long now = timeService.wallClockTime();
+      EventImpl<Object, Object> own = event(now, false, false);
+      own.setSource(CommandInvocationId.generateId(cacheManager.getAddress()));
+      region.nodeModified(own);
+      assertNull(region.getFromCache(SPACE, null));
+
+      EventImpl<Object, Object> peer = event(now, false, false);
+      peer.setSource(CommandInvocationId.generateId(Address.random()));
+      region.nodeModified(peer);
+      assertLastUpdate(now);
    }
 
    private void remoteWrite(long timestamp) {
