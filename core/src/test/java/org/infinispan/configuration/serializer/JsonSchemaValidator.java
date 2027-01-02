@@ -76,12 +76,14 @@ public final class JsonSchemaValidator {
    public static void validatePersistenceStores(Json root) {
       Json infinispan = root.at("infinispan");
       if (infinispan == null || !infinispan.isObject()) return;
+      String version = Version.getMajorMinor();
+      validateRemoteCacheContainers(infinispan, version);
+
       Json container = infinispan.at("cache-container");
       if (container == null || !container.isObject()) return;
+      validateRemoteCacheContainers(container, version);
       Json caches = container.at("caches");
       if (caches == null || !caches.isObject()) return;
-
-      String version = Version.getMajorMinor();
       for (Map.Entry<String, Json> cacheEntry : caches.asJsonMap().entrySet()) {
          Json cacheWrapper = cacheEntry.getValue();
          if (cacheWrapper == null || !cacheWrapper.isObject()) continue;
@@ -99,6 +101,17 @@ public final class JsonSchemaValidator {
             }
          }
       }
+   }
+
+   private static void validateRemoteCacheContainers(Json parent, String version) {
+      if (parent == null || !parent.isObject()) return;
+      Json remoteContainers = parent.at("remote-cache-containers");
+      if (remoteContainers == null || remoteContainers.isNull()) return;
+      String schemaBase = CACHESTORE_SCHEMAS.get("remote-cache-containers");
+      if (schemaBase == null) return;
+      String schemaResource = "schema/" + schemaBase + "-" + version + ".json";
+      Json wrapped = Json.object("remote-cache-containers", remoteContainers.dup());
+      validate(wrapped, schemaResource);
    }
 
    public static Json yamlToJson(String yamlString) {
